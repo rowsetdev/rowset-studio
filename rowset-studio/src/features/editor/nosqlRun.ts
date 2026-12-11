@@ -56,8 +56,15 @@ export async function runElasticsearch({ connectionId, source, signal }: NoSqlRu
   const response = await api<{ documents: unknown[]; truncated: boolean; aggregations?: unknown; searchAfter?: unknown; durationMs: number; limit: number }>(`/connections/${connectionId}/elasticsearch/search`, { method: "POST", signal, body: source });
   // Aggregations and the sort values for the next search_after page have
   // no column of their own, so they show as one leading pseudo-document.
-  const meta = response.aggregations !== undefined || response.searchAfter !== undefined
-    ? [{ _aggregations: response.aggregations, _searchAfter: response.searchAfter }]
+  // A search that produced neither sends both as null, and a row of two
+  // nulls reads as a document with nothing in it and makes the count one
+  // more than the number of hits, so it is only added when there is
+  // something in it.
+  const meta = response.aggregations != null || response.searchAfter != null
+    ? [{
+        ...(response.aggregations != null ? { _aggregations: response.aggregations } : {}),
+        ...(response.searchAfter != null ? { _searchAfter: response.searchAfter } : {}),
+      }]
     : [];
   const documents = [...meta, ...response.documents];
   return { columns: ["document"], columnTypes: ["JSON"], rows: documents.map(document => [document]), rowCount: documents.length, durationMs: response.durationMs, truncated: response.truncated, policyNotice: response.truncated ? `Result size: ${response.limit}` : undefined };

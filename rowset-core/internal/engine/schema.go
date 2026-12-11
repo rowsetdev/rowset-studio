@@ -156,6 +156,11 @@ func (m *Manager) Schema(ctx context.Context, connection Connection) (Schema, er
 	return result, nil
 }
 
+// CockroachDB answers the PostgreSQL catalogue queries, and adds two system
+// schemas of its own. Left in, crdb_internal alone buries a user's tables
+// under a hundred others in the explorer, the console's \dt and completion.
+// The names are Cockroach's, so naming them costs PostgreSQL nothing.
+
 func schemaColumnsQuery(engine string) (string, error) {
 	query := `SELECT table_schema,table_name,column_name,data_type,is_nullable FROM information_schema.columns`
 	orderBy := " ORDER BY table_schema,table_name,ordinal_position"
@@ -166,7 +171,7 @@ func schemaColumnsQuery(engine string) (string, error) {
 		JOIN pg_catalog.pg_namespace n ON n.nspname=cols.table_schema
 		JOIN pg_catalog.pg_class c ON c.relnamespace=n.oid AND c.relname=cols.table_name
 		JOIN pg_catalog.pg_attribute a ON a.attrelid=c.oid AND a.attname=cols.column_name
-		WHERE cols.table_schema NOT IN ('pg_catalog','information_schema')`
+		WHERE cols.table_schema NOT IN ('pg_catalog','information_schema','crdb_internal','pg_extension')`
 		orderBy = " ORDER BY cols.table_schema,cols.table_name,cols.ordinal_position"
 	case "mysql", "mariadb":
 		query = `SELECT CAST(table_schema AS CHAR),CAST(table_name AS CHAR),CAST(column_name AS CHAR),CAST(column_type AS CHAR),CAST(is_nullable AS CHAR),CAST(column_default AS CHAR),CAST(extra AS CHAR),CAST(column_comment AS CHAR) FROM information_schema.columns WHERE table_schema=DATABASE()`
@@ -285,7 +290,7 @@ func metadataWarning(kind string, err error) string {
 func loadPrimaryKeys(ctx context.Context, db *sql.DB, engine string) (map[string]bool, error) {
 	query := `SELECT tc.table_schema,tc.table_name,kcu.column_name FROM information_schema.table_constraints tc JOIN information_schema.key_column_usage kcu ON kcu.constraint_name=tc.constraint_name AND kcu.table_schema=tc.table_schema AND kcu.table_name=tc.table_name WHERE tc.constraint_type='PRIMARY KEY'`
 	if engine == "postgres" {
-		query += " AND tc.table_schema NOT IN ('pg_catalog','information_schema')"
+		query += " AND tc.table_schema NOT IN ('pg_catalog','information_schema','crdb_internal','pg_extension')"
 	}
 	if engine == "mysql" || engine == "mariadb" {
 		query += " AND tc.table_schema=DATABASE()"
@@ -325,7 +330,7 @@ func loadForeignKeys(ctx context.Context, db *sql.DB, engine string) (map[string
 		CROSS JOIN LATERAL unnest(fk.conkey,fk.confkey) AS pair(local_column,remote_column)
 		JOIN pg_attribute a ON a.attrelid=c.oid AND a.attnum=pair.local_column
 		JOIN pg_attribute ra ON ra.attrelid=rc.oid AND ra.attnum=pair.remote_column
-		WHERE fk.contype='f' AND n.nspname NOT IN ('pg_catalog','information_schema')`
+		WHERE fk.contype='f' AND n.nspname NOT IN ('pg_catalog','information_schema','crdb_internal','pg_extension')`
 	case "mysql", "mariadb":
 		query = `SELECT CAST(table_schema AS CHAR),CAST(table_name AS CHAR),CAST(column_name AS CHAR),CAST(referenced_table_schema AS CHAR),CAST(referenced_table_name AS CHAR),CAST(referenced_column_name AS CHAR) FROM information_schema.key_column_usage WHERE table_schema=DATABASE() AND referenced_table_name IS NOT NULL`
 	case "mssql", "sqlserver":
@@ -354,7 +359,7 @@ func loadIndexes(ctx context.Context, db *sql.DB, engine string, schema *Schema)
 		query = `SELECT n.nspname,t.relname,i.relname,ix.indisunique,ix.indisprimary,pg_get_indexdef(ix.indexrelid,pos.ordinality::int,true)
 		FROM pg_index ix JOIN pg_class t ON t.oid=ix.indrelid JOIN pg_class i ON i.oid=ix.indexrelid JOIN pg_namespace n ON n.oid=t.relnamespace
 		CROSS JOIN LATERAL unnest(ix.indkey) WITH ORDINALITY AS pos(attnum,ordinality)
-		WHERE n.nspname NOT IN ('pg_catalog','information_schema') ORDER BY n.nspname,t.relname,i.relname,pos.ordinality`
+		WHERE n.nspname NOT IN ('pg_catalog','information_schema','crdb_internal','pg_extension') ORDER BY n.nspname,t.relname,i.relname,pos.ordinality`
 	case "mysql", "mariadb":
 		query = `SELECT CAST(table_schema AS CHAR),CAST(table_name AS CHAR),CAST(index_name AS CHAR),(non_unique=0),(index_name='PRIMARY'),CAST(column_name AS CHAR) FROM information_schema.statistics WHERE table_schema=DATABASE() ORDER BY table_schema,table_name,index_name,seq_in_index`
 	case "mssql", "sqlserver":
@@ -408,7 +413,7 @@ func loadIndexes(ctx context.Context, db *sql.DB, engine string, schema *Schema)
 func loadViews(ctx context.Context, db *sql.DB, engine string, schema *Schema) error {
 	query := "SELECT table_schema,table_name FROM information_schema.views"
 	if engine == "postgres" {
-		query += " WHERE table_schema NOT IN ('pg_catalog','information_schema') UNION ALL SELECT schemaname,matviewname FROM pg_matviews"
+		query += " WHERE table_schema NOT IN ('pg_catalog','information_schema','crdb_internal','pg_extension') UNION ALL SELECT schemaname,matviewname FROM pg_matviews"
 	} else if engine == "mysql" || engine == "mariadb" {
 		query += " WHERE table_schema=DATABASE()"
 	} else if engine == "mssql" || engine == "sqlserver" {
@@ -434,7 +439,7 @@ func loadSequences(ctx context.Context, db *sql.DB, engine string, schema *Schem
 	var query string
 	switch engine {
 	case "postgres":
-		query = "SELECT sequence_schema,sequence_name FROM information_schema.sequences WHERE sequence_schema NOT IN ('pg_catalog','information_schema')"
+		query = "SELECT sequence_schema,sequence_name FROM information_schema.sequences WHERE sequence_schema NOT IN ('pg_catalog','information_schema','crdb_internal','pg_extension')"
 	case "mariadb":
 		query = "SELECT table_schema,table_name FROM information_schema.tables WHERE table_type='SEQUENCE' AND table_schema=DATABASE()"
 	case "mssql", "sqlserver":
@@ -464,7 +469,7 @@ func loadRoutines(ctx context.Context, db *sql.DB, engine string, schema *Schema
 	} else {
 		query = "SELECT routine_schema,routine_name,LOWER(routine_type) FROM information_schema.routines"
 		if engine == "postgres" {
-			query += " WHERE routine_schema NOT IN ('pg_catalog','information_schema')"
+			query += " WHERE routine_schema NOT IN ('pg_catalog','information_schema','crdb_internal','pg_extension')"
 		} else {
 			query += " WHERE routine_schema=DATABASE()"
 		}
@@ -492,7 +497,7 @@ func loadTriggers(ctx context.Context, db *sql.DB, engine string, schema *Schema
 	} else {
 		query = "SELECT trigger_schema,trigger_name,event_object_table,action_timing,event_manipulation FROM information_schema.triggers"
 		if engine == "postgres" {
-			query += " WHERE trigger_schema NOT IN ('pg_catalog','information_schema')"
+			query += " WHERE trigger_schema NOT IN ('pg_catalog','information_schema','crdb_internal','pg_extension')"
 		} else {
 			query += " WHERE trigger_schema=DATABASE()"
 		}

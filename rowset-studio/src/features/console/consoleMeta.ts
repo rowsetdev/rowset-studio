@@ -77,12 +77,21 @@ function objectRows(items: { schema: string; name: string }[], label: string): C
   return table([label], items.map(item => [item.name]));
 }
 
+// The column over a list of objects is headed with the singular of the list's
+// name. Only the plurals this file uses have to come out right: an "es" after
+// x, s, z, ch or sh belongs to the plural, and anywhere else only the "s"
+// does, which is what keeps "Tables" from reading "Tabl".
+export function singular(label: string) {
+  if (/(?:x|s|z|ch|sh)es$/i.test(label)) return label.slice(0, -2);
+  return label.replace(/s$/i, "");
+}
+
 function listing(label: string, pick: (node: SchemaInfo["schemas"][number]) => { name: string }[] | undefined): MetaAction {
   return async context => {
     const keep = matcher(context.argument);
     const items = objects(await context.schema(), pick).filter(item => keep(item.name));
     if (!items.length) return notice(context.argument ? `No ${label.toLowerCase()} matching "${context.argument}".` : `No ${label.toLowerCase()}.`);
-    return [objectRows(items, label.replace(/e?s$/, ""))];
+    return [objectRows(items, singular(label))];
   };
 }
 
