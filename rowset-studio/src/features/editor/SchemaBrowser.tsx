@@ -2,7 +2,7 @@ import { useContext, useEffect, useState } from "react";
 import { Icon, type IconName } from "../../components/Icon";
 import { ApiError } from "../../lib/api";
 import { useSchema } from "./useEditor";
-import { ColumnInfo, RoutineInfo, TableInfo, TriggerInfo, exportTable, objectDDL } from "./api";
+import { ColumnInfo, RoutineInfo, TableInfo, TriggerInfo, exportTable, exportTruncatedNote, objectDDL } from "./api";
 import { SchemaActions, tableSelect } from "./schemaActions";
 import { quoteIdentifier } from "./rowEdits.ts";
 import CsvImportDialog from "./CsvImportDialog";
@@ -357,7 +357,7 @@ function TriggerItem({ engine, schemaName, trigger, connectionId, database }: { 
 function TableItem({ engine, schemaName, table, triggers = [], connectionId, database, readOnly, icon = "table" }: { engine: string; schemaName: string; table: TableInfo; triggers?: TriggerInfo[]; connectionId: string; database?: string; readOnly: boolean; icon?: IconName }) {
   const action = useContext(SchemaActions);
   const [copyState, setCopyState] = useState<"" | "copied" | "failed">("");
-  const [exportState, setExportState] = useState<{ status: "" | "running" | "failed"; message?: string }>({ status: "" });
+  const [exportState, setExportState] = useState<{ status: "" | "running" | "failed" | "truncated"; message?: string }>({ status: "" });
   const [showingDDL, setShowingDDL] = useState(false);
   const [open, setOpen] = useState(false);
   const [importing, setImporting] = useState(false);
@@ -376,14 +376,14 @@ function TableItem({ engine, schemaName, table, triggers = [], connectionId, dat
   const download = (format: "csv" | "json" | "sql" | "cql") => {
     setExportState({ status: "running" });
     exportTable(connectionId, { database, schema: schemaName, table: table.name, format })
-      .then((blob) => {
+      .then(({ blob, rows, truncated }) => {
         const url = URL.createObjectURL(blob);
         const link = document.createElement("a");
         link.href = url;
         link.download = `${table.name}.${format}`;
         link.click();
         window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-        setExportState({ status: "" });
+        setExportState(truncated ? { status: "truncated", message: exportTruncatedNote(rows, "This export") } : { status: "" });
       })
       .catch((error: unknown) => setExportState({ status: "failed", message: schemaError(error) }));
   };
@@ -403,6 +403,7 @@ function TableItem({ engine, schemaName, table, triggers = [], connectionId, dat
         </button>
         {exportState.status === "running" && <span className="shrink-0 pr-1 text-[11px] text-slate-400">Exporting…</span>}
         {exportState.status === "failed" && <button type="button" onClick={() => setExportState({ status: "" })} title={exportState.message} className="shrink-0 pr-1 text-[11px] text-rose-500">Export failed</button>}
+        {exportState.status === "truncated" && <button type="button" onClick={() => setExportState({ status: "" })} title={exportState.message} className="shrink-0 pr-1 text-[11px] text-amber-600 dark:text-amber-500">Partial export</button>}
         <span className={`shrink-0 items-center gap-0.5 pr-0.5 ${copyState ? "flex" : "hidden group-hover:flex group-focus-within:flex"}`}>
           <RowAction icon="sql" title={engine === "mongodb" ? "Open find query in a new tab" : engine === "redis" || engine === "valkey" ? "Open a key scan in a new tab" : engine === "elasticsearch" ? "Open a search in a new tab" : "Open SELECT in a new tab (does not run it)"} onClick={() => action({ connectionId, database, sql: tableSelect(engine, schemaName, table.name, table.columns.map(c => c.name)) })} />
           <RowAction icon={copyState === "copied" ? "check" : "copy"} title={copyState === "failed" ? "Clipboard unavailable" : copyState === "copied" ? "Copied" : `Copy name: ${quotedName}`} onClick={copyName} tone={copyState === "failed" ? "text-rose-500" : copyState === "copied" ? "text-emerald-600" : undefined} />

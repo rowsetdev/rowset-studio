@@ -202,10 +202,23 @@ export function explainQuery(connectionId: string, sql: string, options: { datab
 }
 
 // Downloads a whole table, or the full result of one SELECT; the server
-// applies policies as for any SELECT.
+// applies policies as for any SELECT. That includes the row limit, so a
+// large table comes back cut short: the server says so in a header, and the
+// count and that warning travel with the file, because a short export that
+// says nothing is read as the whole table.
 export async function exportTable(connectionId: string, request: { database?: string; schema?: string; table?: string; sql?: string; format: "csv" | "json" | "sql" | "cql" }) {
   const response = await apiResponse(`/connections/${connectionId}/export`, { method: "POST", body: JSON.stringify({ ...request, database: request.database ?? "" }) });
-  return response.blob();
+  const rows = Number(response.headers.get("X-Rowset-Rows") ?? "");
+  return {
+    blob: await response.blob(),
+    rows: Number.isFinite(rows) ? rows : 0,
+    truncated: response.headers.get("X-Rowset-Truncated") === "true",
+  };
+}
+
+// The sentence shown after an export that the row limit cut short.
+export function exportTruncatedNote(rows: number, what: string) {
+  return `${what} stopped at ${rows.toLocaleString()} rows, the row limit for a result. The file holds those rows, not the whole table; raise the limit in Settings to export more.`;
 }
 
 // Document/key writes: MongoDB, Redis/Valkey and Elasticsearch have no SQL,

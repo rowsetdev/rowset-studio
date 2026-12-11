@@ -15,7 +15,7 @@ import RunToolbar, { type WorkspaceStatus } from "./RunToolbar";
 import SaveToNotebookDialog from "../notebooks/SaveToNotebookDialog";
 import PlanPanel, { type PlanState } from "../plan/PlanPanel";
 import ExplorerPanel from "./ExplorerPanel";
-import { explainQuery, exportTable, getSchema, listDatabases, runOnConnections, runQuery, beginTxn, txnQuery, commitTxn, rollbackTxn, mongoBeginTxn, mongoCommitTxn, mongoRollbackTxn, type QueryResult, type SchemaInfo } from "./api";
+import { explainQuery, exportTable, exportTruncatedNote, getSchema, listDatabases, runOnConnections, runQuery, beginTxn, txnQuery, commitTxn, rollbackTxn, mongoBeginTxn, mongoCommitTxn, mongoRollbackTxn, type QueryResult, type SchemaInfo } from "./api";
 import { runCassandra, runElasticsearch, runMongo, runRedis, type NoSqlRun } from "./nosqlRun";
 import { buildSqlCompletions } from "./sqlCompletions";
 import { useSchema } from "./useEditor";
@@ -1089,13 +1089,16 @@ function EditorWorkspace({ snapshot, initial }: { snapshot: WorkspaceSnapshot; i
               onStopMultiRun={() => multiControllers.current[activeTabId]?.abort()}
               rowEditing={rowEditing}
               onSelectResult={(index) => patchRun(activeTabId, { activeResult: index })}
-              onExportAllRows={capabilities.csvExport && activeRun.sql && activeConnectionId && !transactionIDs[activeTabId] ? () => exportTable(activeConnectionId, { database: selectedDb || undefined, sql: activeRun.sql!, format: "csv" }).then((blob) => {
+              onExportAllRows={capabilities.csvExport && activeRun.sql && activeConnectionId && !transactionIDs[activeTabId] ? () => exportTable(activeConnectionId, { database: selectedDb || undefined, sql: activeRun.sql!, format: "csv" }).then(({ blob, rows, truncated }) => {
                 const url = URL.createObjectURL(blob);
                 const link = document.createElement("a");
                 link.href = url;
                 link.download = "query-result.csv";
                 link.click();
                 window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+                // "Export all rows" is the name of the action, so a file the
+                // row limit cut short has to say so where the user is looking.
+                if (truncated) { setActiveMessage(exportTruncatedNote(rows, "Export all rows"), true); setBottomTab("messages"); }
               }) : undefined}
               onAskAssistant={isMongo ? undefined : () => setAssistantOpen(true)}
             />
