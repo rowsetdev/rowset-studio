@@ -16,7 +16,10 @@ function defaultOpenSql(engine: string): string {
   if (engine === "mongodb") return mongoQuery();
   if (engine === "redis" || engine === "valkey") return redisQuery();
   if (engine === "elasticsearch") return elasticsearchQuery();
-  return "-- Write a query here\n";
+  // An empty tab, the same as New Query opens. A starter comment reads like
+  // placeholder text but is content: a click lands the cursor at the end of
+  // it, and the statement typed there is commented out.
+  return "";
 }
 import { useConnections, useDeleteConnection, useTestConnection } from "./useConnections";
 

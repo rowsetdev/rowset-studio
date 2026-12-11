@@ -17,6 +17,22 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
 - Changed: the folder and files of a scheduled result are the owner's alone
   (0700/0600). On a shared server every user's results sit under one root,
   where they were readable by any account on the machine.
+- Fixed: Run with no statement under the cursor did nothing at all and said
+  nothing - no message, no error, the status bar still Ready. A tab holding
+  only comments, or a cursor on a blank line, both ended there, so the button
+  read as broken. It now says which of the three it was: the editor is empty,
+  it holds only comments, or the cursor is not in a statement.
+- Fixed: opening a connection from Connections started the tab with a
+  `-- Write a query here` comment. It reads like placeholder text but is
+  content, so a click puts the cursor at the end of it and the statement
+  typed there is commented out. The tab now opens empty, as New Query
+  already did.
+- Performance: the result panel's JSON view colourized the whole result.
+  Ten thousand rows - the default row cap - blocked the page for 16 seconds
+  and left 470,000 DOM nodes behind. Colouring now stops above 64 KB and the
+  same text is shown plain, as it already was until the colorizer answered:
+  the same result takes 118 ms and no extra nodes. A long statement in a DDL
+  or review pane is capped the same way.
 - Documentation: the README describes the SQL assistant — where its answers
   come from, what each task does, and what is sent with a question.
 

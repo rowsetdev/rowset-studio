@@ -94,7 +94,18 @@ defineThemes(monaco);
 monaco.editor.setTheme(document.documentElement.classList.contains("dark") ? "rowset-dark" : "rowset-light");
 
 // Colours a snippet with the editor's own tokenizer and theme, as HTML.
+// Monaco's colorizer wraps every token in its own element, and the cost
+// climbs faster than the text does: 40 KB of JSON takes about a tenth of a
+// second, while 1 MB - a ten-thousand-row result - blocked the page for
+// sixteen seconds and left nearly half a million nodes behind. The limit
+// below keeps that work under about a quarter of a second; past it the
+// caller shows the same text without colours, which is what it already does
+// until the colorizer answers. Plain text of any size renders in about a
+// fifth of a second.
+export const COLORIZE_LIMIT_BYTES = 64 * 1024;
+
 export function colorizeSql(sql: string): Promise<string> {
+  if (sql.length > COLORIZE_LIMIT_BYTES) return Promise.resolve("");
   return monaco.editor.colorize(sql, ROWSET_SQL_LANGUAGE, { tabSize: 2 });
 }
 
@@ -102,5 +113,6 @@ export function colorizeSql(sql: string): Promise<string> {
 // registered (see the trimmed language catalog above); "rowset-json" is the
 // same grammar already used by the Mongo/Redis/Elasticsearch query editors.
 export function colorizeJson(json: string): Promise<string> {
+  if (json.length > COLORIZE_LIMIT_BYTES) return Promise.resolve("");
   return monaco.editor.colorize(json, "rowset-json", { tabSize: 2 });
 }
