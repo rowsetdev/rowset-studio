@@ -96,7 +96,12 @@ export default function ConnectionForm({
   const fileEngine = form.engine === "sqlite" || form.engine === "duckdb";
   const singleEndpointEngines: Engine[] = ["clickhouse", "mongodb", "redis", "valkey", "elasticsearch"];
   const singleEndpoint = fileEngine || singleEndpointEngines.includes(form.engine);
-  const optionalPassword = fileEngine || form.engine === "clickhouse" || form.engine === "mongodb" || form.engine === "redis" || form.engine === "valkey";
+  // A database can be reached without a password: a server started for
+  // development, a cluster whose authentication is off. Marking the field
+  // required stopped those connections from being saved at all, and the
+  // server does not ask for one either - whether credentials are needed is
+  // the database's answer, given when the connection is tested.
+  const optionalUsername = fileEngine || form.engine === "clickhouse" || form.engine === "mongodb" || form.engine === "redis" || form.engine === "valkey" || form.engine === "cassandra" || form.engine === "elasticsearch";
   const pending = create.isPending || update.isPending;
   const [sshEnabled, setSshEnabled] = useState(Boolean(connection?.sshHost));
   const [haEnabled, setHaEnabled] = useState(Boolean(connection && connection.nodes.length > 1));
@@ -208,14 +213,13 @@ export default function ConnectionForm({
           {/* Username and password side by side - they belong together and are
               what someone reaches for first when filling in a connection. */}
           {!fileEngine && <Field label="Connection username">
-            <Input value={form.connectionUsername} onChange={(e) => set("connectionUsername", e.target.value)} required={!optionalPassword} />
+            <Input value={form.connectionUsername} onChange={(e) => set("connectionUsername", e.target.value)} required={!optionalUsername} />
           </Field>}
           {!fileEngine && <Field label={editing ? "Password (leave blank to keep current)" : "Password"}>
             <Input
               type="password"
               value={form.password}
               onChange={(e) => set("password", e.target.value)}
-              required={!editing && !optionalPassword}
               placeholder={editing ? "••••••••" : undefined}
             />
           </Field>}
