@@ -131,8 +131,14 @@ func (s *Server) saveAISettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	settings := store.AISettings{UserID: identity.UserID, Provider: input.Provider, Model: input.Model, ShareSchema: input.ShareSchema, UpdatedAt: store.NowString()}
-	settings.Ciphertext, settings.Nonce = existing.Ciphertext, existing.Nonce
-	if input.APIKey != "" {
+	// A saved key belongs to the provider it was issued for. Carrying it
+	// through a change of provider would send one vendor's key to another,
+	// so only the provider it was saved for keeps it; every other change
+	// asks for a key of its own, and a command-line assistant keeps none.
+	if existing.Provider == input.Provider && input.Provider != aiProviderCLI {
+		settings.Ciphertext, settings.Nonce = existing.Ciphertext, existing.Nonce
+	}
+	if input.APIKey != "" && input.Provider != aiProviderCLI {
 		if s.vault == nil {
 			writeError(w, http.StatusInternalServerError, "INTERNAL", "secret storage unavailable")
 			return

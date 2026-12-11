@@ -104,9 +104,39 @@ below for exact limits.
   without `WHERE`, and your own
   rules: block a table, schema or statement type, limit rows, stop long
   queries, allow writes only in a time window.
+- **SQL assistant** — write a statement from your schema, explain or rewrite
+  the one in the editor, ask which index would help it, or ask why the last
+  run failed. Off until you set it up in Account. See
+  [SQL assistant](#sql-assistant) below.
 - **Workspace autosave** — tabs survive restarts; concurrent edits from
   another window are detected instead of overwritten. Tabs can be exported
   and imported.
+
+## SQL assistant
+
+The assistant is off until you choose where its answers come from, in
+**Account → SQL assistant**:
+
+| Choice | What it uses |
+| --- | --- |
+| Off | the default; nothing leaves your computer |
+| Command on this computer | a `claude` or `codex` command already installed and signed in, so no key is stored in Rowset. Personal workspaces only — on a shared server the command would run on the server, as the server |
+| Anthropic API key | your own key, encrypted with the rest of your secrets |
+| OpenAI API key | your own key, encrypted with the rest of your secrets |
+
+A key is stored for the provider it belongs to; choosing a different
+provider asks for that provider's own key.
+
+From the **Assistant** panel beside the editor you can ask it to write a
+statement from a description, explain the statement in the editor, rewrite it
+to run faster, suggest an index for it, or explain the error of a run that
+failed. A statement it answers with opens in a new tab rather than running:
+read it before you run it.
+
+**What is sent.** The statement, the error, the execution plan if you asked
+about one, and — unless you turn that off — the table and column names, their
+types and the indexes of the open database. The contents of your tables are
+never sent. Turn the schema off and the assistant only sees what you type.
 
 ## Additional databases and schema comparison
 

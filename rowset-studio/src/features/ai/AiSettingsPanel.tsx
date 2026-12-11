@@ -35,6 +35,8 @@ export default function AiSettingsPanel() {
   function change(next: string) {
     setTouched(true);
     setProvider(next);
+    // A key typed for one provider is not the key of the next one.
+    setApiKey("");
     setModel(next === "cli" ? commands[0] ?? "" : "");
     setShareSchema(sharing);
   }
@@ -74,7 +76,7 @@ export default function AiSettingsPanel() {
             <Field label={`Model (optional, default ${chosen === "anthropic" ? "claude-sonnet-5" : "gpt-4.1-mini"})`}>
               <Input value={chosenModel} onChange={(event) => { setTouched(true); setModel(event.target.value); }} placeholder={chosen === "anthropic" ? "claude-sonnet-5" : "gpt-4.1-mini"} />
             </Field>
-            <Field label={current?.hasKey ? "API key (leave blank to keep the saved one)" : "API key"}>
+            <Field label={current?.hasKey && current.provider === chosen ? "API key (leave blank to keep the saved one)" : "API key"}>
               <Input type="password" autoComplete="off" value={apiKey} onChange={(event) => { setTouched(true); setApiKey(event.target.value); }} placeholder="sk-…" />
             </Field>
           </>
