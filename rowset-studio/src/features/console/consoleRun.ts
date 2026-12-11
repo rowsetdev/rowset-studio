@@ -3,6 +3,7 @@
 // statement typed here gets the same policy check, row backup and audit entry
 // it would get there. Nothing in the console talks to a database directly.
 import { redisDelete, redisWrite, runQuery, type QueryResult } from "../editor/api";
+import { changedRowsNote } from "../editor/changedRows";
 import { runCassandra, runElasticsearch, runMongo, runRedis } from "../editor/nosqlRun";
 import type { ConsoleBlock } from "./consoleFormat";
 import { rowCountText } from "./consoleFormat";
@@ -19,10 +20,10 @@ export interface RunContext extends MetaContext {
   onProgress?: (result: QueryResult) => void;
 }
 
-function resultBlocks(result: QueryResult, verb: string): ConsoleBlock[] {
+function resultBlocks(result: QueryResult, verb: string, explanation = ""): ConsoleBlock[] {
   const notice = result.policyNotice;
   if (!result.columns.length) {
-    return [{ kind: "affected", text: `${verb} ${rowCountText(result.rowCount)}`, durationMs: result.durationMs }, ...(notice ? [{ kind: "notice" as const, text: notice }] : [])];
+    return [{ kind: "affected", text: `${verb} ${rowCountText(result.rowCount)}${explanation}`, durationMs: result.durationMs }, ...(notice ? [{ kind: "notice" as const, text: notice }] : [])];
   }
   // One column of documents is JSON, not a table: printing a 40-field object
   // in a cell hides it, so the document engines get their own block.
@@ -71,7 +72,7 @@ export async function runLine(context: RunContext, statement: string): Promise<C
       return runRedisLine(context, statement);
     default: {
       const result = await runQuery(context.connectionId, statement, context.database, undefined, context.signal, context.onProgress, context.backup);
-      return resultBlocks(result, "Affected");
+      return resultBlocks(result, "Affected", changedRowsNote(context.engine, statement, result.rowCount));
     }
   }
 }
