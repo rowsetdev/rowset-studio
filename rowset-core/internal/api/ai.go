@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os/exec"
 	"sort"
@@ -33,6 +34,9 @@ var aiCommands = map[string][]string{
 }
 
 const aiSchemaTableLimit = 120
+
+// How much of an assistant's reply is read before it is refused.
+const maxAssistantResponseBytes = 1 << 20
 
 type aiSettingsInput struct {
 	Provider    string `json:"provider"`
@@ -333,7 +337,7 @@ func askAssistant(ctx context.Context, shared bool, settings store.AISettings, k
 	case aiProviderAnthropic:
 		model := settings.Model
 		if model == "" {
-			model = "claude-sonnet-5"
+			model = "claude-sonnet-5-5"
 		}
 		body := map[string]any{"model": model, "max_tokens": 1500, "messages": []map[string]string{{"role": "user", "content": prompt}}}
 		return askHTTP(ctx, "https://api.anthropic.com/v1/messages", map[string]string{"x-api-key": key, "anthropic-version": "2023-06-01"}, body, anthropicText)
@@ -390,14 +394,15 @@ func askHTTP(ctx context.Context, url string, headers map[string]string, body ma
 		return "", err
 	}
 	defer response.Body.Close()
-	raw := make([]byte, 0, 4096)
-	buffer := make([]byte, 4096)
-	for {
-		read, err := response.Body.Read(buffer)
-		raw = append(raw, buffer[:read]...)
-		if err != nil || len(raw) > 1<<20 {
-			break
-		}
+	// One byte past the limit is read so a cut-off answer is told apart from
+	// one that just fits. Parsing a truncated body reported itself as
+	// "unexpected end of JSON input", which says nothing about the cause.
+	raw, err := io.ReadAll(io.LimitReader(response.Body, maxAssistantResponseBytes+1))
+	if err != nil {
+		return "", err
+	}
+	if len(raw) > maxAssistantResponseBytes {
+		return "", errors.New("the assistant's answer was too long to read")
 	}
 	if response.StatusCode >= 300 {
 		return "", fmt.Errorf("the assistant refused the request (%d): %s", response.StatusCode, strings.TrimSpace(string(raw)))
