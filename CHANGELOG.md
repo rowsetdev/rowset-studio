@@ -84,6 +84,14 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
 - Changed: a MongoDB query written with the shell's unquoted field names
   reported a JSON parser's character offset. It now says what to change:
   the arguments are read as JSON, so names and text need double quotes.
+- Fixed: a connection to a database that needs no password could not be
+  saved - a server started for development, a cluster with authentication
+  off, CockroachDB started insecure. Whether credentials are needed is the
+  database's answer, given when the connection is tested, so neither the
+  form nor the API asks for a password now.
+- Changed: a connection that is missing a field says which one. The single
+  "connection fields are required" left the form and the API to be compared
+  by hand to find it.
 - Changed: Dense is the result grid's default row height. It fits about a
   fifth more rows and a column more than Compact, which is what a desktop
   database client shows on the same screen. A density chosen before is kept.
