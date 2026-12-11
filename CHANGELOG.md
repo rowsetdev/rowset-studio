@@ -72,6 +72,12 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
   six rows.
 - Fixed: a list of objects in the console was headed with a broken singular:
   \dt said "Tabl" and sequences said "Sequenc".
+- Fixed: with row backups on, a MongoDB update or delete that changes one
+  document was refused outright when its filter matched more than 10,000,
+  saying the statement changed more than 10,000 documents. Every write here
+  changes one - UpdateOne, DeleteOne - and the backup read all of them. It
+  reads the one that is about to change, so the write goes through and the
+  backup holds the document it can put back.
 - Changed: Dense is the result grid's default row height. It fits about a
   fifth more rows and a column more than Compact, which is what a desktop
   database client shows on the same screen. A density chosen before is kept.

@@ -345,7 +345,10 @@ func TestLiveElasticsearch(t *testing.T) {
 	}
 	defer cleanup()
 	body := `{"label":"hello"}`
-	res, err := client.Index("rowset-probe", strings.NewReader(body), client.Index.WithContext(ctx), client.Index.WithRefresh("true"))
+	// A fixed document id keeps the index at one document however often this
+	// runs against the same server; letting Elasticsearch choose one made the
+	// count below grow by one with every run.
+	res, err := client.Index("rowset-probe", strings.NewReader(body), client.Index.WithDocumentID("probe"), client.Index.WithContext(ctx), client.Index.WithRefresh("true"))
 	if err != nil {
 		t.Fatal(err)
 	}

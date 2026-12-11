@@ -147,3 +147,84 @@ func TestLiveMongoRowBackupUpdateAndDeleteRestore(t *testing.T) {
 		t.Fatalf("restore did not re-insert the deleted document: %#v", doc)
 	}
 }
+
+// TestLiveMongoWideFilterStillBacksUpAndWrites covers a write whose filter
+// matches far more documents than the backup limit. The write itself changes
+// one document - UpdateOne, DeleteOne - so the backup has one document to
+// take and the write has to go through. It used to read every matching
+// document and refuse the write once there were more than 10,000 of them,
+// reporting that the statement changed more than 10,000 documents.
+func TestLiveMongoWideFilterStillBacksUpAndWrites(t *testing.T) {
+	host := os.Getenv("ROWSET_TEST_MONGODB_HOST")
+	if host == "" {
+		t.Skip("mongodb test server not configured")
+	}
+	port := 57017
+	if v := os.Getenv("ROWSET_MATRIX_MONGODB_PORT"); v != "" {
+		var err error
+		if port, err = strconv.Atoi(v); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	s, identity := personalServer(t)
+	body, _ := json.Marshal(map[string]any{"name": "mongo-wide", "engine": "mongodb", "host": host, "port": port, "database": "rowset_test", "tlsMode": "disable"})
+	w := httptest.NewRecorder()
+	s.createConnection(w, personalRequest(identity, string(body)))
+	var connection struct{ ID string }
+	if w.Code != http.StatusCreated || json.Unmarshal(w.Body.Bytes(), &connection) != nil {
+		t.Fatalf("connection: %d %s", w.Code, w.Body.String())
+	}
+	connID := connection.ID
+	collection := "rowset_wide_probe_" + strconv.FormatInt(time.Now().UnixNano(), 36)
+
+	// More documents than the backup limit, all matching the filter below.
+	// One insertMany carries at most that many, so it takes two batches.
+	var r *http.Request
+	for first := 0; first <= rowBackupLimit; first += rowBackupLimit {
+		documents := make([]string, 0, rowBackupLimit)
+		for i := first; i <= rowBackupLimit && i < first+rowBackupLimit; i++ {
+			documents = append(documents, `{"_id":`+strconv.Itoa(i)+`,"kind":"wide","x":"original"}`)
+		}
+		w = httptest.NewRecorder()
+		r = personalRequest(identity, `{"collection":"`+collection+`","documents":[`+strings.Join(documents, ",")+`]}`)
+		r.SetPathValue("id", connID)
+		s.mongoInsertMany(w, r)
+		if w.Code != 200 {
+			t.Fatalf("insertMany: %d %s", w.Code, w.Body.String())
+		}
+	}
+
+	for _, probe := range []struct {
+		name string
+		call func(http.ResponseWriter, *http.Request)
+		body string
+	}{
+		{"update", s.mongoUpdate, `{"collection":"` + collection + `","filter":{"kind":"wide"},"update":{"$set":{"x":"changed"}},"backup":true}`},
+		{"delete", s.mongoDelete, `{"collection":"` + collection + `","filter":{"kind":"wide"},"backup":true}`},
+	} {
+		w = httptest.NewRecorder()
+		r = personalRequest(identity, probe.body)
+		r.SetPathValue("id", connID)
+		probe.call(w, r)
+		if w.Code != 200 {
+			t.Fatalf("%s on a filter matching more than the backup limit: %d %s", probe.name, w.Code, w.Body.String())
+		}
+		var response struct {
+			Backup struct {
+				ID   string `json:"id"`
+				Rows int64  `json:"rows"`
+			} `json:"backup"`
+			BackupBlocked string `json:"backupBlocked"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &response); err != nil {
+			t.Fatalf("%s response: %s (err=%v)", probe.name, w.Body.String(), err)
+		}
+		if response.BackupBlocked != "" {
+			t.Fatalf("%s was blocked: %s", probe.name, response.BackupBlocked)
+		}
+		if response.Backup.ID == "" || response.Backup.Rows != 1 {
+			t.Fatalf("%s backed up %d document(s), want the 1 it changes: %s", probe.name, response.Backup.Rows, w.Body.String())
+		}
+	}
+}
