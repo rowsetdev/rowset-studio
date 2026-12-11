@@ -164,3 +164,14 @@ test('a list of objects is headed with the singular of its name', () => {
   assert.equal(singular('Indexes'), 'Index');
   assert.equal(singular('Functions'), 'Function');
 });
+
+test('a meta command is recognised with the semicolon these shells ask for', () => {
+  const cassandra = engineSpec('cassandra');
+  assert.equal(matchCommand(cassandra, 'DESCRIBE TABLES;').command.action, 'tables');
+  assert.equal(matchCommand(cassandra, 'DESCRIBE TABLES;').argument, '');
+  assert.equal(matchCommand(cassandra, 'describe tables').command.action, 'tables');
+  assert.equal(matchCommand(cassandra, 'DESCRIBE TABLE orders;').argument, 'orders');
+  assert.equal(matchCommand(cassandra, 'describe keyspaces;').command.action, 'databases');
+  // A statement is still a statement, not a command.
+  assert.equal(matchCommand(cassandra, 'SELECT * FROM orders;'), undefined);
+})

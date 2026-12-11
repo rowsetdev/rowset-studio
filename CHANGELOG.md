@@ -78,6 +78,12 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
   changes one - UpdateOne, DeleteOne - and the backup read all of them. It
   reads the one that is about to change, so the write goes through and the
   backup holds the document it can put back.
+- Fixed: a console command typed with the semicolon these shells ask for was
+  not recognised. "DESCRIBE TABLES;" was read as a request to describe a
+  table named "TABLES;".
+- Changed: a MongoDB query written with the shell's unquoted field names
+  reported a JSON parser's character offset. It now says what to change:
+  the arguments are read as JSON, so names and text need double quotes.
 - Changed: Dense is the result grid's default row height. It fits about a
   fifth more rows and a column more than Compact, which is what a desktop
   database client shows on the same screen. A density chosen before is kept.

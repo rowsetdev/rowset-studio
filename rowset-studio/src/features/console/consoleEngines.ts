@@ -241,7 +241,11 @@ export function sortedCommands(spec: ConsoleEngineSpec): ConsoleCommandSpec[] {
 
 /** The command a line starts with, and whatever follows it. */
 export function matchCommand(spec: ConsoleEngineSpec, line: string) {
-  const text = line.trim();
+  // These consoles ask for statements ending in ";", and cqlsh and mysql
+  // take their own commands with one too. Left on, the semicolon is part of
+  // the last word: "DESCRIBE TABLES;" missed "describe tables" and was read
+  // as a request to describe a table named "TABLES;".
+  const text = line.trim().replace(/;+$/, "").trim();
   const lower = text.toLowerCase();
   for (const command of sortedCommands(spec)) {
     const name = command.name.toLowerCase();

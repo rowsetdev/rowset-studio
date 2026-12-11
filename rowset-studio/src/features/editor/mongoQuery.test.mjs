@@ -89,3 +89,19 @@ test('deleteOne() shell syntax and the raw request object (marked "delete":true)
   assert.deepEqual(fromRaw, { collection: 'customers', filter: { id: 1 }, backup: false, database: 'test' });
   assert.throws(() => mongoDeleteRequest('{"collection":"customers","filter":{"id":1},"delete":true,"unknownField":1}', 'test', false));
 });
+
+test('a shell filter written with unquoted names says what to change', () => {
+  assert.throws(
+    () => mongoRequest('db.orders.find({status:"paid"})', 'shop'),
+    /field names and text need double quotes/,
+  );
+  assert.throws(
+    () => mongoAggregateRequest("db.orders.aggregate([{$group:{_id:'$status'}}])", 'shop'),
+    /field names and text need double quotes/,
+  );
+  // The quoted form still goes through untouched.
+  assert.equal(
+    mongoRequest('db.orders.find({"status":"paid"})', 'shop'),
+    '{"collection":"orders","filter":{"status":"paid"},"sort":{},"limit":100,"database":"shop"}',
+  );
+})
