@@ -167,11 +167,23 @@ export function mongoPartsToShell(parts: MongoQueryParts): string {
   return query;
 }
 
+// A query is written in the shell's syntax but its arguments are read as
+// JSON, which the shell's own is not: {status:"paid"} and {'a':1} parse
+// there and not here. JSON.parse reports that as a character offset, which
+// says nothing about what to change, so the one thing to fix is named.
+export function parseMongoJSON(text: string): any {
+  try {
+    return JSON.parse(text);
+  } catch (error) {
+    throw new Error(`This is read as JSON, so field names and text need double quotes - {"status": "paid"}, not {status: 'paid'}.`, { cause: error });
+  }
+}
+
 // Validate without reserializing the query: large BSON numbers must retain
 // their original digits on their way to the server.
 export function mongoRequest(source: string, database: string): string {
   const normalized = isMongoShellQuery(source) ? mongoShellToRequest(source) : source;
-  const query = JSON.parse(normalized);
+  const query = parseMongoJSON(normalized);
   if (!query || Array.isArray(query) || typeof query !== "object") throw new Error("Use a JSON object with collection, filter, project, sort, skip and limit.");
   for (const key of Object.keys(query)) if (!["collection", "filter", "project", "sort", "skip", "limit", "maxTimeMs", "database"].includes(key)) throw new Error(`Unsupported query field: ${key}`);
   if (typeof query.collection !== "string" || !query.collection.trim()) throw new Error("Choose a collection in the query, or open one from the explorer.");
@@ -275,7 +287,7 @@ export function mongoAggregateShellToRequest(source: string): string {
 // the latter), the same way mongoRequest does for find().
 export function mongoAggregateRequest(source: string, database: string): string {
   const normalized = isMongoAggregateShellQuery(source) ? mongoAggregateShellToRequest(source) : source;
-  const query = JSON.parse(normalized);
+  const query = parseMongoJSON(normalized);
   if (!query || Array.isArray(query) || typeof query !== "object") throw new Error("Use a JSON object with collection and pipeline.");
   for (const key of Object.keys(query)) if (!["collection", "pipeline", "maxTimeMs", "limit", "database"].includes(key)) throw new Error(`Unsupported query field: ${key}`);
   if (typeof query.collection !== "string" || !query.collection.trim()) throw new Error("Choose a collection in the query, or open one from the explorer.");
@@ -389,11 +401,11 @@ export function mongoDeleteRequest(source: string, database: string, backup: boo
 
 // Format punctuation and whitespace without parsing numbers into JS doubles.
 export function formatMongoQuery(source: string): string {
-  if (isMongoShellQuery(source)) { JSON.parse(mongoShellToRequest(source)); return source.trim(); }
-  if (isMongoAggregateShellQuery(source)) { JSON.parse(mongoAggregateShellToRequest(source)); return source.trim(); }
-  if (isMongoUpdateShellQuery(source)) { JSON.parse(mongoUpdateShellToRequest(source)); return source.trim(); }
-  if (isMongoDeleteShellQuery(source)) { JSON.parse(mongoDeleteShellToRequest(source)); return source.trim(); }
-  JSON.parse(source); // Validate syntax only.
+  if (isMongoShellQuery(source)) { parseMongoJSON(mongoShellToRequest(source)); return source.trim(); }
+  if (isMongoAggregateShellQuery(source)) { parseMongoJSON(mongoAggregateShellToRequest(source)); return source.trim(); }
+  if (isMongoUpdateShellQuery(source)) { parseMongoJSON(mongoUpdateShellToRequest(source)); return source.trim(); }
+  if (isMongoDeleteShellQuery(source)) { parseMongoJSON(mongoDeleteShellToRequest(source)); return source.trim(); }
+  parseMongoJSON(source); // Validate syntax only.
   const tokens = source.match(/"(?:[^"\\]|\\.)*"|[^\s]/g) ?? [];
   let depth = 0, result = "";
   const newline = () => { result = result.trimEnd() + "\n" + "  ".repeat(depth); };
