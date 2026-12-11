@@ -235,7 +235,11 @@ func (s *Server) openGovernedSelect(ctx context.Context, r *http.Request, identi
 // writeScheduledResult streams rows into "<name>_<local time>.<format>". The
 // file appears under its final name only once it is complete.
 func writeScheduledResult(item store.ScheduledQuery, stream queryRowStream, transforms ResultTransforms, limit int) (int64, string, error) {
-	if err := os.MkdirAll(item.OutputDir, 0o755); err != nil {
+	// A result file holds rows of the database it was exported from. On a
+	// shared server every user's folder sits under one root, so the folder
+	// and the file are the owner's alone, as the configuration file and the
+	// log already are.
+	if err := os.MkdirAll(item.OutputDir, 0o700); err != nil {
 		return 0, "", fmt.Errorf("output folder: %w", err)
 	}
 	var spec scheduleSpec
@@ -247,7 +251,7 @@ func writeScheduledResult(item store.ScheduledQuery, stream queryRowStream, tran
 	name := fmt.Sprintf("%s_%s.%s", fileSlug(item.Name), time.Now().In(location).Format("2006-01-02_150405"), item.OutputFormat)
 	path := filepath.Join(item.OutputDir, name)
 	partial := path + ".partial"
-	file, err := os.OpenFile(partial, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+	file, err := os.OpenFile(partial, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return 0, "", fmt.Errorf("output file: %w", err)
 	}

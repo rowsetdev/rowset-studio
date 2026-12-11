@@ -5,6 +5,21 @@ and `scripts/package-macos.sh` stamp it into Studio (sidebar), the `rowset`
 executable and the macOS app. Every change set bumps the patch version and adds
 an entry here; after x.y.99 the next version is x.(y+1).0.
 
+## 0.1.12 — 2026-12-11
+
+- Fixed: changing the assistant's provider kept the key saved for the
+  previous one, because the settings form offers to leave the key blank and
+  keep what is stored. Switching from Anthropic to OpenAI, or back, then sent
+  one vendor's key to the other in the next question. A stored key now
+  belongs to the provider it was saved for; any other provider asks for its
+  own key, and a command-line assistant stores none. The form also clears a
+  key typed for one provider when another is chosen.
+- Changed: the folder and files of a scheduled result are the owner's alone
+  (0700/0600). On a shared server every user's results sit under one root,
+  where they were readable by any account on the machine.
+- Documentation: the README describes the SQL assistant — where its answers
+  come from, what each task does, and what is sent with a question.
+
 ## 0.1.11 — 2026-10-11
 
 - Fixed: a statement without a WHERE clause ran unguarded when another
