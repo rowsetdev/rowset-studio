@@ -34,7 +34,7 @@ func (m *Manager) Explain(ctx context.Context, connection Connection, statement 
 	}
 	defer conn.Close()
 	statement = strings.TrimRight(strings.TrimSpace(statement), "; \t\r\n")
-	var query, format string
+	var query, format, column string
 	switch strings.ToLower(connection.Engine) {
 	case "postgres":
 		query, format = "EXPLAIN (FORMAT JSON) "+statement, PlanJSON
@@ -63,10 +63,23 @@ func (m *Manager) Explain(ctx context.Context, connection Connection, statement 
 			return "", "", fmt.Errorf("actual execution plans are not supported for %s", connection.Engine)
 		}
 		query, format = "EXPLAIN "+statement, PlanText
+	case "sqlite":
+		// Plain EXPLAIN gives SQLite's bytecode, which answers a different
+		// question. EXPLAIN QUERY PLAN is the plan a person reads, and its
+		// text is the "detail" column, not the first one.
+		if analyze {
+			return "", "", ErrActualPlanUnsupported
+		}
+		query, format, column = "EXPLAIN QUERY PLAN "+statement, PlanText, "detail"
+	case "duckdb":
+		query, format, column = "EXPLAIN "+statement, PlanText, "explain_value"
+		if analyze {
+			query = "EXPLAIN ANALYZE " + statement
+		}
 	default:
 		return "", "", fmt.Errorf("execution plans are not supported for %s", connection.Engine)
 	}
-	plan, err := readPlan(ctx, conn, query)
+	plan, err := readPlan(ctx, conn, query, column)
 	return plan, format, err
 }
 
@@ -92,7 +105,7 @@ func sqlServerPlan(ctx context.Context, conn *sql.Conn, statement string, analyz
 		plan, err := readActualSQLServerPlan(ctx, conn, statement)
 		return plan, PlanXML, err
 	}
-	plan, err := readPlan(ctx, conn, statement)
+	plan, err := readPlan(ctx, conn, statement, "")
 	return plan, PlanXML, err
 }
 
@@ -146,7 +159,11 @@ func readActualSQLServerPlan(ctx context.Context, conn *sql.Conn, statement stri
 }
 
 // readPlan joins the first column of every row of every result set.
-func readPlan(ctx context.Context, conn *sql.Conn, query string) (string, error) {
+// column names the column holding the plan text, for engines that do not put
+// it first: SQLite answers with id, parent, notused, detail and DuckDB with
+// explain_key, explain_value. An empty name, or one the result does not have,
+// reads the first column as before.
+func readPlan(ctx context.Context, conn *sql.Conn, query, column string) (string, error) {
 	rows, err := conn.QueryContext(ctx, query)
 	if err != nil {
 		return "", err
@@ -158,6 +175,13 @@ func readPlan(ctx context.Context, conn *sql.Conn, query string) (string, error)
 		if err != nil {
 			return "", err
 		}
+		index := 0
+		for position, name := range columns {
+			if column != "" && strings.EqualFold(name, column) {
+				index = position
+				break
+			}
+		}
 		for rows.Next() {
 			values := make([]any, len(columns))
 			targets := make([]any, len(columns))
@@ -167,10 +191,10 @@ func readPlan(ctx context.Context, conn *sql.Conn, query string) (string, error)
 			if err := rows.Scan(targets...); err != nil {
 				return "", err
 			}
-			if len(values) == 0 {
+			if len(values) <= index {
 				continue
 			}
-			switch value := values[0].(type) {
+			switch value := values[index].(type) {
 			case []byte:
 				parts = append(parts, string(value))
 			case nil:

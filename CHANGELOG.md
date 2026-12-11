@@ -84,6 +84,9 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
 - Changed: a MongoDB query written with the shell's unquoted field names
   reported a JSON parser's character offset. It now says what to change:
   the arguments are read as JSON, so names and text need double quotes.
+- Added: execution plans for SQLite and DuckDB, and SQL INSERT export for
+  both. SQLite reads its plan with EXPLAIN QUERY PLAN; DuckDB also reports
+  an actual plan with EXPLAIN ANALYZE.
 - Fixed: a connection to a database that needs no password could not be
   saved - a server started for development, a cluster with authentication
   off, CockroachDB started insecure. Whether credentials are needed is the

@@ -30,8 +30,12 @@ func EngineCapabilities(name string) Capabilities {
 		return Capabilities{Transactions: true, Explain: true, ExplainAnalyze: true, DDL: true, CSVImport: true, CSVExport: true, JSONExport: true, SQLExport: true, SSH: true, Shared: true, MultiNode: true}
 	case "cockroachdb":
 		return Capabilities{Transactions: true, Explain: true, ExplainAnalyze: true, DDL: true, CSVImport: true, CSVExport: true, JSONExport: true, SQLExport: true, SSH: true, Shared: true, MultiNode: true}
-	case "sqlite", "duckdb":
-		return Capabilities{Transactions: true, DDL: true, CSVImport: true, CSVExport: true, JSONExport: true}
+	case "sqlite":
+		// SQLite reads a plan with EXPLAIN QUERY PLAN but has no way to
+		// report an actual one, so only the estimate is offered.
+		return Capabilities{Transactions: true, Explain: true, DDL: true, CSVImport: true, CSVExport: true, JSONExport: true, SQLExport: true}
+	case "duckdb":
+		return Capabilities{Transactions: true, Explain: true, ExplainAnalyze: true, DDL: true, CSVImport: true, CSVExport: true, JSONExport: true, SQLExport: true}
 	case "clickhouse":
 		return Capabilities{Explain: true, DDL: true, CSVExport: true, JSONExport: true, SSH: true}
 	case "cassandra":
