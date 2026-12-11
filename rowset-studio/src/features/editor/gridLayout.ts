@@ -4,26 +4,39 @@
 // the column actually holds and the extra space a comfortable row leaves is
 // made optional.
 
-export type GridDensity = "compact" | "comfortable";
+export type GridDensity = "dense" | "compact" | "comfortable";
+
+/** The levels in the order the grid's own control cycles through them. */
+export const densityOrder: GridDensity[] = ["dense", "compact", "comfortable"];
 
 export interface DensityMetrics {
   /** Row height in pixels, which the virtualiser also uses to place rows. */
   rowHeight: number;
   /** Tailwind classes for a cell's padding. */
   cellPadding: string;
+  /** Tailwind class for the text size of the grid. */
+  fontClass: string;
+  /** Average character width at that text size, for the column widths. */
+  charWidth: number;
   /** Whether the column's database type is shown beside its name. */
   showTypes: boolean;
+  /** What the control calls this level, and what it says it does. */
+  label: string;
+  title: string;
 }
 
 export const densities: Record<GridDensity, DensityMetrics> = {
-  compact: { rowHeight: 24, cellPadding: "px-2 py-0.5", showTypes: false },
-  comfortable: { rowHeight: 32, cellPadding: "px-2 py-1.5", showTypes: true },
+  // Dense matches what a desktop database client fits on the same screen:
+  // about a fifth more rows than Compact, at a text size that is still the
+  // one those clients use by default.
+  dense: { rowHeight: 20, cellPadding: "px-1.5 py-0", fontClass: "text-[11px]", charWidth: 6.0, showTypes: false, label: "Dense", title: "Dense rows: the most rows and columns on screen. Click for compact rows." },
+  compact: { rowHeight: 24, cellPadding: "px-2 py-0.5", fontClass: "text-xs", charWidth: 6.6, showTypes: false, label: "Compact", title: "Compact rows. Click for roomier rows that also show each column's type." },
+  comfortable: { rowHeight: 32, cellPadding: "px-2 py-1.5", fontClass: "text-xs", charWidth: 6.6, showTypes: true, label: "Roomy", title: "Roomier rows, with each column's type beside its name. Click for the densest rows." },
 };
 
-// Character widths at the grid's 12px font. The grid is not monospaced, so
+// Character widths at the grid's text size. The grid is not monospaced, so
 // these are the averages that keep a column from cutting its own values off
 // without measuring every string in the DOM.
-const charWidth = 6.6;
 const headerCharWidth = 6.9;
 /** Border, padding and the room the sort control needs. */
 const cellChrome = 18;
@@ -51,6 +64,7 @@ export function measureText(value: unknown): number {
  */
 export function autoColumnWidths(columns: string[], rows: unknown[][], types?: string[], density: GridDensity = "compact"): number[] {
   const limit = Math.min(rows.length, sampleRows);
+  const charWidth = densities[density].charWidth;
   return columns.map((name, index) => {
     // The type is shown beside the name only when there is room for it.
     const headerText = densities[density].showTypes && types?.[index] ? `${name} ${types[index]}` : name;

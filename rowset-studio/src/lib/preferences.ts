@@ -12,11 +12,13 @@ export function setRowBackupEnabled(on: boolean) {
 const GRID_DENSITY_KEY = "rowset.editor.gridDensity";
 
 // A result grid shows as many columns as it can fit unless the user asks for
-// the roomier rows.
-export function gridDensity(): "compact" | "comfortable" {
-  return localStorage.getItem(GRID_DENSITY_KEY) === "comfortable" ? "comfortable" : "compact";
+// the roomier rows. Dense goes the other way, to what a desktop database
+// client fits on the same screen.
+export function gridDensity(): "dense" | "compact" | "comfortable" {
+  const stored = localStorage.getItem(GRID_DENSITY_KEY);
+  return stored === "comfortable" || stored === "dense" ? stored : "compact";
 }
 
-export function setGridDensity(density: "compact" | "comfortable") {
+export function setGridDensity(density: "dense" | "compact" | "comfortable") {
   localStorage.setItem(GRID_DENSITY_KEY, density);
 }

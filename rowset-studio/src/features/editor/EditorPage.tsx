@@ -179,7 +179,7 @@ function EditorWorkspace({ snapshot, initial }: { snapshot: WorkspaceSnapshot; i
     setSelectedSql("");
     setCursor({ line: 1, column: 1 });
   }, [activeTabId]);
-  const [bottomHeight, setBottomHeight] = useState(() => Number(localStorage.getItem("rowset.editor.bottom")) || 280);
+  const [bottomHeight, setBottomHeight] = useState(() => clampBottom(storedBottomHeight() || defaultBottomHeight()));
   const [explorerWidth, setExplorerWidth] = useState(() => Number(localStorage.getItem("rowset.editor.explorerWidth")) || 286);
   // The panels a drag resizes, and the size the drag is at. Both are written
   // to directly while the pointer moves; state and localStorage get the
@@ -236,10 +236,17 @@ function EditorWorkspace({ snapshot, initial }: { snapshot: WorkspaceSnapshot; i
   }, [explorerWidth]);
 
   const resizeBottom = useCallback((delta: number) => {
-    bottomSize.current = Math.min(720, Math.max(120, bottomSize.current + delta));
+    bottomSize.current = clampBottom(bottomSize.current + delta);
     if (bottomPanel.current) bottomPanel.current.style.height = `${bottomSize.current}px`;
   }, []);
   const commitBottom = useCallback(() => setBottomHeight(bottomSize.current), []);
+  // A window that shrinks must not leave the results panel taller than what
+  // is left for the editor above it.
+  useEffect(() => {
+    const onResize = () => setBottomHeight((height) => clampBottom(height));
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
   const resizeExplorer = useCallback((delta: number) => {
     explorerSize.current = Math.min(560, Math.max(220, explorerSize.current + delta));
     explorerGrid.current?.style.setProperty("--explorer-width", `${explorerSize.current}px`);
@@ -1090,6 +1097,7 @@ function EditorWorkspace({ snapshot, initial }: { snapshot: WorkspaceSnapshot; i
                 link.click();
                 window.setTimeout(() => URL.revokeObjectURL(url), 1000);
               }) : undefined}
+              onAskAssistant={isMongo ? undefined : () => setAssistantOpen(true)}
             />
           </div>
         </div>
@@ -1268,6 +1276,7 @@ function BottomPanel({
   rowEditing,
   onSelectResult,
   onExportAllRows,
+  onAskAssistant,
 }: {
   activeTab: BottomTab;
   onChange: (tab: BottomTab) => void;
@@ -1285,6 +1294,8 @@ function BottomPanel({
   onSelectResult?: (index: number) => void;
   /** Downloads every row of the statement's result. */
   onExportAllRows?: () => Promise<void>;
+  /** Opens the assistant beside the editor, on the error just shown. */
+  onAskAssistant?: () => void;
 }) {
   // Several statements ran: show one result at a time, picked from a strip.
   const results = run.results && run.results.length > 1 ? run.results : undefined;
@@ -1370,7 +1381,7 @@ function BottomPanel({
         {visibleTab === "plan" && <PlanPanel plan={plan} />}
         {visibleTab === "connections" && multiRun && <MultiRunPanel state={multiRun} onStop={() => onStopMultiRun?.()} />}
         {visibleTab === "messages" && (
-          <MessagePanel message={run.message} error={run.messageError ? run.message : ""} />
+          <MessagePanel message={run.message} error={run.messageError ? run.message : ""} onAskAssistant={run.messageError ? onAskAssistant : undefined} />
         )}
       </div>
       <StatusBar run={shownRun} onExportAllRows={results ? undefined : onExportAllRows} filteredCount={filteredCount} />
@@ -1502,13 +1513,29 @@ function EmptyState({ title, text }: { title: string; text: string }) {
   );
 }
 
-function MessagePanel({ message, error }: { message: string; error: string }) {
+function MessagePanel({ message, error, onAskAssistant }: { message: string; error: string; onAskAssistant?: () => void }) {
   return (
     <div className="p-3 font-mono text-[12px] leading-6">
       {error ? (
         <div className="flex items-start gap-2 text-rose-600 dark:text-rose-400">
           <Icon name="alert" size={14} className="mt-1" />
-          <span className="whitespace-pre-wrap">{error}</span>
+          <div className="min-w-0">
+            <span className="whitespace-pre-wrap">{error}</span>
+            {/* The assistant can explain this one and correct the statement,
+                and the error is the moment that is worth offering. */}
+            {onAskAssistant && (
+              <div className="mt-2">
+                <button
+                  type="button"
+                  onClick={onAskAssistant}
+                  className="inline-flex h-7 items-center gap-1.5 rounded-md border border-rose-200 bg-rose-50 px-2.5 font-sans text-[12px] font-medium text-rose-700 transition hover:bg-rose-100 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300"
+                >
+                  <Icon name="wand" size={12} />
+                  Ask the assistant why
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       ) : (
         <div className="flex items-start gap-2 text-slate-600 dark:text-slate-300">
@@ -1518,6 +1545,35 @@ function MessagePanel({ message, error }: { message: string; error: string }) {
       )}
     </div>
   );
+}
+
+// How tall the results panel may be. It used to stop at a flat 720px, which
+// on a tall screen left most of the window to a one-line statement and no way
+// to give the rows the space. The ceiling is now what the window has, less
+// the room the editor, its toolbars and the tab strip need.
+const editorRoom = 260;
+
+function clampBottom(height: number) {
+  const available = typeof window === "undefined" ? 900 : window.innerHeight;
+  return Math.min(Math.max(240, available - editorRoom), Math.max(120, Math.round(height)));
+}
+
+// The height a drag settled on. The panel's own old default was a flat 280px
+// and was written out like a chosen size, so a workspace still holding
+// exactly that is treated as never having been dragged and takes the new
+// default instead.
+const oldDefaultBottomHeight = 280;
+
+function storedBottomHeight() {
+  const stored = Number(localStorage.getItem("rowset.editor.bottom"));
+  return stored === oldDefaultBottomHeight ? 0 : stored;
+}
+
+// First time in, the panel takes a little under half the window rather than a
+// fixed 280px: the same split on a laptop and on a large screen.
+function defaultBottomHeight() {
+  const available = typeof window === "undefined" ? 900 : window.innerHeight;
+  return Math.max(280, Math.round(available * 0.45));
 }
 
 function defaultSql(engine?: string) {

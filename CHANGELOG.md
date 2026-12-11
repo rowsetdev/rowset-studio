@@ -27,12 +27,30 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
   content, so a click puts the cursor at the end of it and the statement
   typed there is commented out. The tab now opens empty, as New Query
   already did.
-- Performance: the result panel's JSON view colourized the whole result.
-  Ten thousand rows - the default row cap - blocked the page for 16 seconds
-  and left 470,000 DOM nodes behind. Colouring now stops above 64 KB and the
-  same text is shown plain, as it already was until the colorizer answered:
-  the same result takes 118 ms and no extra nodes. A long statement in a DDL
-  or review pane is capped the same way.
+- Performance: the result panel's text and JSON views laid out the whole
+  result at once, and the JSON view ran Monaco's colorizer over all of it.
+  Ten thousand rows - the default row cap - blocked the page for 16.3 seconds
+  and left 470,006 DOM nodes in one element. Both views now show a window of
+  lines, the way the grid shows a window of rows, and colour only the lines on
+  screen: a 25-column result of 2,000 rows opens with no long task at all,
+  about a thousand nodes, and its colours. A statement too long to colour in a
+  DDL or review pane is shown plain instead, as both views already did until
+  the colorizer answered.
+- Added: a **Dense** row density beside Compact and Roomy, which the control
+  now cycles through. Dense fits 17 rows where Compact fits 14, at the 11px
+  text a desktop database client uses.
+- Changed: the results panel is as tall as the window allows, less the room
+  the editor needs, and starts at a little under half the window. It stopped
+  at a flat 720px and started at a flat 280px, so on a tall screen most of the
+  window stayed with a one-line statement and the panel could not be dragged
+  past 720px. A workspace still holding exactly the old 280px default takes
+  the new one; a height that was actually dragged to is kept.
+- Changed: a failed run offers the assistant where the error is, instead of
+  only inside the assistant panel.
+- Changed: the assistant's default Anthropic model is claude-sonnet-5-5.
+- Fixed: an assistant answer longer than 1 MB was cut off and then parsed,
+  which reported itself as "unexpected end of JSON input". It now says the
+  answer was too long to read.
 - Documentation: the README describes the SQL assistant — where its answers
   come from, what each task does, and what is sent with a question.
 

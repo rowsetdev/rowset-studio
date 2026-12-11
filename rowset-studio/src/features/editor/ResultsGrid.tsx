@@ -8,7 +8,7 @@ import SqlCode from "./SqlCode";
 import { colorizeJson } from "./monacoSetup";
 import { resultCSV, resultJSON } from "./resultExport";
 import { filteredIndexes, type ResultFilter, type FilterOperator } from "./resultFilter";
-import { autoColumnWidths, densities, formatXml, isXmlColumn, type GridDensity } from "./gridLayout";
+import { autoColumnWidths, densities, densityOrder, formatXml, isXmlColumn, type GridDensity } from "./gridLayout";
 import { gridDensity, setGridDensity } from "../../lib/preferences";
 import { sortRowIndexes } from "./resultSort";
 
@@ -175,13 +175,13 @@ function ResultsGrid({ result, editing, engine, onFilteredCount }: { result: Que
         <div className="ml-auto flex items-center gap-1">
           <button
             type="button"
-            onClick={() => chooseDensity(density === "compact" ? "comfortable" : "compact")}
-            title={density === "compact" ? "Compact rows: more columns and rows fit on screen. Click for roomier rows that also show each column's type." : "Roomier rows, with each column's type beside its name. Click for compact rows that fit more on screen."}
-            aria-pressed={density === "compact"}
+            onClick={() => chooseDensity(densityOrder[(densityOrder.indexOf(density) + 1) % densityOrder.length])}
+            title={densities[density].title}
+            aria-label={`Row density: ${densities[density].label}`}
             className="flex h-6 items-center gap-1 rounded border border-slate-200 bg-white px-2 font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
           >
-            <Icon name={density === "compact" ? "grid" : "text"} size={12} />
-            {density === "compact" ? "Compact" : "Roomy"}
+            <Icon name={density === "comfortable" ? "text" : "grid"} size={12} />
+            {densities[density].label}
           </button>
           <ExportButton result={visibleResult} kind="csv" />
           <ExportButton result={visibleResult} kind="json" />
@@ -304,7 +304,7 @@ function GridView({ result, indexes, filterKey, density, editable, edits, onEdit
   return (
     <>
     <div ref={scrollerRef} className="h-full overflow-auto" onScroll={(e) => setScrollTop((e.currentTarget as HTMLDivElement).scrollTop)}>
-      <table className="min-w-full text-left text-xs">
+      <table className={`min-w-full text-left ${metrics.fontClass}`}>
         <thead className="sticky top-0 z-10 bg-[#f3f4f6] text-slate-500 dark:bg-slate-900 dark:text-slate-400">
           <tr>
             <th className={`w-10 border-b border-r border-slate-200 ${metrics.cellPadding} font-medium dark:border-slate-800`}>#</th>
@@ -467,12 +467,70 @@ function GridView({ result, indexes, filterKey, density, editable, edits, onEdit
   );
 }
 
-function TextView({ result }: { result: QueryResult }) {
-  const header = result.columns.join("\t");
-  const body = result.rows.map((r) => r.map((c) => (c === null || c === undefined ? "NULL" : String(c))).join("\t")).join("\n");
+// The text and JSON views show a result in full, which for the ten thousand
+// rows the default row cap allows is about a megabyte. Laying all of that out
+// at once, and in the JSON view running Monaco's colorizer over it - the
+// colorizer wraps every token in its own element and costs more than linearly
+// in the length of what it is given - froze the page for sixteen seconds and
+// left 470,000 nodes behind. Both views are windowed instead, the way the
+// grid windows its rows: the lines on screen are the only ones laid out, and
+// the only ones coloured.
+const textLineHeight = 20; // leading-5 at text-xs
+const textPadding = 12; // p-3, kept off the line offsets
+const textOverscan = 60;
+// A window that moved with every scrolled pixel would start the colorizer
+// again on each one, so it moves a block at a time.
+const textBlock = 40;
+
+function WindowedText({ text, colorize }: { text: string; colorize?: (chunk: string) => Promise<string> }) {
+  const lines = useMemo(() => text.split("\n"), [text]);
+  const scrollerRef = useRef<HTMLDivElement | null>(null);
+  const [scrollTop, setScrollTop] = useState(0);
+  const [viewportHeight, setViewportHeight] = useState(480);
+
+  useEffect(() => {
+    const el = scrollerRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver((entries) => setViewportHeight(Math.floor(entries[0]?.contentRect.height ?? 0)));
+    observer.observe(el);
+    setViewportHeight(Math.floor(el.clientHeight));
+    return () => observer.disconnect();
+  }, []);
+
+  // A new result starts at the top, like a new result in the grid.
+  useEffect(() => { scrollerRef.current?.scrollTo({ top: 0 }); setScrollTop(0); }, [text]);
+
+  const first = Math.max(0, Math.floor((scrollTop / textLineHeight - textOverscan) / textBlock) * textBlock);
+  const last = Math.min(lines.length, first + Math.ceil(viewportHeight / textLineHeight) + textOverscan * 2);
+  const chunk = useMemo(() => lines.slice(first, last).join("\n"), [lines, first, last]);
+  const [html, setHtml] = useState("");
+
+  useEffect(() => {
+    if (!colorize) { setHtml(""); return; }
+    let alive = true;
+    colorize(chunk).then((result) => { if (alive) setHtml(result); }, () => undefined);
+    return () => { alive = false; };
+  }, [chunk, colorize]);
+
+  const classes = "whitespace-pre px-3 font-mono text-xs leading-5 text-slate-700 dark:text-slate-200";
   return (
-    <pre className="whitespace-pre p-3 font-mono text-xs leading-5 text-slate-700 dark:text-slate-200">{header + "\n" + body}</pre>
+    <div ref={scrollerRef} className="h-full overflow-auto" onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}>
+      <div style={{ paddingTop: textPadding + first * textLineHeight, paddingBottom: textPadding + Math.max(0, lines.length - last) * textLineHeight }}>
+        {/* Until the colorizer answers, and for a chunk it declines, the same text is shown without colours. */}
+        {html ? <pre className={classes} dangerouslySetInnerHTML={{ __html: html }} /> : <pre className={classes}>{chunk}</pre>}
+      </div>
+    </div>
   );
+}
+
+function TextView({ result }: { result: QueryResult }) {
+  const text = useMemo(() => {
+    const header = result.columns.join("\t");
+    const body = result.rows.map((r) => r.map((c) => (c === null || c === undefined ? "NULL" : String(c))).join("\t")).join("\n");
+    return header + "\n" + body;
+    // rowCount as well as the array: the rows array is reused while a result streams in.
+  }, [result.columns, result.rows, result.rowCount]);
+  return <WindowedText text={text} />;
 }
 
 // A single-column result (Mongo, Elasticsearch and Redis all shape their
@@ -502,15 +560,8 @@ function resultToJsonRows(result: QueryResult): unknown[] {
 }
 
 function JsonView({ result }: { result: QueryResult }) {
-  const [html, setHtml] = useState("");
   const json = useMemo(() => JSON.stringify(resultToJsonRows(result), null, 2), [result]);
-  useEffect(() => {
-    let alive = true;
-    colorizeJson(json).then((result) => { if (alive) setHtml(result); }, () => undefined);
-    return () => { alive = false; };
-  }, [json]);
-  const classes = "whitespace-pre p-3 font-mono text-xs leading-5 text-slate-700 dark:text-slate-200";
-  return html ? <pre className={classes} dangerouslySetInnerHTML={{ __html: html }} /> : <pre className={classes}>{json}</pre>;
+  return <WindowedText text={json} colorize={colorizeJson} />;
 }
 
 function ViewToggle({ active, onClick, icon, label }: { active: boolean; onClick: () => void; icon: "grid" | "text" | "braces"; label: string }) {
