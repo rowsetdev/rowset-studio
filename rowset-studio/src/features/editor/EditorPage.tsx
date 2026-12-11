@@ -16,6 +16,7 @@ import SaveToNotebookDialog from "../notebooks/SaveToNotebookDialog";
 import PlanPanel, { type PlanState } from "../plan/PlanPanel";
 import ExplorerPanel from "./ExplorerPanel";
 import { explainQuery, exportTable, exportTruncatedNote, getSchema, listDatabases, runOnConnections, runQuery, beginTxn, txnQuery, commitTxn, rollbackTxn, mongoBeginTxn, mongoCommitTxn, mongoRollbackTxn, type QueryResult, type SchemaInfo } from "./api";
+import { changedRowsNote } from "./changedRows";
 import { runCassandra, runElasticsearch, runMongo, runRedis, type NoSqlRun } from "./nosqlRun";
 import { buildSqlCompletions } from "./sqlCompletions";
 import { useSchema } from "./useEditor";
@@ -567,7 +568,7 @@ function EditorWorkspace({ snapshot, initial }: { snapshot: WorkspaceSnapshot; i
         const rows = sets ? sets.reduce((total, set) => total + set.rowCount, 0) : res.rowCount;
         const message = sets
           ? `${sets.length} results, ${rows} row(s) in total.${backupNote(res)}`
-          : `Query returned ${res.rowCount} row(s).${backupNote(res)}`;
+          : `Query returned ${res.rowCount} row(s).${changedRowsNote(activeConnection?.engine, sql, res.rowCount)}${backupNote(res)}`;
         patchRun(tabId, {
           status: "success",
           data: res,
