@@ -615,13 +615,31 @@ function EditorWorkspace({ snapshot, initial }: { snapshot: WorkspaceSnapshot; i
       });
   }
 
+  // Says why a run produced nothing. Run that answers with nothing at all
+  // reads as a button that does not work, and a tab of comments or a cursor
+  // on a blank line both end there.
+  function reportNothingToRun(cursorOnly: boolean) {
+    const message = !currentSql.trim()
+      ? "Nothing to run: the editor is empty."
+      : cursorOnly
+        ? "Nothing to run here: put the cursor in a statement, or select one."
+        : "Nothing to run: the editor holds no statement, only comments.";
+    setActiveMessage(message, true);
+    setBottomTab("messages");
+  }
+
   // Run: the selection (every statement in it) or the statement at the cursor.
   function onRun() {
     if (isMongo || isCassandra || isElasticsearch || isRedis) { void execute(selectedSql.trim() || currentSql); return; }
     const selected = selectedSql.trim();
     if (!selected) {
       const offset = currentSql.split("\n").slice(0, cursor.line - 1).reduce((n, line) => n + line.length + 1, 0) + cursor.column - 1;
-      void execute(statementAt(currentSql, offset, activeConnection?.engine));
+      const statement = statementAt(currentSql, offset, activeConnection?.engine);
+      if (!statement.trim()) {
+        reportNothingToRun(splitStatements(currentSql, activeConnection?.engine).some((item) => item.sql.trim()));
+        return;
+      }
+      void execute(statement);
       return;
     }
     const statements = splitStatements(selected, activeConnection?.engine);
@@ -743,7 +761,11 @@ function EditorWorkspace({ snapshot, initial }: { snapshot: WorkspaceSnapshot; i
   // or a pending statement stops the rest. Not atomic unless in manual commit.
   async function runStatements(statements: { sql: string }[]) {
     const tabId = activeTabId;
-    if (!statements.length || scripts.current[tabId] || controllers.current[tabId] || transactionOperations.current.has(tabId) || closingTabs.current.has(tabId)) return;
+    if (!statements.length) {
+      reportNothingToRun(false);
+      return;
+    }
+    if (scripts.current[tabId] || controllers.current[tabId] || transactionOperations.current.has(tabId) || closingTabs.current.has(tabId)) return;
     // Validate every parameter before any statement can make a change.
     try { statements.forEach(statement => resolveParameters(statement.sql, activeConnection?.engine ?? "", parameters)); }
     catch (error) { setActiveMessage((error as Error).message, true); setBottomTab("messages"); return; }
