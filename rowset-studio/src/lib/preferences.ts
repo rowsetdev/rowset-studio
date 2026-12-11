@@ -11,12 +11,11 @@ export function setRowBackupEnabled(on: boolean) {
 
 const GRID_DENSITY_KEY = "rowset.editor.gridDensity";
 
-// A result grid shows as many columns as it can fit unless the user asks for
-// the roomier rows. Dense goes the other way, to what a desktop database
-// client fits on the same screen.
+// A result grid fits as many rows and columns on screen as a desktop database
+// client does, unless the user asks for the roomier rows.
 export function gridDensity(): "dense" | "compact" | "comfortable" {
   const stored = localStorage.getItem(GRID_DENSITY_KEY);
-  return stored === "comfortable" || stored === "dense" ? stored : "compact";
+  return stored === "comfortable" || stored === "compact" ? stored : "dense";
 }
 
 export function setGridDensity(density: "dense" | "compact" | "comfortable") {

@@ -53,6 +53,28 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
   answer was too long to read.
 - Documentation: the README describes the SQL assistant — where its answers
   come from, what each task does, and what is sent with a question.
+- Fixed: exporting a table or a result wrote only the first rows and said
+  nothing. "Export all rows" on a 49,800-row table produced a 10,000-row
+  file, the row limit, with no mark in the file or on screen, so it read as
+  the whole table. The server already reported the cut; both export paths now
+  say how many rows the file holds and that the limit stopped it.
+- Fixed: the console's prompt stopped taking input after every statement.
+  It is disabled while one runs, and the focus call at the end of the run
+  landed on an element that was still disabled, so what was typed next went
+  nowhere, without a message. A statement typed straight after another now
+  reaches the prompt.
+- Fixed: the explorer, the console's \dt and completion listed CockroachDB's
+  crdb_internal and pg_extension schemas, burying a database's own tables
+  under a hundred system ones. They are hidden as pg_catalog and
+  information_schema already were.
+- Fixed: an Elasticsearch search with no aggregations printed a leading
+  document of two nulls and counted it, so a search for five hits reported
+  six rows.
+- Fixed: a list of objects in the console was headed with a broken singular:
+  \dt said "Tabl" and sequences said "Sequenc".
+- Changed: Dense is the result grid's default row height. It fits about a
+  fifth more rows and a column more than Compact, which is what a desktop
+  database client shows on the same screen. A density chosen before is kept.
 
 ## 0.1.11 — 2026-10-11
 

@@ -26,9 +26,9 @@ export interface DensityMetrics {
 }
 
 export const densities: Record<GridDensity, DensityMetrics> = {
-  // Dense matches what a desktop database client fits on the same screen:
-  // about a fifth more rows than Compact, at a text size that is still the
-  // one those clients use by default.
+  // Dense is the default: it matches what a desktop database client fits on
+  // the same screen, about a fifth more rows than Compact, at a text size
+  // that is still the one those clients use by default.
   dense: { rowHeight: 20, cellPadding: "px-1.5 py-0", fontClass: "text-[11px]", charWidth: 6.0, showTypes: false, label: "Dense", title: "Dense rows: the most rows and columns on screen. Click for compact rows." },
   compact: { rowHeight: 24, cellPadding: "px-2 py-0.5", fontClass: "text-xs", charWidth: 6.6, showTypes: false, label: "Compact", title: "Compact rows. Click for roomier rows that also show each column's type." },
   comfortable: { rowHeight: 32, cellPadding: "px-2 py-1.5", fontClass: "text-xs", charWidth: 6.6, showTypes: true, label: "Roomy", title: "Roomier rows, with each column's type beside its name. Click for the densest rows." },
@@ -62,7 +62,7 @@ export function measureText(value: unknown): number {
  * The width each column gets when the user has not resized it, measured from
  * the header and the first rows.
  */
-export function autoColumnWidths(columns: string[], rows: unknown[][], types?: string[], density: GridDensity = "compact"): number[] {
+export function autoColumnWidths(columns: string[], rows: unknown[][], types?: string[], density: GridDensity = "dense"): number[] {
   const limit = Math.min(rows.length, sampleRows);
   const charWidth = densities[density].charWidth;
   return columns.map((name, index) => {
