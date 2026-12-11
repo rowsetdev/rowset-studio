@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { pending, elasticsearchBody, footer, promptLabel } from './consoleStatement.ts';
 import { engineSpec, consoleEngines } from './consoleEngines.ts';
-import { matcher, metaActions } from './consoleMeta.ts';
+import { matcher, metaActions, singular } from './consoleMeta.ts';
 import { matchCommand } from './consoleEngines.ts';
 import { redisPlan, tokens } from './consoleRedis.ts';
 import { grid, displayWidth, padCell, fitCell, records, cellKind } from './consoleFormat.ts';
@@ -155,4 +155,12 @@ test('the prompt names a file database by its file name, never its whole path', 
   assert.equal(promptLabel(sqlite, ''), 'sqlite');
   assert.equal(promptLabel(postgres, 'shop'), 'shop');
   assert.equal(promptLabel(postgres, 'x'.repeat(60)).length, 40);
+});
+
+test('a list of objects is headed with the singular of its name', () => {
+  assert.equal(singular('Tables'), 'Table');
+  assert.equal(singular('Views'), 'View');
+  assert.equal(singular('Sequences'), 'Sequence');
+  assert.equal(singular('Indexes'), 'Index');
+  assert.equal(singular('Functions'), 'Function');
 });

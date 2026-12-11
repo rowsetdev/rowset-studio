@@ -136,9 +136,16 @@ export default function ConsolePage() {
     } finally {
       abort.current = null;
       setRunning(false);
-      input.current?.focus();
     }
   }, [spec, connection, running, lines, draft, settings, database, label, connectionId, schema, databases, print, navigate]);
+
+  // The prompt is disabled while a statement runs, so focusing it as the run
+  // ends lands on an element React has not re-enabled yet and does nothing:
+  // the shell then quietly takes nothing of what is typed next, until the
+  // person clicks it. Focus after the render that enables it instead.
+  useEffect(() => {
+    if (!running) input.current?.focus();
+  }, [running]);
 
   const onKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === "Enter" && !event.shiftKey) {
