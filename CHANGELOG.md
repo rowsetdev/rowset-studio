@@ -84,6 +84,9 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
 - Changed: a MongoDB query written with the shell's unquoted field names
   reported a JSON parser's character offset. It now says what to change:
   the arguments are read as JSON, so names and text need double quotes.
+- Changed: the editor bundle is 292 KB smaller. Monaco's contributions are
+  taken one by one instead of as a whole, leaving out the ones that need a
+  language service Rowset does not run.
 - Changed: an UPDATE on MySQL or MariaDB that matched rows but changed none
   says why the count is zero, instead of a bare "0 rows" that reads as
   though the WHERE clause found nothing.
