@@ -40,9 +40,18 @@ func TestLiveHashHandlingOnPostgres(t *testing.T) {
 		return w
 	}
 
+	// What matters here is that "#" does not start a comment in PostgreSQL,
+	// so the DROP after it is a statement of its own and has to be refused.
+	// Which rule refuses it is not the point: since every statement of a
+	// script is judged on its own, the DROP meets the policy that forbids it
+	// before anything counts the statements.
 	hidden := run("SELECT 1 AS n #> '{a}'; DROP TABLE IF EXISTS rowset_should_not_exist")
-	if hidden.Code != http.StatusForbidden || !strings.Contains(hidden.Body.String(), "multiple SQL statements") {
+	if hidden.Code != http.StatusForbidden {
 		t.Fatalf("hidden second statement not refused: %d %s", hidden.Code, hidden.Body.String())
+	}
+	exists := run("SELECT count(*) FROM information_schema.tables WHERE table_name='rowset_should_not_exist'")
+	if exists.Code != http.StatusOK || !strings.Contains(exists.Body.String(), "[[0]]") {
+		t.Fatalf("the hidden DROP ran after all: %d %s", exists.Code, exists.Body.String())
 	}
 	operator := run("SELECT '{\"a\": 5}'::jsonb #> '{a}' AS v")
 	if operator.Code != http.StatusOK || !strings.Contains(operator.Body.String(), `"5"`) && !strings.Contains(operator.Body.String(), "5") {

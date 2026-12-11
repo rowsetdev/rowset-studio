@@ -39,12 +39,9 @@ type mongoBackupPayload struct {
 	Documents  []json.RawMessage `json:"documents"`
 }
 
-func (s *Server) mongoFinishBackupCapture(identity domain.Identity, connection domain.Connection, database, collection, kind, statement string, docs []json.RawMessage, truncated bool, findErr error) Annotations {
+func (s *Server) mongoFinishBackupCapture(identity domain.Identity, connection domain.Connection, database, collection, kind, statement string, docs []json.RawMessage, findErr error) Annotations {
 	if findErr != nil {
 		return Annotations{"backupSkipped": "the changed documents could not be read: " + findErr.Error()}
-	}
-	if truncated {
-		return Annotations{"backupBlocked": fmt.Sprintf("This %s changes more than %d documents, too many to back up.", strings.ToUpper(kind), rowBackupLimit)}
 	}
 	if len(docs) == 0 {
 		return nil
@@ -65,16 +62,23 @@ func (s *Server) mongoFinishBackupCapture(identity domain.Identity, connection d
 	return Annotations{"backup": map[string]any{"id": item.ID, "rows": item.Rows}}
 }
 
-// mongoCaptureBackup fetches the documents a filter currently matches and
-// stores them as a row backup before a standalone (non-transaction) write.
+// mongoCaptureBackup fetches the document a filter currently matches and
+// stores it as a row backup before a standalone (non-transaction) write.
 // Personal workspaces only, same as SQL row backups: a restore would bypass
 // a shared server's result hooks.
+//
+// Every write here changes one document - UpdateOne, DeleteOne, ReplaceOne -
+// so the backup reads one. Reading all of them instead made a write that
+// changes a single document fail outright once its filter matched more than
+// the backup limit: the request was refused, saying it changed more than
+// 10,000 documents, which it did not, and the same write went through with
+// backups turned off.
 func (s *Server) mongoCaptureBackup(ctx context.Context, identity domain.Identity, connection domain.Connection, target engine.Connection, database, collection, kind, statement string, filter json.RawMessage) Annotations {
 	if s.vault == nil {
 		return nil
 	}
-	docs, truncated, err := s.engines.MongoFind(ctx, target, engine.MongoFindInput{Collection: collection, Filter: filter, Limit: rowBackupLimit})
-	return s.mongoFinishBackupCapture(identity, connection, database, collection, kind, statement, docs, truncated, err)
+	docs, _, err := s.engines.MongoFind(ctx, target, engine.MongoFindInput{Collection: collection, Filter: filter, Limit: 1})
+	return s.mongoFinishBackupCapture(identity, connection, database, collection, kind, statement, docs, err)
 }
 
 // mongoCaptureTxnBackup is mongoCaptureBackup for a write inside a manual
@@ -84,8 +88,8 @@ func (s *Server) mongoCaptureTxnBackup(identity domain.Identity, connection doma
 	if s.vault == nil {
 		return nil
 	}
-	docs, truncated, err := transaction.FindMany(engine.MongoFindInput{Collection: collection, Filter: filter, Limit: rowBackupLimit})
-	return s.mongoFinishBackupCapture(identity, connection, database, collection, kind, statement, docs, truncated, err)
+	docs, _, err := transaction.FindMany(engine.MongoFindInput{Collection: collection, Filter: filter, Limit: 1})
+	return s.mongoFinishBackupCapture(identity, connection, database, collection, kind, statement, docs, err)
 }
 
 func (p mongoBackupPayload) envelope() (string, string) { return p.BackupID, p.UserID }
