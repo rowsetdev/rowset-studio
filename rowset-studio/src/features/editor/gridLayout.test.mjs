@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { autoColumnWidths, densities, formatXml, isXmlColumn, maxColumnWidth, minColumnWidth, measureText } from './gridLayout.ts';
+import { autoColumnWidths, densities, formatXml, gridWindow, isXmlColumn, maxColumnWidth, maxScrollHeight, minColumnWidth, measureText } from './gridLayout.ts';
 
 test('a column is only as wide as what it holds', () => {
   const columns = ['id', 'session_id', 'login_name'];
@@ -63,4 +63,49 @@ test('XML is laid out one element per line without changing its text', () => {
   assert.equal(formatXml(source).replace(/\s+/g, ''), source.replace(/\s+/g, ''));
   assert.equal(formatXml(''), '');
   assert.equal(formatXml('   '), '');
+});
+
+test('a result small enough to draw scrolls pixel for pixel', () => {
+  const window = gridWindow(10_000, 20, 600, 4_000, 16);
+  assert.equal(window.scaled, false);
+  assert.equal(window.start, 200 - 16);
+  assert.equal(window.paddingTop, (200 - 16) * 20);
+  // The spacers and the rendered rows together are the whole result.
+  assert.equal(window.paddingTop + (window.end - window.start) * 20 + window.paddingBottom, 10_000 * 20);
+});
+
+test('the last row of a result taller than the browser will draw can be reached', () => {
+  const rows = 1_000_000, rowHeight = 20, viewport = 600;
+  const top = gridWindow(rows, rowHeight, viewport, 0, 16);
+  assert.equal(top.scaled, true);
+  assert.equal(top.start, 0, 'the top of the scrollbar is still the top of the result');
+
+  // Scrolled as far as the browser lets the scrollbar go.
+  const bottom = gridWindow(rows, rowHeight, viewport, maxScrollHeight - viewport, 16);
+  assert.equal(bottom.end, rows, 'the last row is rendered, not left 161,000 rows away');
+
+  // The spacers stay inside what a browser will actually draw.
+  assert.ok(bottom.paddingTop + (bottom.end - bottom.start) * rowHeight + bottom.paddingBottom <= maxScrollHeight);
+  assert.ok(top.paddingTop + (top.end - top.start) * rowHeight + top.paddingBottom <= maxScrollHeight);
+});
+
+test('scrolling a very tall result stays in step with the scrollbar', () => {
+  const rows = 1_000_000, rowHeight = 20, viewport = 600;
+  const maxTop = maxScrollHeight - viewport;
+  let previous = -1;
+  for (const fraction of [0, 0.1, 0.25, 0.5, 0.75, 0.9, 1]) {
+    const window = gridWindow(rows, rowHeight, viewport, Math.round(maxTop * fraction), 16);
+    assert.ok(window.start >= previous, 'scrolling down never goes back up');
+    previous = window.start;
+    assert.ok(window.end <= rows && window.start >= 0);
+    // Halfway down the scrollbar is halfway through the rows.
+    if (fraction === 0.5) assert.ok(Math.abs(window.start - rows / 2) < rows * 0.01, `half way showed row ${window.start}`);
+  }
+});
+
+test('a result shorter than the viewport needs no spacers above it', () => {
+  const window = gridWindow(3, 20, 600, 0, 16);
+  assert.equal(window.start, 0);
+  assert.equal(window.end, 3);
+  assert.equal(window.paddingTop, 0);
 });

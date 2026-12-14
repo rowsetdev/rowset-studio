@@ -116,3 +116,51 @@ export function formatXml(xml: string): string {
   }
   return lines.join("\n");
 }
+
+// A browser will not make an element taller than about 2^24 pixels. At the
+// height of a dense row that is a ceiling of roughly 838,000 rows: past it
+// the grid's spacer stopped growing, so the rows below it could not be
+// scrolled to at all, while the status bar went on counting them. Above the
+// cap the scrollbar stands in for the result rather than matching it pixel
+// for pixel - a pixel of travel moves a little more than a row - and the
+// rendered rows are placed where that travel says they belong.
+export const maxScrollHeight = 16_000_000;
+
+export interface GridWindow {
+  /** Index of the first row to render. */
+  start: number;
+  /** One past the index of the last row to render. */
+  end: number;
+  /** Height of the spacer above the rendered rows, in pixels. */
+  paddingTop: number;
+  /** Height of the spacer below them, in pixels. */
+  paddingBottom: number;
+  /** Whether the scrollbar is standing in for a taller result. */
+  scaled: boolean;
+}
+
+/** The rows to render for a scroll position, and the spacers around them. */
+export function gridWindow(
+  totalRows: number,
+  rowHeight: number,
+  viewportHeight: number,
+  scrollTop: number,
+  overscan: number,
+): GridWindow {
+  const contentHeight = totalRows * rowHeight;
+  const scrollHeight = Math.min(contentHeight, maxScrollHeight);
+  const scaled = contentHeight > maxScrollHeight;
+  const maxScrollTop = Math.max(0, scrollHeight - viewportHeight);
+  const clamped = Math.max(0, Math.min(scrollTop, maxScrollTop));
+  // Where the result is really read from, which is the same as the scroll
+  // position until the result outgrows what the browser will draw.
+  const offset = scaled && maxScrollTop > 0
+    ? (clamped / maxScrollTop) * Math.max(0, contentHeight - viewportHeight)
+    : clamped;
+  const start = Math.max(0, Math.floor(offset / rowHeight) - overscan);
+  const visibleCount = Math.max(1, Math.ceil(viewportHeight / rowHeight) + overscan * 2);
+  const end = Math.min(totalRows, start + visibleCount);
+  const paddingTop = Math.max(0, Math.round(start * rowHeight - (offset - clamped)));
+  const paddingBottom = Math.max(0, Math.round(scrollHeight - paddingTop - (end - start) * rowHeight));
+  return { start, end, paddingTop, paddingBottom, scaled };
+}
