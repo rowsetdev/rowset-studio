@@ -50,6 +50,28 @@ type importInput struct {
 	Delimiter string         `json:"delimiter"`
 	NullEmpty bool           `json:"nullEmpty"`
 	Columns   []importColumn `json:"columns"`
+	// Format is "csv" when absent. "json" is an array of documents and
+	// "ndjson" is one document per line; both read their values by field
+	// name, so Fields gives the order the mapping was built from.
+	Format string   `json:"format"`
+	Fields []string `json:"fields"`
+}
+
+// importSource opens the uploaded file as the kind of records the dialog
+// said it holds.
+func importSource(file io.Reader, input importInput, delimiter rune) (recordSource, error) {
+	switch input.Format {
+	case "", "csv":
+		reader := csv.NewReader(bufio.NewReader(file))
+		reader.Comma, reader.FieldsPerRecord, reader.LazyQuotes, reader.ReuseRecord = delimiter, -1, true, true
+		return reader, nil
+	case "json", "ndjson":
+		if len(input.Fields) == 0 {
+			return nil, errors.New("a JSON import needs the field names to read")
+		}
+		return jsonSource(bufio.NewReader(file), input.Fields, input.Format == "json"), nil
+	}
+	return nil, errors.New("format must be csv, json or ndjson")
 }
 
 func importDir() string { return filepath.Join(os.TempDir(), "rowset-imports") }
@@ -79,7 +101,7 @@ func (s *Server) startImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !engine.EngineCapabilities(connection.Engine).CSVImport {
-		writeError(w, 400, "UNSUPPORTED", "CSV import is not available for this engine yet")
+		writeError(w, 400, "UNSUPPORTED", "file import is not available for this engine yet")
 		return
 	}
 	s.importMu.Lock()
@@ -270,8 +292,12 @@ func (s *Server) runImport(w http.ResponseWriter, r *http.Request) {
 			_ = transaction.Rollback()
 		}
 	}()
-	reader := csv.NewReader(bufio.NewReader(file))
-	reader.Comma, reader.FieldsPerRecord, reader.LazyQuotes, reader.ReuseRecord = delimiter, -1, true, true
+	csvFile := input.Format == "" || input.Format == "csv"
+	reader, err := importSource(file, input, delimiter)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "BAD_REQUEST", err.Error())
+		return
+	}
 	var rows int64
 	var batch strings.Builder
 	batchRows := 0
@@ -295,14 +321,16 @@ func (s *Server) runImport(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "BAD_CSV", fmt.Sprintf("line %d: %v", line, err))
 			return
 		}
-		if line == 1 && len(record) > 0 {
-			record[0] = strings.TrimPrefix(record[0], "\ufeff")
-		}
-		if line == 1 && input.Header {
-			continue
-		}
-		if len(record) == 1 && record[0] == "" {
-			continue
+		if csvFile {
+			if line == 1 && len(record) > 0 {
+				record[0] = strings.TrimPrefix(record[0], "\ufeff")
+			}
+			if line == 1 && input.Header {
+				continue
+			}
+			if len(record) == 1 && record[0] == "" {
+				continue
+			}
 		}
 		if batchRows == 0 {
 			batch.WriteString(prefix)
@@ -380,8 +408,11 @@ func (s *Server) runCassandraImport(w http.ResponseWriter, r *http.Request, conn
 	for i, column := range input.Columns {
 		columns[i] = strings.TrimSpace(column.Target)
 	}
-	reader := csv.NewReader(bufio.NewReader(file))
-	reader.Comma, reader.FieldsPerRecord, reader.LazyQuotes = delimiter, -1, true
+	reader, sourceErr := importSource(file, input, delimiter)
+	if sourceErr != nil {
+		writeError(w, http.StatusBadRequest, "BAD_REQUEST", sourceErr.Error())
+		return
+	}
 	ctx, cancel := withConnectionTimeout(r, connection, timeout, 30*time.Minute)
 	defer cancel()
 	started, rows := time.Now(), int64(0)
@@ -404,7 +435,7 @@ func (s *Server) runCassandraImport(w http.ResponseWriter, r *http.Request, conn
 			err = readErr
 			break
 		}
-		if first && input.Header {
+		if first && input.Header && (input.Format == "" || input.Format == "csv") {
 			first = false
 			continue
 		}

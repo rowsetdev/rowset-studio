@@ -416,7 +416,7 @@ function TableItem({ engine, schemaName, table, triggers = [], connectionId, dat
               ...(capabilities.jsonExport ? [{ label: "Export as JSON", onSelect: () => download("json"), disabled: exportState.status === "running" }] : []),
               ...(capabilities.sqlExport ? [{ label: "Export as SQL (INSERT)", onSelect: () => download("sql"), disabled: exportState.status === "running" }] : []),
               ...(cqlExportable ? [{ label: "Export as CQL (INSERT JSON)", onSelect: () => download("cql"), disabled: exportState.status === "running" }] : []),
-              ...(icon === "table" && capabilities.csvImport && !readOnly ? [{ label: "Import CSV…", onSelect: () => setImporting(true) }] : []),
+              ...(icon === "table" && capabilities.csvImport && !readOnly ? [{ label: "Import file…", onSelect: () => setImporting(true) }] : []),
             ]}
           />}
         </span>

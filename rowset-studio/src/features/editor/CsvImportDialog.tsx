@@ -4,6 +4,7 @@ import { Icon } from "../../components/Icon";
 import PolicyBanner from "./PolicyBanner";
 import { discardImport, runImport, startImport, uploadImportChunk, type TableInfo } from "./api";
 import { detectDelimiter, parseCsv, type Delimiter } from "./csv";
+import { detectFormat, jsonPreview, type ImportFormat } from "./jsonRecords";
 
 const PREVIEW_BYTES = 256 * 1024;
 const CHUNK_BYTES = 512 * 1024;
@@ -15,13 +16,15 @@ function fileSize(bytes: number) {
   return bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
-// Imports a CSV file into an existing table. The file uploads in chunks and
-// is inserted in one transaction, so either every row lands or none does.
+// Imports a CSV or JSON file into an existing table. The file uploads in
+// chunks and is inserted in one transaction, so either every row lands or
+// none does. A CSV is read by column position, JSON by field name.
 export default function CsvImportDialog({ connectionId, database, schemaName, table, engine, onClose }: { connectionId: string; database?: string; schemaName: string; table: TableInfo; engine?: string; onClose: () => void }) {
   const [file, setFile] = useState<File | null>(null);
   const [text, setText] = useState("");
   const [truncated, setTruncated] = useState(false);
   const [delimiter, setDelimiter] = useState<Delimiter>(",");
+  const [format, setFormat] = useState<ImportFormat>("csv");
   const [header, setHeader] = useState(true);
   const [nullEmpty, setNullEmpty] = useState(true);
   const [mapping, setMapping] = useState<string[]>([]);
@@ -32,11 +35,14 @@ export default function CsvImportDialog({ connectionId, database, schemaName, ta
   const [dragging, setDragging] = useState(false);
 
   const target = `${schemaName ? `${schemaName}.` : ""}${table.name}`;
-  const rows = text ? parseCsv(text, delimiter, 51) : [];
-  const previewRows = truncated && rows.length === 51 ? rows.slice(0, 50) : rows;
-  const width = Math.max(0, ...previewRows.map((row) => row.length));
-  const headings = header && previewRows[0] ? previewRows[0] : Array.from({ length: width }, (_, index) => `Column ${index + 1}`);
-  const sample = header ? previewRows.slice(1, 7) : previewRows.slice(0, 6);
+  const json = format === "csv" || !text ? null : jsonPreview(text, format);
+  const rows = json ? json.rows : text ? parseCsv(text, delimiter, 51) : [];
+  const previewRows = !json && truncated && rows.length === 51 ? rows.slice(0, 50) : rows;
+  const width = json ? json.fields.length : Math.max(0, ...previewRows.map((row) => row.length));
+  // A JSON document names its own fields, so there is no header row to skip
+  // and no delimiter to choose.
+  const headings = json ? json.fields : header && previewRows[0] ? previewRows[0] : Array.from({ length: width }, (_, index) => `Column ${index + 1}`);
+  const sample = json ? previewRows.slice(0, 6) : header ? previewRows.slice(1, 7) : previewRows.slice(0, 6);
   const used = mapping.filter(Boolean);
   const duplicate = used.find((name, index) => used.indexOf(name) !== index);
   const busy = phase === "uploading" || phase === "importing";
@@ -53,17 +59,26 @@ export default function CsvImportDialog({ connectionId, database, schemaName, ta
     }));
   }
 
+  /** Field names map to the table column of the same name, as a header row does. */
+  function autoMapFields(fields: string[]) {
+    const columns = table.columns.map((column) => column.name);
+    setMapping(fields.map((field) => columns.find((column) => column.toLowerCase() === field.trim().toLowerCase()) ?? ""));
+  }
+
   async function choose(next: File | undefined) {
     if (!next) return;
     const head = await next.slice(0, PREVIEW_BYTES).text();
+    const kind = detectFormat(next.name, head);
     const detected = detectDelimiter(head);
     setFile(next);
     setText(head);
     setTruncated(next.size > PREVIEW_BYTES);
     setDelimiter(detected);
+    setFormat(kind);
     setPhase("choose");
     setError(null);
-    autoMap(parseCsv(head, detected, 51), header);
+    if (kind === "csv") autoMap(parseCsv(head, detected, 51), header);
+    else autoMapFields(jsonPreview(head, kind).fields);
   }
 
   function drop(event: DragEvent) {
@@ -93,6 +108,11 @@ export default function CsvImportDialog({ connectionId, database, schemaName, ta
         delimiter: delimiter === "\t" ? "\\t" : delimiter,
         nullEmpty,
         columns: mapping.map((column, source) => ({ source, target: column })).filter((column) => column.target),
+        format,
+        // The server reads documents by name, in the order the mapping above
+        // was built from, so a document that is missing a field still lines
+        // up with the right column.
+        fields: json ? json.fields : undefined,
       });
       setImported(result);
       setPhase("done");
@@ -105,7 +125,7 @@ export default function CsvImportDialog({ connectionId, database, schemaName, ta
 
   if (phase === "done" && imported) {
     return (
-      <Modal title="Import CSV" onClose={onClose}>
+      <Modal title="Import file" onClose={onClose}>
         <div className="flex flex-col items-center gap-3 py-4 text-center">
           <span className="grid h-11 w-11 place-items-center rounded-full bg-emerald-50 text-emerald-600 ring-1 ring-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-300 dark:ring-emerald-500/30"><Icon name="check" size={20} /></span>
           <div>
@@ -119,7 +139,7 @@ export default function CsvImportDialog({ connectionId, database, schemaName, ta
   }
 
   return (
-    <Modal title="Import CSV" onClose={() => !busy && onClose()} size="xl" closeOnBackdrop={false}>
+    <Modal title="Import file" onClose={() => !busy && onClose()} size="xl" closeOnBackdrop={false}>
       <div className="space-y-4 text-[13px]">
         <p className="-mt-2 text-[12px] text-slate-500">
           Into <code className="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-700 dark:bg-slate-800 dark:text-slate-200">{target}</code>. {engine === "cassandra" ? "Rows are written in logged batches of up to 50; completed batches are not rolled back if a later batch fails." : "Rows are added in one transaction: all of them or none."}
@@ -133,9 +153,9 @@ export default function CsvImportDialog({ connectionId, database, schemaName, ta
             className={`flex cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border border-dashed px-6 py-10 text-center transition ${dragging ? "border-brand-400 bg-brand-50/60 dark:bg-brand-500/10" : "border-slate-300 bg-slate-50/60 hover:border-brand-300 dark:border-slate-700 dark:bg-slate-900/40"}`}
           >
             <span className="grid h-10 w-10 place-items-center rounded-full bg-white text-slate-500 shadow-sm ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-700"><Icon name="upload" size={17} /></span>
-            <span className="text-[13px] font-medium text-slate-700 dark:text-slate-200">Drop a CSV file here, or <span className="text-brand-600 dark:text-brand-400">browse</span></span>
-            <span className="text-[11px] text-slate-400">.csv, .tsv or .txt · up to 256 MB</span>
-            <input type="file" accept=".csv,.tsv,.txt,text/csv" className="sr-only" onChange={(event) => void choose(event.target.files?.[0])} />
+            <span className="text-[13px] font-medium text-slate-700 dark:text-slate-200">Drop a file here, or <span className="text-brand-600 dark:text-brand-400">browse</span></span>
+            <span className="text-[11px] text-slate-400">.csv, .tsv, .txt, .json, .jsonl or .ndjson · up to 256 MB</span>
+            <input type="file" accept=".csv,.tsv,.txt,.json,.jsonl,.ndjson,text/csv,application/json" className="sr-only" onChange={(event) => void choose(event.target.files?.[0])} />
           </label>
         ) : (
           <>
@@ -147,18 +167,27 @@ export default function CsvImportDialog({ connectionId, database, schemaName, ta
               </div>
               <label className={`inline-flex h-8 cursor-pointer items-center rounded-md border border-slate-200 px-3 text-[12px] text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800 ${busy ? "pointer-events-none opacity-50" : ""}`}>
                 Change file
-                <input type="file" accept=".csv,.tsv,.txt,text/csv" className="sr-only" onChange={(event) => void choose(event.target.files?.[0])} />
+                <input type="file" accept=".csv,.tsv,.txt,.json,.jsonl,.ndjson,text/csv,application/json" className="sr-only" onChange={(event) => void choose(event.target.files?.[0])} />
               </label>
             </div>
 
             <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
-              <div className="flex items-center gap-2">
-                <span className="text-[12px] font-medium text-slate-600 dark:text-slate-400">Delimiter</span>
-                <Select className="w-32" value={delimiter} disabled={busy} onChange={(event) => { const next = event.target.value as Delimiter; setDelimiter(next); autoMap(parseCsv(text, next, 51), header); }}>
-                  {(Object.keys(DELIMITER_LABELS) as Delimiter[]).map((key) => <option key={key} value={key}>{DELIMITER_LABELS[key]}</option>)}
-                </Select>
-              </div>
-              <Switch label="First row is a header" on={header} disabled={busy} onChange={(next) => { setHeader(next); autoMap(rows, next); }} />
+              {!json && (
+                <>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[12px] font-medium text-slate-600 dark:text-slate-400">Delimiter</span>
+                    <Select className="w-32" value={delimiter} disabled={busy} onChange={(event) => { const next = event.target.value as Delimiter; setDelimiter(next); autoMap(parseCsv(text, next, 51), header); }}>
+                      {(Object.keys(DELIMITER_LABELS) as Delimiter[]).map((key) => <option key={key} value={key}>{DELIMITER_LABELS[key]}</option>)}
+                    </Select>
+                  </div>
+                  <Switch label="First row is a header" on={header} disabled={busy} onChange={(next) => { setHeader(next); autoMap(rows, next); }} />
+                </>
+              )}
+              {json && (
+                <span className="text-[12px] text-slate-500">
+                  Read as {json.format === "json" ? "an array of JSON documents" : "one JSON document per line"}, by field name.
+                </span>
+              )}
               <Switch label="Empty values become NULL" on={nullEmpty} disabled={busy} onChange={setNullEmpty} />
             </div>
 
