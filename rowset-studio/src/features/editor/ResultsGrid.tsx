@@ -8,7 +8,7 @@ import SqlCode from "./SqlCode";
 import { colorizeJson } from "./monacoSetup";
 import { resultCSV, resultJSON } from "./resultExport";
 import { filteredIndexes, type ResultFilter, type FilterOperator } from "./resultFilter";
-import { autoColumnWidths, densities, densityOrder, formatXml, isXmlColumn, type GridDensity } from "./gridLayout";
+import { autoColumnWidths, densities, densityOrder, formatXml, gridWindow, isXmlColumn, type GridDensity } from "./gridLayout";
 import { gridDensity, setGridDensity } from "../../lib/preferences";
 import { sortRowIndexes } from "./resultSort";
 
@@ -294,12 +294,8 @@ function GridView({ result, indexes, filterKey, density, editable, edits, onEdit
 
   useEffect(() => { scrollerRef.current?.scrollTo({ top: 0 }); setScrollTop(0); }, [filterKey]);
   const totalRows = order.length;
-  const start = Math.max(0, Math.floor(scrollTop / rowHeight) - overscan);
-  const visibleCount = Math.max(1, Math.ceil(viewportHeight / rowHeight) + overscan * 2);
-  const end = Math.min(totalRows, start + visibleCount);
+  const { start, end, paddingTop, paddingBottom } = gridWindow(totalRows, rowHeight, viewportHeight, scrollTop, overscan);
   const visibleRows = order.slice(start, end);
-  const paddingTop = start * rowHeight;
-  const paddingBottom = Math.max(0, (totalRows - end) * rowHeight);
 
   return (
     <>
