@@ -275,7 +275,10 @@ back to a copy, quit Rowset and put the file in place of
 `rowset-community.sqlite3`.
 
 Statement history and the audit log are kept for as long as you keep them.
-To remove old entries automatically, set a period in days:
+A statement costs about 4 KB across the two and their indexes, so a few
+hundred statements a day come to roughly half a gigabyte over a year, and a
+personal workspace never removes any of it on its own. To remove old entries
+automatically, set a period in days:
 
 | Variable | Removes |
 | --- | --- |
@@ -283,7 +286,8 @@ To remove old entries automatically, set a period in days:
 | `ROWSET_AUDIT_RETENTION_DAYS` | audit entries older than this |
 
 A shared server applies 30 days of history and 90 days of audit unless these
-are set; `0` keeps everything.
+are set; `0` keeps everything. When a period removes enough to be worth it,
+the file is rewritten so the space goes back to the disk.
 
 ## Build from source
 

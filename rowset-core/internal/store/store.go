@@ -250,7 +250,44 @@ func (s *Store) PurgeActivity(ctx context.Context, auditDays, historyDays *uint3
 			}
 		}
 	}
+	if deleted[0] > 0 || deleted[1] > 0 {
+		if err := s.reclaim(ctx); err != nil {
+			return deleted[0], deleted[1], err
+		}
+	}
 	return deleted[0], deleted[1], nil
+}
+
+// reclaimThreshold is how much space a purge has to leave behind before the
+// file is rewritten. SQLite keeps the pages a DELETE frees and reuses them for
+// later rows, so a database that is deleted from as fast as it is written to
+// never needs this. One that was written to heavily once, or whose retention
+// period was shortened, keeps its old size for good without it.
+const reclaimThreshold = 32 << 20
+
+// reclaim gives the free pages a purge left behind back to the filesystem. It
+// runs only when there are enough of them to be worth the rewrite, so the
+// daily retention pass is normally free.
+func (s *Store) reclaim(ctx context.Context) error {
+	var pages, pageSize int64
+	if err := s.db.QueryRowContext(ctx, "PRAGMA freelist_count").Scan(&pages); err != nil {
+		return nil
+	}
+	if err := s.db.QueryRowContext(ctx, "PRAGMA page_size").Scan(&pageSize); err != nil {
+		return nil
+	}
+	if pages*pageSize < reclaimThreshold {
+		return nil
+	}
+	if _, err := s.db.ExecContext(ctx, "VACUUM"); err != nil {
+		return fmt.Errorf("reclaim space: %w", err)
+	}
+	// In WAL mode the rewrite lands in the log, and the database file itself
+	// only gives the space back once the log has been written into it.
+	if _, err := s.db.ExecContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)"); err != nil {
+		return fmt.Errorf("reclaim space: %w", err)
+	}
+	return nil
 }
 
 type migration struct {

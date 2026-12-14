@@ -3,6 +3,8 @@ package api
 import (
 	"context"
 	"fmt"
+	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -61,3 +63,41 @@ func TestRetentionRemovesOnlyEntriesOlderThanThePeriod(t *testing.T) {
 		t.Fatalf("removed=%d remaining=%d", removed, len(items))
 	}
 }
+
+func TestAPurgeGivesTheSpaceBackToTheFilesystem(t *testing.T) {
+	ctx := context.Background()
+	path := t.TempDir() + "/rowset.sqlite3"
+	data, err := store.Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer data.Close()
+	old := time.Now().UTC().AddDate(0, 0, -45).Format(time.RFC3339Nano)
+	// Enough to leave well over the threshold free once it is deleted.
+	body := strings.Repeat("select 1 from a_very_wide_statement, ", 400)
+	for i := 0; i < 4000; i++ {
+		if err := data.CreateQueryHistory(ctx, domain.QueryHistory{ID: fmt.Sprintf("old-%d", i), UserID: "u", ConnectionID: "c", SQL: body, CreatedAt: old}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	size := func() int64 {
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return info.Size()
+	}
+	grown := size()
+	if grown < reclaimAtLeast {
+		t.Skipf("the database only reached %d bytes, too small to test reclaiming", grown)
+	}
+	days := uint32(30)
+	if _, removed, err := data.PurgeActivity(ctx, nil, &days); err != nil || removed != 4000 {
+		t.Fatalf("purge removed %d: %v", removed, err)
+	}
+	if after := size(); after >= grown {
+		t.Fatalf("the file did not shrink: %d bytes before, %d after", grown, after)
+	}
+}
+
+const reclaimAtLeast = 32 << 20

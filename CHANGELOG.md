@@ -17,6 +17,14 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
   it is passed, so the whole table never arrives. Past the budget the backup
   is refused the way too many rows is refused, and the statement is offered
   without one. The same UPDATE now peaks at 103 MB.
+- Fixed: removing old activity freed nothing on disk. SQLite keeps the pages a
+  DELETE releases and reuses them for later rows, so a database written to
+  heavily once, or whose retention period was shortened, kept its old size for
+  good. When a purge leaves more than 32 MB free the file is now rewritten and
+  the log written back into it, so the space returns to the disk; below that
+  the daily pass is as cheap as before. The README now also says what the
+  record costs - about 4 KB a statement - since a personal workspace keeps all
+  of it unless a period is set.
 - Fixed: the first query on a connection that had never worked answered "no
   healthy verified primary node is available". The health check had the real
   reason - a password the server rejected, a refused TLS connection, a port
