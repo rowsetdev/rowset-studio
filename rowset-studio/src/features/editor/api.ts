@@ -328,6 +328,10 @@ export interface ImportRequest {
   delimiter: string;
   nullEmpty: boolean;
   columns: { source: number; target: string }[];
+  /** "csv" when absent; "json" is an array of documents, "ndjson" one a line. */
+  format?: string;
+  /** For the JSON formats, the field order the column mapping was built from. */
+  fields?: string[];
 }
 
 export function runImport(connectionId: string, importId: string, request: ImportRequest) {
