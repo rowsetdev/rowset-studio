@@ -17,6 +17,11 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
   it is passed, so the whole table never arrives. Past the budget the backup
   is refused the way too many rows is refused, and the statement is offered
   without one. The same UPDATE now peaks at 103 MB.
+- Fixed: the daily snapshot of the control database was written at whatever
+  the process umask allowed, usually readable by everyone on the machine. It
+  holds every connection, the encrypted secrets and the whole record of what
+  was run; the folder around it was already closed, but the file itself is now
+  kept as closely as the database it copies.
 - Fixed: removing old activity freed nothing on disk. SQLite keeps the pages a
   DELETE releases and reuses them for later rows, so a database written to
   heavily once, or whose retention period was shortened, kept its old size for

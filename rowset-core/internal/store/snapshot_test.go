@@ -183,3 +183,24 @@ func TestPendingMigrationsAreBackedUpBeforeTheyRun(t *testing.T) {
 		t.Fatalf("copy was not taken before the upgrade: migration %d in copy=%d, in live=%d", latest, inCopy, inLive)
 	}
 }
+
+func TestASnapshotIsNotLeftForTheMachineToRead(t *testing.T) {
+	ctx := context.Background()
+	directory := t.TempDir()
+	data, err := Open(ctx, filepath.Join(directory, "rowset.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer data.Close()
+	path, err := data.Snapshot(ctx, filepath.Join(directory, "snapshots"), 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mode := info.Mode().Perm(); mode != 0o600 {
+		t.Fatalf("a snapshot of the whole control database is mode %o, not 0600", mode)
+	}
+}

@@ -106,6 +106,13 @@ func (s *Store) Snapshot(ctx context.Context, directory string, keep int) (strin
 	if _, err := s.db.ExecContext(ctx, "VACUUM INTO ?", path); err != nil {
 		return "", fmt.Errorf("snapshot database: %w", err)
 	}
+	// VACUUM INTO writes the file at whatever the process umask allows, and a
+	// snapshot is the whole control database: every connection, the encrypted
+	// secrets, all of the history and audit. It is kept as closely as the
+	// database it copies, not left for the rest of the machine to read.
+	if err := os.Chmod(path, 0o600); err != nil {
+		return "", fmt.Errorf("snapshot database: %w", err)
+	}
 	if err := pruneSnapshots(directory, keep); err != nil {
 		return path, err
 	}
