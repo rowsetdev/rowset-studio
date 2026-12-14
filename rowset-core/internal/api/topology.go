@@ -80,7 +80,60 @@ func (s *Server) routeNode(ctx context.Context, connection domain.Connection, de
 	if node, ok := s.freshNode(nodes, desired); ok {
 		return node, nil
 	}
-	return domain.ConnectionNode{}, fmt.Errorf("no healthy verified %s node is available", desired)
+	return domain.ConnectionNode{}, errors.New(noNodeMessage(nodes, desired))
+}
+
+// probeReason is what a failed health check is remembered as. It is the
+// database's own words, which name the real problem - a refused password, a
+// refused TLS connection, a host that is not listening - and it is the same
+// text testing the connection already shows.
+func probeReason(err error) string {
+	reason := strings.TrimSpace(err.Error())
+	if reason == "" {
+		return "health check failed"
+	}
+	if len(reason) > 500 {
+		reason = reason[:500] + "..."
+	}
+	return reason
+}
+
+// nodeReason gives back what the health checks last said, so that a query on a
+// connection that has never worked explains itself instead of only reporting
+// that no node is available. Without it the person who mistyped a password is
+// told about node health, which is not the problem they have.
+func nodeReason(nodes []domain.ConnectionNode) string {
+	for _, node := range nodes {
+		if node.LastError == nil || strings.TrimSpace(*node.LastError) == "" {
+			continue
+		}
+		reason := strings.TrimSpace(*node.LastError)
+		if len(nodes) > 1 {
+			return fmt.Sprintf("%s said %s", node.Name, reason)
+		}
+		return reason
+	}
+	return ""
+}
+
+// noNodeMessage is what a query gets back when there is nowhere to send it. A
+// connection with one node is the ordinary case, and there the database's own
+// refusal is the whole answer; talking about node health there would hide it.
+// With several nodes the routing matters, so it is said as well.
+func noNodeMessage(nodes []domain.ConnectionNode, desired string) string {
+	reason := nodeReason(nodes)
+	role := desired
+	if role != "" {
+		role += " "
+	}
+	switch {
+	case reason == "":
+		return fmt.Sprintf("no healthy verified %snode is available", role)
+	case len(nodes) > 1:
+		return fmt.Sprintf("no healthy verified %snode is available: %s", role, reason)
+	default:
+		return "the database could not be reached: " + reason
+	}
 }
 
 func (s *Server) metadataEngineConnection(ctx context.Context, connection domain.Connection, database string) (engine.Connection, error) {
@@ -107,7 +160,7 @@ func (s *Server) metadataEngineConnection(ctx context.Context, connection domain
 		node, ok = choose(nodes)
 	}
 	if !ok {
-		return engine.Connection{}, errors.New("no healthy verified node is available")
+		return engine.Connection{}, errors.New(noNodeMessage(nodes, ""))
 	}
 	return s.engineConnectionAt(ctx, connection, database, node.Host, node.Port)
 }
@@ -177,7 +230,7 @@ func (s *Server) refreshConnectionTopology(ctx context.Context, connectionID str
 			defer cancel()
 			role, readOnly, probeErr := s.probeTopologyNode(probeCtx, connection, node)
 			if probeErr != nil {
-				message := "health check failed"
+				message := probeReason(probeErr)
 				_ = s.store.UpdateConnectionNodeStatus(context.WithoutCancel(ctx), node.ID, "unknown", "unreachable", true, &message)
 				s.logger.Warn("topology health check failed", "connection_id", connection.ID, "node", node.Name, "error", probeErr)
 				return

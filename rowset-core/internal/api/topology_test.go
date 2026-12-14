@@ -1,6 +1,8 @@
 package api
 
 import (
+	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -64,5 +66,59 @@ func TestTopologyTruthyHandlesDriverRepresentations(t *testing.T) {
 		if topologyTruthy(value) {
 			t.Fatalf("expected false: %#v", value)
 		}
+	}
+}
+
+func TestAQueryOnANeverVerifiedConnectionSaysWhyTheDatabaseRefused(t *testing.T) {
+	refusal := `failed SASL auth: FATAL: password authentication failed for user "postgres" (SQLSTATE 28P01)`
+	nodes := []domain.ConnectionNode{{Name: "primary", LastError: &refusal}}
+	reason := nodeReason(nodes)
+	if !strings.Contains(reason, "password authentication failed") {
+		t.Fatalf("the refusal is not in the message a query gets back: %q", reason)
+	}
+	full := noNodeMessage(nodes, "primary")
+	if !strings.Contains(full, "28P01") {
+		t.Fatalf("the database's own words were dropped: %q", full)
+	}
+	if strings.Contains(full, "node is available") {
+		t.Fatalf("a one node connection should not be told about node health: %q", full)
+	}
+}
+
+func TestANodeWithNothingToSayLeavesTheMessageAsItWas(t *testing.T) {
+	blank := "   "
+	for _, nodes := range [][]domain.ConnectionNode{
+		nil,
+		{{Name: "primary"}},
+		{{Name: "primary", LastError: &blank}},
+	} {
+		if reason := nodeReason(nodes); reason != "" {
+			t.Fatalf("expected no added reason, got %q", reason)
+		}
+		if got := noNodeMessage(nodes, "primary"); got != "no healthy verified primary node is available" {
+			t.Fatalf("expected the plain message, got %q", got)
+		}
+	}
+}
+
+func TestSeveralNodesSayWhichOneRefused(t *testing.T) {
+	refusal := "dial tcp 10.0.0.9:5432: connect: connection refused"
+	nodes := []domain.ConnectionNode{{Name: "replica-2"}, {Name: "replica-3", LastError: &refusal}}
+	message := noNodeMessage(nodes, "primary")
+	if !strings.Contains(message, "replica-3") || !strings.Contains(message, "connection refused") {
+		t.Fatalf("the failing node is not named: %q", message)
+	}
+	if !strings.Contains(message, "no healthy verified primary node is available") {
+		t.Fatalf("with several nodes the routing still matters: %q", message)
+	}
+}
+
+func TestAProbeWithNoWordsStillSaysSomething(t *testing.T) {
+	if got := probeReason(errors.New("")); got != "health check failed" {
+		t.Fatalf("expected a fallback, got %q", got)
+	}
+	long := probeReason(errors.New(strings.Repeat("x", 900)))
+	if len(long) > 520 || !strings.HasSuffix(long, "...") {
+		t.Fatalf("a long refusal was not cut back: %d bytes", len(long))
 	}
 }
