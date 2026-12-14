@@ -22,6 +22,7 @@ const PAGES: { to: string; label: string; icon: IconName; hint: string }[] = [
   { to: "/notebooks", label: "Notebooks", icon: "notebook", hint: "Markdown + SQL notes" },
   { to: "/schedules", label: "Schedules", icon: "clock", hint: "Scheduled queries" },
   { to: "/schema-compare", label: "Schema comparison", icon: "table", hint: "Compare two schemas" },
+  { to: "/data-compare", label: "Data comparison", icon: "table", hint: "Compare the rows of two tables" },
   { to: "/connections", label: "Connections", icon: "plug", hint: "Manage saved connections" },
   { to: "/activity", label: "Activity", icon: "activity", hint: "Your statements across connections" },
   { to: "/policies", label: "My policies", icon: "shield", hint: "Guardrail policies" },

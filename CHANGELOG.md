@@ -5,6 +5,38 @@ and `scripts/package-macos.sh` stamp it into Studio (sidebar), the `rowset`
 executable and the macOS app. Every change set bumps the patch version and adds
 an entry here; after x.y.99 the next version is x.(y+1).0.
 
+## 0.1.13 — 2026-12-14
+
+- Fixed: a result of more than about 838,000 rows could not be scrolled to
+  its end. A browser will not make an element taller than 2^24 pixels, and
+  the grid sizes its spacers at the height of the rows they stand for, so
+  past that point the rows below simply could not be reached while the status
+  bar went on counting them. At a million rows the grid stopped at 838,877
+  and said nothing. Above the cap the scrollbar now stands in for the result
+  rather than matching it pixel for pixel. The default row limit keeps most
+  results well under this, so it was only reached by someone who raised the
+  limit or turned it off.
+- Performance: nothing capped the size of a single value sent to the grid. A
+  50 MB text value took the server from 39 MB resident to 339 MB, and six
+  such queries peaked at 603 MB; a column of documents or blobs returns one
+  per row. A value larger than a megabyte is now clipped on its way to the
+  browser, on a character boundary, and the cell says how much of how much it
+  is showing. The same six queries now stay at 140 MB. The whole value is
+  still exported by the table export, and a primary key is never near this
+  size, so editing a row that holds one is unaffected.
+- Added: JSON import. What a database hands back is more often JSON than CSV
+  - mongoexport writes one document per line, an API writes an array of them
+  - and all of it had to be converted elsewhere first. Both shapes are read,
+  by field name rather than by column position, so a document missing a field
+  leaves that column empty instead of shifting the ones after it, and a
+  nested object or array keeps its JSON. Import CSV is now Import file.
+- Added: data comparison, beside the schema comparison already here. It
+  compares the rows of two tables, matched on a key rather than on position,
+  and reports what is missing, what differs column by column, and what only
+  the target holds. Its sync draft writes the inserts and updates out and
+  leaves the deletes commented, because a row missing from the source is as
+  often one it has not received yet as one that should go.
+
 ## 0.1.12 — 2026-12-11
 
 - Fixed: changing the assistant's provider kept the key saved for the

@@ -324,6 +324,7 @@ function DatabaseBranch({
           className="opacity-0 group-hover:opacity-100"
           items={[
             ...(engine !== "mongodb" ? [{ label: "Compare schema", onSelect: () => navigate(`/schema-compare?connection=${encodeURIComponent(connectionId)}&database=${encodeURIComponent(name)}`) },
+            { label: "Compare data", onSelect: () => navigate(`/data-compare?connection=${encodeURIComponent(connectionId)}&database=${encodeURIComponent(name)}`) },
             { label: "Show diagram", onSelect: () => navigate(`/diagram?connection=${encodeURIComponent(connectionId)}&database=${encodeURIComponent(name)}`) }] : []),
             { label: "Refresh schema", onSelect: () => void forgetSchema(connectionId).finally(() => queryClient.invalidateQueries({ queryKey: ["schema", connectionId, name] })) },
           ]}

@@ -70,6 +70,7 @@ const personalGroups: NavGroup[] = [
   { title: "Database", items: [
     { to: "/connections", label: "Connections", icon: "plug" },
     { to: "/schema-compare", label: "Schema comparison", icon: "table" },
+    { to: "/data-compare", label: "Data comparison", icon: "table" },
   ] },
   { title: "Settings", items: [
     { to: "/policies", label: "My policies", icon: "shield" },
