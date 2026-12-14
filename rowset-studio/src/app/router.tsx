@@ -30,6 +30,7 @@ const ActivityPage = lazy(() => import("../features/activity/ActivityPage"));
 const NotebooksPage = lazy(() => import("../features/notebooks/NotebooksPage"));
 const SchedulesPage = lazy(() => import("../features/schedules/SchedulesPage"));
 const SchemaComparePage = lazy(() => import("../features/editor/SchemaComparePage"));
+const DataComparePage = lazy(() => import("../features/editor/DataComparePage"));
 const ErDiagramPage = lazy(() => import("../features/diagram/ErDiagramPage"));
 
 // Public auth routes plus the signed-in app shell; extensions add their pages
@@ -53,6 +54,7 @@ export function createRouter() {
       { path: "schedules", element: <SchedulesPage /> },
       { path: "diagram", element: <ErDiagramPage /> },
       { path: "schema-compare", element: <SchemaComparePage /> },
+      { path: "data-compare", element: <DataComparePage /> },
       { path: "history", element: <WorkspaceHome /> },
       {
         path: "policies",
