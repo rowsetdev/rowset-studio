@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -202,5 +203,47 @@ func TestASnapshotIsNotLeftForTheMachineToRead(t *testing.T) {
 	}
 	if mode := info.Mode().Perm(); mode != 0o600 {
 		t.Fatalf("a snapshot of the whole control database is mode %o, not 0600", mode)
+	}
+}
+
+func TestPreUpgradeCopiesAreBoundedAndKeptToThisAccount(t *testing.T) {
+	directory := t.TempDir()
+	// Stand in for years of upgrades: more copies than are kept, named the
+	// way a real one is so the newest sort last.
+	for i := 0; i < migrationBackupsKept+6; i++ {
+		name := fmt.Sprintf("before-%03d_change-202601%02d-120000.sqlite3", i, i+1)
+		if err := os.WriteFile(filepath.Join(directory, name), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A snapshot in the same folder is a different thing and is left alone.
+	if err := os.WriteFile(filepath.Join(directory, "rowset-20260101-120000.sqlite3"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := pruneCopies(directory, "before-", migrationBackupsKept); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var copies []string
+	snapshots := 0
+	for _, entry := range entries {
+		if strings.HasPrefix(entry.Name(), "before-") {
+			copies = append(copies, entry.Name())
+		} else {
+			snapshots++
+		}
+	}
+	if len(copies) != migrationBackupsKept {
+		t.Fatalf("kept %d pre-upgrade copies, want %d", len(copies), migrationBackupsKept)
+	}
+	if snapshots != 1 {
+		t.Fatalf("pruning the copies touched the snapshots: %d left", snapshots)
+	}
+	sort.Strings(copies)
+	if !strings.HasPrefix(copies[0], "before-006") {
+		t.Fatalf("the oldest kept copy is %s, so the newest were not the ones kept", copies[0])
 	}
 }

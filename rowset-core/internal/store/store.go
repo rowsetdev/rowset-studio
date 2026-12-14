@@ -154,6 +154,12 @@ func newestSnapshot(directory string) (time.Time, bool) {
 
 // The names carry a sortable timestamp, so the oldest are simply the first.
 func pruneSnapshots(directory string, keep int) error {
+	return pruneCopies(directory, "rowset-", keep)
+}
+
+// pruneCopies keeps the newest copies with a given prefix and removes the
+// rest. The names carry a sortable timestamp, so the oldest are the first.
+func pruneCopies(directory, prefix string, keep int) error {
 	if keep <= 0 {
 		return nil
 	}
@@ -163,7 +169,7 @@ func pruneSnapshots(directory string, keep int) error {
 	}
 	var names []string
 	for _, entry := range entries {
-		if !entry.IsDir() && strings.HasPrefix(entry.Name(), "rowset-") && strings.HasSuffix(entry.Name(), ".sqlite3") {
+		if !entry.IsDir() && strings.HasPrefix(entry.Name(), prefix) && strings.HasSuffix(entry.Name(), ".sqlite3") {
 			names = append(names, entry.Name())
 		}
 	}
@@ -492,8 +498,23 @@ func (s *Store) backupBeforeMigrating(ctx context.Context, conn *sql.Conn, next 
 	if _, err := conn.ExecContext(ctx, "VACUUM INTO ?", path); err != nil {
 		return fmt.Errorf("the database was not upgraded because a copy of it could not be written to %s first (%w); free some disk space and start Rowset again", s.migrationBackupDir, err)
 	}
+	// The copy holds the whole control database, so it is kept to this
+	// account like everything else Rowset writes.
+	if err := os.Chmod(path, 0o600); err != nil {
+		return fmt.Errorf("prepare the backup before upgrading the database: %w", err)
+	}
+	// One copy is made for every upgrade that changes the schema, and they
+	// used to be kept for good: years of upgrades of a database that grows
+	// with use add up to more than anyone would go back through. The newest
+	// are the ones an upgrade is ever undone from.
+	if err := pruneCopies(s.migrationBackupDir, "before-", migrationBackupsKept); err != nil {
+		return err
+	}
 	return nil
 }
+
+// migrationBackupsKept is how many pre-upgrade copies are kept.
+const migrationBackupsKept = 10
 
 // Existing Rust installations use sqlx's _sqlx_migrations table. Importing
 // those versions before running anything is what makes the Go binary an

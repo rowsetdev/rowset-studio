@@ -17,6 +17,11 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
   it is passed, so the whole table never arrives. Past the budget the backup
   is refused the way too many rows is refused, and the statement is offered
   without one. The same UPDATE now peaks at 103 MB.
+- Fixed: a copy of the control database is made before every upgrade that
+  changes its schema, and those copies were kept for good. Years of upgrades
+  of a database that grows with use come to more than anyone would ever go
+  back through, so the newest ten are kept now. They are also written to this
+  account only, like the snapshot below.
 - Fixed: the daily snapshot of the control database was written at whatever
   the process umask allowed, usually readable by everyone on the machine. It
   holds every connection, the encrypted secrets and the whole record of what
