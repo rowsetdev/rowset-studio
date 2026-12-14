@@ -147,3 +147,28 @@ func TestAssignedColumnsRefusesWhatItCannotRead(t *testing.T) {
 		t.Fatalf("names=%v written=%v ok=%v", names, written, ok)
 	}
 }
+
+func TestRowSizeCountsWhatActuallyGrows(t *testing.T) {
+	text := strings.Repeat("a", 4096)
+	row := []any{int64(1), nil, []byte(text), text, 3.5}
+	got := rowSize(row)
+	want := int64(16 + 0 + 4096 + 4096 + 16)
+	if got != want {
+		t.Fatalf("rowSize = %d, want %d", got, want)
+	}
+}
+
+func TestTheBackupBudgetIsReachedByLargeRowsLongBeforeTheRowLimit(t *testing.T) {
+	// A table whose rows hold 64 KB each: a hundred thousand of them would be
+	// allowed by the row limit alone, so the byte budget is what stops it.
+	row := []any{int64(1), strings.Repeat("x", 64<<10)}
+	var held int64
+	count := 0
+	for held <= rowBackupBytes {
+		held += rowSize(row)
+		count++
+	}
+	if count >= rowBackupLimit {
+		t.Fatalf("the budget was only reached after %d rows, so the row limit would stop it first", count)
+	}
+}

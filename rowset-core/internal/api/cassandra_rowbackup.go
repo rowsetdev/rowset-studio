@@ -184,6 +184,15 @@ func (s *Server) cassandraCaptureBackup(ctx context.Context, identity domain.Ide
 	if truncated {
 		return Annotations{"backupBlocked": fmt.Sprintf("This %s changes more than %d rows, too many to back up.", strings.ToUpper(plan.kind), rowBackupLimit)}
 	}
+	var held int64
+	for _, row := range rows {
+		for _, value := range row {
+			held += int64(len(value.Value))
+		}
+	}
+	if held > rowBackupBytes {
+		return Annotations{"backupBlocked": fmt.Sprintf("The rows this %s changes hold more than %s, too much to back up.", strings.ToUpper(plan.kind), byteSize(rowBackupBytes))}
+	}
 	payload := cassandraRowBackupPayload{BackupID: id.New(), UserID: identity.UserID, Statement: statement, Keyspace: ks, Table: plan.table, PrimaryKey: tableInfo.PrimaryKey, Columns: columns, Rows: make([][]backupValue, len(rows))}
 	for index, row := range rows {
 		payload.Rows[index] = make([]backupValue, len(row))

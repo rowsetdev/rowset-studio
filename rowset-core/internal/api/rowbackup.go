@@ -25,6 +25,14 @@ import (
 // backed up first.
 const rowBackupLimit = 10_000
 
+// rowBackupBytes is the most data those rows may hold. Ten thousand rows of a
+// table with text, JSON or binary columns can be hundreds of megabytes, and a
+// backup holds the rows, their encoded form, the JSON of that and the
+// ciphertext at once, so the memory cost is several times the data. Past this
+// much the backup is refused and the statement is left to the person to run
+// without one, the same way too many rows is refused.
+const rowBackupBytes = 64 << 20
+
 // backupTarget is the single table and WHERE clause of a simple UPDATE or
 // DELETE.
 type backupTarget struct {
@@ -241,6 +249,16 @@ func columnKindsSQL(engineName, schema, table string) string {
 
 // readRows runs a read on the pinned transaction or a pooled connection.
 func (s *Server) readRows(ctx context.Context, target engine.Connection, transaction *engine.Transaction, query string, max int) ([]string, []string, [][]any, error) {
+	columns, types, rows, _, err := s.readRowsWithin(ctx, target, transaction, query, max, 0)
+	return columns, types, rows, err
+}
+
+// readRowsWithin reads at most max rows, and stops early when they hold more
+// than maxBytes of data, reporting that as oversize. A maxBytes of zero reads
+// up to max rows whatever they weigh. Stopping early is what keeps a backup of
+// a table with large values from pulling the whole table into memory before
+// anything has had the chance to refuse it.
+func (s *Server) readRowsWithin(ctx context.Context, target engine.Connection, transaction *engine.Transaction, query string, max int, maxBytes int64) ([]string, []string, [][]any, bool, error) {
 	var stream *engine.RowStream
 	var err error
 	if transaction != nil {
@@ -249,21 +267,47 @@ func (s *Server) readRows(ctx context.Context, target engine.Connection, transac
 		stream, err = s.engines.Query(ctx, target, query)
 	}
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, false, err
 	}
 	defer stream.Close()
 	var rows [][]any
+	var held int64
 	for len(rows) < max {
 		row, ok, err := stream.NextRaw()
 		if err != nil {
-			return nil, nil, nil, err
+			return nil, nil, nil, false, err
 		}
 		if !ok {
 			break
 		}
 		rows = append(rows, row)
+		if maxBytes > 0 {
+			held += rowSize(row)
+			if held > maxBytes {
+				return stream.Columns(), stream.DatabaseTypes(), rows, true, nil
+			}
+		}
 	}
-	return stream.Columns(), stream.DatabaseTypes(), rows, nil
+	return stream.Columns(), stream.DatabaseTypes(), rows, false, nil
+}
+
+// rowSize is about how many bytes a row's values hold. It counts the text and
+// binary values, which are the ones that grow without bound, and gives every
+// other value a small fixed cost.
+func rowSize(row []any) int64 {
+	var size int64
+	for _, value := range row {
+		switch typed := value.(type) {
+		case nil:
+		case []byte:
+			size += int64(len(typed))
+		case string:
+			size += int64(len(typed))
+		default:
+			size += 16
+		}
+	}
+	return size
 }
 
 // backupValue keeps a value's kind so the restore script can write it back.
@@ -476,8 +520,9 @@ func (s *Server) captureRowBackup(ctx context.Context, identity domain.Identity,
 			readErr = errors.New("the changed rows could not be selected")
 		}
 	}
+	oversize := false
 	if readErr == nil {
-		columns, types, rows, readErr = s.readRows(ctx, target, transaction, selectSQL, rowBackupLimit+1)
+		columns, types, rows, oversize, readErr = s.readRowsWithin(ctx, target, transaction, selectSQL, rowBackupLimit+1, rowBackupBytes)
 	}
 	if savepoint {
 		release := "RELEASE SAVEPOINT rowset_backup"
@@ -497,6 +542,9 @@ func (s *Server) captureRowBackup(ctx context.Context, identity domain.Identity,
 	}
 	if len(rows) > rowBackupLimit {
 		return blocked(fmt.Sprintf("This %s changes more than %d rows, too many to back up.", strings.ToUpper(plan.kind), rowBackupLimit))
+	}
+	if oversize {
+		return blocked(fmt.Sprintf("The rows this %s changes hold more than %s, too much to back up.", strings.ToUpper(plan.kind), byteSize(rowBackupBytes)))
 	}
 	// Leading comments are left out of the saved statement.
 	statement := info.Raw
