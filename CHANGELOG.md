@@ -5,6 +5,27 @@ and `scripts/package-macos.sh` stamp it into Studio (sidebar), the `rowset`
 executable and the macOS app. Every change set bumps the patch version and adds
 an entry here; after x.y.99 the next version is x.(y+1).0.
 
+## 0.1.14 — 2026-12-14
+
+- Performance: a row backup was bounded by row count alone, so ten thousand
+  rows of a table with text, JSON or binary columns were treated like ten
+  thousand narrow ones. The rows, their encoded form, the JSON of that and the
+  ciphertext are all held at once, so the cost is several times the data: an
+  UPDATE over ten thousand rows holding 200 MB took the server from 40 MB
+  resident to 1.18 GB, and wrote 192 MB into the control database. The rows
+  are now read against a 64 MB budget as well, and the read stops as soon as
+  it is passed, so the whole table never arrives. Past the budget the backup
+  is refused the way too many rows is refused, and the statement is offered
+  without one. The same UPDATE now peaks at 103 MB.
+- Fixed: the first query on a connection that had never worked answered "no
+  healthy verified primary node is available". The health check had the real
+  reason - a password the server rejected, a refused TLS connection, a port
+  with nothing behind it - and threw it away, while testing the same
+  connection showed the refusal in full. The two disagreed at the worst
+  moment, while a connection is being set up. The check now remembers what the
+  database said and a query repeats it; a connection with one node leads with
+  the refusal itself, and with several nodes the node that refused is named.
+
 ## 0.1.13 — 2026-12-14
 
 - Fixed: a result of more than about 838,000 rows could not be scrolled to
