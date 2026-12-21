@@ -61,7 +61,7 @@ func scheduleConnection(t *testing.T, s *Server, identity domain.Identity) strin
 	if password == "" {
 		password = "unused"
 	}
-	port := 55432
+	port := liveSQLPort(t, "postgres", 55432)
 	body, _ := json.Marshal(map[string]any{"name": "pg", "engine": "postgres", "host": "127.0.0.1", "port": port, "database": "rowset_e2e", "connectionUsername": "postgres", "password": password, "tlsMode": "disable"})
 	w := httptest.NewRecorder()
 	s.createConnection(w, personalRequest(identity, string(body)))

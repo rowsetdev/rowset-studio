@@ -132,7 +132,7 @@ func TestLiveDatabaseThroughSSHTunnel(t *testing.T) {
 				t.Skip(e.passwordEnv + " is not configured")
 			}
 			testSSHTunnel(t, e.engine, func(host string, port int) Connection {
-				return Connection{Engine: e.engine, Host: "127.0.0.1", Port: e.port, Database: "rowset_e2e", Username: e.user, Password: password, PoolSize: 1}
+				return Connection{Engine: e.engine, Host: "127.0.0.1", Port: liveSQLPort(t, e.engine, e.port), Database: "rowset_e2e", Username: e.user, Password: password, PoolSize: 1}
 			})
 		})
 	}
