@@ -41,7 +41,7 @@ func TestLiveThreeHundredDialectEdgeQueries(t *testing.T) {
 			}
 			manager := NewManager()
 			defer manager.Close()
-			connection := Connection{ID: "corpus-" + test.name, Engine: test.name, Host: "127.0.0.1", Port: test.port, Database: test.database, Username: test.user, Password: password, PoolSize: 4}
+			connection := Connection{ID: "corpus-" + test.name, Engine: test.name, Host: "127.0.0.1", Port: liveSQLPort(t, test.name, test.port), Database: test.database, Username: test.user, Password: password, PoolSize: 4}
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 			defer cancel()
 			for _, statement := range test.setup {

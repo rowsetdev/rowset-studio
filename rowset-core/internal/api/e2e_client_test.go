@@ -247,7 +247,7 @@ func (c *e2eClient) connection(t *testing.T, engine importEngine, password strin
 		}
 		t.Skipf("the desktop instance has no Docker %s connection", engine.engine)
 	}
-	code, _, body := c.do(t, "POST", "/api/connections", map[string]any{"name": engine.engine, "engine": engine.engine, "host": "127.0.0.1", "port": engine.port, "database": "rowset_e2e", "connectionUsername": engine.user, "password": password, "tlsMode": "disable"})
+	code, _, body := c.do(t, "POST", "/api/connections", map[string]any{"name": engine.engine, "engine": engine.engine, "host": "127.0.0.1", "port": liveSQLPort(t, engine.engine, engine.port), "database": "rowset_e2e", "connectionUsername": engine.user, "password": password, "tlsMode": "disable"})
 	var created struct{ ID string }
 	if code != http.StatusCreated || json.Unmarshal(body, &created) != nil {
 		t.Fatalf("connection: %d %s", code, body)

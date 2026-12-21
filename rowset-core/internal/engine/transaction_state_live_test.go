@@ -31,7 +31,7 @@ func TestLiveTransactionStateAfterErrorsCancelAndKill(t *testing.T) {
 			defer cancel()
 			manager := NewManager()
 			defer manager.Close()
-			connection := Connection{ID: "recovery-" + test.name, Engine: test.name, Host: "127.0.0.1", Port: test.port, Database: "rowset_e2e", Username: test.user, Password: password, PoolSize: 4}
+			connection := Connection{ID: "recovery-" + test.name, Engine: test.name, Host: "127.0.0.1", Port: liveSQLPort(t, test.name, test.port), Database: "rowset_e2e", Username: test.user, Password: password, PoolSize: 4}
 			for _, statement := range test.setup {
 				if _, err := manager.Execute(ctx, connection, statement, 0); err != nil {
 					t.Fatal(err)

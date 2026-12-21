@@ -131,7 +131,7 @@ func TestLiveSSHTunnelThroughTheAPI(t *testing.T) {
 	// Save a connection whose database is reached through the tunnel.
 	create := httptest.NewRecorder()
 	connBody, _ := json.Marshal(map[string]any{
-		"name": "pg-via-ssh", "engine": "postgres", "host": "127.0.0.1", "port": 55432,
+		"name": "pg-via-ssh", "engine": "postgres", "host": "127.0.0.1", "port": liveSQLPort(t, "postgres", 55432),
 		"database": "rowset_e2e", "connectionUsername": "postgres", "password": password, "tlsMode": "disable",
 		"sshHost": sshHost, "sshPort": sshPort, "sshUser": "tunnel", "sshAuthMethod": "password",
 		"sshPassword": "tunnelpass", "sshKnownHost": discovered.HostKey,

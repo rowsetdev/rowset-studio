@@ -30,7 +30,7 @@ func TestLiveOneThousandLogicalClientsUseBoundedPools(t *testing.T) {
 			defer cancel()
 			manager := NewManager()
 			defer manager.Close()
-			connection := Connection{ID: "load-" + test.name, Engine: test.name, Host: "127.0.0.1", Port: test.port, Database: test.database, Username: test.user, Password: password, PoolSize: 32}
+			connection := Connection{ID: "load-" + test.name, Engine: test.name, Host: "127.0.0.1", Port: liveSQLPort(t, test.name, test.port), Database: test.database, Username: test.user, Password: password, PoolSize: 32}
 			for _, statement := range test.setup {
 				if _, err := manager.Execute(ctx, connection, statement, 0); err != nil {
 					t.Fatal(err)

@@ -32,3 +32,6 @@ dist/
 /rowset-core/rowset.env
 rowset.env
 rowset-community.env
+
+# Local test/audit run output (scripts/audit/run.py writes here); keep it out of git
+/reports/

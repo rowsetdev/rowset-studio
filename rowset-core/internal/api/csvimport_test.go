@@ -68,7 +68,7 @@ func TestLiveCSVImportIsAllOrNothing(t *testing.T) {
 				t.Skip(engine.passwordEnv + " is not configured")
 			}
 			s, identity := personalServer(t)
-			body, _ := json.Marshal(map[string]any{"name": engine.engine, "engine": engine.engine, "host": "127.0.0.1", "port": engine.port, "database": "rowset_e2e", "connectionUsername": engine.user, "password": password, "tlsMode": "disable"})
+			body, _ := json.Marshal(map[string]any{"name": engine.engine, "engine": engine.engine, "host": "127.0.0.1", "port": liveSQLPort(t, engine.engine, engine.port), "database": "rowset_e2e", "connectionUsername": engine.user, "password": password, "tlsMode": "disable"})
 			w := httptest.NewRecorder()
 			s.createConnection(w, personalRequest(identity, string(body)))
 			var connection struct{ ID string }

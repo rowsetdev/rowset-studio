@@ -12,6 +12,7 @@ import socket
 import subprocess
 import sys
 import time
+import urllib.request
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "reports" / "audit-evidence"
@@ -33,31 +34,38 @@ LOCKED_IMAGES = json.loads((Path(__file__).with_name("images.lock.json")).read_t
 
 
 def call(*args, check=True):
-    result = subprocess.run(args, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    result = subprocess.run(args, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=180)
     if check and result.returncode:
         raise RuntimeError(f"{' '.join(args[:3])} failed: {result.stdout[-500:].strip()}")
     return result
 
 
-def wait_port(port):
+def wait_port(port, container):
     for _ in range(120):
         try:
             with socket.create_connection(("127.0.0.1", port), timeout=1):
                 return
         except OSError:
+            running = call("docker", "inspect", "-f", "{{.State.Running}}", container, check=False)
+            if running.stdout.strip() != "true":
+                raise RuntimeError(f"{container} stopped before its port became ready")
             time.sleep(2)
     raise RuntimeError(f"port {port} did not open in 240 seconds")
 
 
 def provision(engine, image, port, native):
-    name = f"rowset-audit-{engine}"
-    call("docker", "rm", "-f", name, check=False)
-    cmd = ["docker", "run", "-d", "--name", name, "--restart=no", "--memory=1400m",
+    if engine == "mssql":
+        architecture = call("docker", "info", "--format", "{{.Architecture}}").stdout.strip()
+        if architecture not in ("x86_64", "amd64"):
+            raise RuntimeError(f"SQL Server live fixtures require an x86_64 Docker host; found {architecture}")
+    name = f"rowset-audit-{engine}-{os.getpid()}"
+    memory = "2400m" if engine == "mssql" else "1400m"
+    cmd = ["docker", "run", "-d", "--name", name, "--restart=no", f"--memory={memory}",
            "-p", f"127.0.0.1:{port}:{native}"]
     if engine == "postgres":
         cmd += ["-e", f"POSTGRES_PASSWORD={PASSWORD}", "-e", "POSTGRES_DB=rowset_e2e"]
     elif engine == "mysql":
-        cmd += ["-e", f"MYSQL_ROOT_PASSWORD={PASSWORD}", "-e", "MYSQL_DATABASE=rowset_e2e"]
+        cmd += ["-e", f"MYSQL_ROOT_PASSWORD={PASSWORD}", "-e", "MYSQL_ROOT_HOST=%", "-e", "MYSQL_DATABASE=rowset_e2e"]
     elif engine == "mariadb":
         cmd += ["-e", f"MARIADB_ROOT_PASSWORD={PASSWORD}", "-e", "MARIADB_DATABASE=rowset_e2e"]
     elif engine == "mssql":
@@ -75,7 +83,21 @@ def provision(engine, image, port, native):
     if engine == "cockroachdb":
         cmd += ["start-single-node", "--insecure", "--listen-addr=:26257"]
     call(*cmd)
-    wait_port(port)
+    wait_port(port, name)
+    if engine in ("postgres", "mysql", "mariadb", "mongodb", "clickhouse"):
+        probes = {
+            "postgres": ["pg_isready", "-U", "postgres", "-d", "rowset_e2e"],
+            "mysql": ["mysqladmin", "-h127.0.0.1", "-uroot", f"-p{PASSWORD}", "ping"],
+            "mariadb": ["mariadb-admin", "-h127.0.0.1", "-uroot", f"-p{PASSWORD}", "ping"],
+            "mongodb": ["mongosh", "--quiet", "--eval", "db.runCommand({ping:1})"],
+            "clickhouse": ["clickhouse-client", "--host", "127.0.0.1", "--user", "default", "--password", PASSWORD, "--query", "SELECT 1"],
+        }
+        for _ in range(90):
+            if call("docker", "exec", name, *probes[engine], check=False).returncode == 0:
+                break
+            time.sleep(2)
+        else:
+            raise RuntimeError(f"{engine} did not become query-ready")
     # A listening socket appears before these engines finish catalog recovery.
     if engine == "cassandra":
         for _ in range(90):
@@ -85,7 +107,27 @@ def provision(engine, image, port, native):
             time.sleep(2)
         else:
             raise RuntimeError("Cassandra CQL did not become query-ready")
-    elif engine in ("cockroachdb", "elasticsearch"):
+    elif engine == "elasticsearch":
+        base = f"http://127.0.0.1:{port}"
+        for _ in range(60):
+            try:
+                with urllib.request.urlopen(base + "/_cluster/health?wait_for_status=yellow&timeout=5s", timeout=8) as response:
+                    health = json.load(response)
+                if not health.get("timed_out") and health.get("status") in ("green", "yellow"):
+                    break
+            except (OSError, ValueError):
+                pass
+            time.sleep(2)
+        else:
+            raise RuntimeError("Elasticsearch cluster did not become ready")
+        with urllib.request.urlopen(base + "/_nodes/stats/fs", timeout=8) as response:
+            nodes = json.load(response).get("nodes", {}).values()
+        for node in nodes:
+            filesystem = node.get("fs", {}).get("total", {})
+            total, available = filesystem.get("total_in_bytes", 0), filesystem.get("available_in_bytes", 0)
+            if total and available / total < 0.15:
+                raise RuntimeError("Elasticsearch fixture needs at least 15% free Docker disk space for shard allocation")
+    elif engine == "cockroachdb":
         time.sleep(12)
     if engine == "mssql":
         for _ in range(60):
@@ -104,8 +146,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("engine", choices=[*ENGINES, "sqlite", "duckdb", "all"])
     parser.add_argument("--existing", action="store_true", help="use existing localhost servers; supply their passwords via ROWSET_* variables")
+    parser.add_argument("--port-offset", type=int, default=0, help="shift fixture ports away from running demo databases")
+    parser.add_argument("--output-dir", type=Path, default=OUT, help="directory for JSON evidence")
     args = parser.parse_args()
-    OUT.mkdir(parents=True, exist_ok=True)
+    out = args.output_dir.resolve()
+    out.mkdir(parents=True, exist_ok=True)
     chosen = [*ENGINES, "sqlite", "duckdb"] if args.engine == "all" else [args.engine]
     failed = False
     for engine in chosen:
@@ -116,12 +161,16 @@ def main():
         try:
             if engine in ENGINES:
                 image, port, native, variable, pattern = ENGINES[engine]
+                port += args.port_offset
+                if not 1 <= port <= 65535:
+                    raise ValueError(f"invalid shifted port: {port}")
                 if not args.existing:
                     container = provision(engine, LOCKED_IMAGES[engine], port, native)
                 elif not os.getenv(variable):
                     raise RuntimeError(f"{variable} is required with --existing")
                 if variable.endswith("_PASSWORD"):
                     env[variable] = os.getenv(variable, PASSWORD)
+                    env[f"ROWSET_MATRIX_{engine.upper()}_PORT"] = str(port)
                 else:
                     env[variable] = "127.0.0.1"
                 if engine in ("clickhouse", "mongodb"):
@@ -136,11 +185,19 @@ def main():
                     pattern = "TestLiveRedis"
                 if engine in ("postgres", "mysql", "mariadb", "mssql"):
                     packages.append("./internal/api")
+                    pattern += "|TestLiveCSVImportIsAllOrNothing|TestLiveRowBackupRestoresUpdateAndDelete|TestLiveRunStopsAtTheRowLimitWithoutReadingTheRest|TestLiveMultiRunOnEveryEngine|TestLiveThreeHundredDialectEdgeQueries|TestLiveOneThousandLogicalClientsUseBoundedPools|TestLiveTransactionStateAfterErrorsCancelAndKill|TestLiveManualTransactionRecoveryResponses"
+                if engine == "postgres":
+                    pattern += "|TestLivePostgresIndexKeysIncludeAndPredicateStaySeparate|TestLiveHashHandlingOnPostgres|TestLiveSSHTunnelThroughTheAPI"
+                if engine == "mongodb":
+                    packages.append("./internal/api")
+                    pattern += "|TestLiveMongoRowBackupUpdateAndDeleteRestore|TestLiveMongoWideFilterStillBacksUpAndWrites|TestLiveMongoIndexesIncludeOptionsOnReadOnlyConnection"
             else:
                 pattern = "TestSQLiteFileQuerySchemaDDLAndRollback" if engine == "sqlite" else "TestDuckDBQuerySchemaDDLAndPrecision"
             result = subprocess.run(["go", "test", *packages, "-run", f"^({pattern})$", "-count=1", "-timeout=15m", "-json"],
                                     cwd=ROOT / "rowset-core", env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-            (OUT / f"{engine}.jsonl").write_text(result.stdout)
+            (out / f"{engine}.jsonl").write_text(result.stdout)
+            if result.returncode and container:
+                (out / f"{engine}-server.log").write_text(call("docker", "logs", container, check=False).stdout)
             events = []
             for line in result.stdout.splitlines():
                 try:
@@ -157,19 +214,19 @@ def main():
             status = "pass" if result.returncode == 0 and relevant and all(e["result"] == "pass" for e in relevant) else "fail"
             record = {"engine": engine, "status": status, "image": LOCKED_IMAGES[engine] if engine in ENGINES and not args.existing else (ENGINES[engine][0] if engine in ENGINES else None),
                       "mode": "existing" if args.existing else "disposable", "tests": events, "exit_code": result.returncode}
-            (OUT / f"{engine}.json").write_text(json.dumps(record, indent=2) + "\n")
-            print(f"{engine}: {status} ({len(events)} test results); evidence: {OUT / (engine + '.jsonl')}", flush=True)
+            (out / f"{engine}.json").write_text(json.dumps(record, indent=2) + "\n")
+            print(f"{engine}: {status} ({len(events)} test results); evidence: {out / (engine + '.jsonl')}", flush=True)
             failed |= status != "pass"
         except Exception as error:
             failed = True
-            (OUT / f"{engine}.json").write_text(json.dumps({"engine": engine, "status": "setup-failed", "error": str(error)}) + "\n")
+            (out / f"{engine}.json").write_text(json.dumps({"engine": engine, "status": "setup-failed", "error": str(error)}) + "\n")
             print(f"{engine}: setup-failed: {error}", file=sys.stderr, flush=True)
         finally:
             if container:
                 call("docker", "rm", "-f", container, check=False)
             elif not args.existing and engine in ENGINES:
                 # Also clean a container created before a readiness failure.
-                call("docker", "rm", "-f", f"rowset-audit-{engine}", check=False)
+                call("docker", "rm", "-f", f"rowset-audit-{engine}-{os.getpid()}", check=False)
     return int(failed)
 
 

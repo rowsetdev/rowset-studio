@@ -33,7 +33,7 @@ func TestLiveManualTransactionRecoveryResponses(t *testing.T) {
 				t.Skip(test.passwordEnv + " is not configured")
 			}
 			s, identity := personalServer(t)
-			direct := engine.Connection{ID: "direct-" + test.name, Engine: test.name, Host: "127.0.0.1", Port: test.port, Database: "rowset_e2e", Username: test.user, Password: password, PoolSize: 2}
+			direct := engine.Connection{ID: "direct-" + test.name, Engine: test.name, Host: "127.0.0.1", Port: liveSQLPort(t, test.name, test.port), Database: "rowset_e2e", Username: test.user, Password: password, PoolSize: 2}
 			manager := engine.NewManager()
 			defer manager.Close()
 			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
@@ -53,7 +53,7 @@ func TestLiveManualTransactionRecoveryResponses(t *testing.T) {
 				handler(w, r)
 				return w
 			}
-			created := call(ctx, s.createConnection, "", "", map[string]any{"name": test.name, "engine": test.name, "host": "127.0.0.1", "port": test.port, "database": "rowset_e2e", "environment": "dev", "connectionUsername": test.user, "password": password, "tlsRequired": false})
+			created := call(ctx, s.createConnection, "", "", map[string]any{"name": test.name, "engine": test.name, "host": "127.0.0.1", "port": liveSQLPort(t, test.name, test.port), "database": "rowset_e2e", "environment": "dev", "connectionUsername": test.user, "password": password, "tlsRequired": false})
 			var connection struct{ ID string }
 			if created.Code != 201 || json.Unmarshal(created.Body.Bytes(), &connection) != nil {
 				t.Fatalf("create connection: %d %s", created.Code, created.Body.String())

@@ -23,7 +23,7 @@ func TestLiveHashHandlingOnPostgres(t *testing.T) {
 	if err := s.store.CreateSecret(context.Background(), domain.Secret{ID: "sec", Ciphertext: []byte("x"), Nonce: []byte("n")}); err != nil {
 		t.Fatal(err)
 	}
-	body, _ := json.Marshal(map[string]any{"name": "pg", "engine": "postgres", "host": "127.0.0.1", "port": 55432, "database": "rowset_e2e", "connectionUsername": "postgres", "password": password, "tlsMode": "disable"})
+	body, _ := json.Marshal(map[string]any{"name": "pg", "engine": "postgres", "host": "127.0.0.1", "port": liveSQLPort(t, "postgres", 55432), "database": "rowset_e2e", "connectionUsername": "postgres", "password": password, "tlsMode": "disable"})
 	w := httptest.NewRecorder()
 	s.createConnection(w, personalRequest(identity, string(body)))
 	var created struct{ ID string }
