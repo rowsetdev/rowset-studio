@@ -81,6 +81,7 @@ export function readStatement(engine: string, schema: string, table: string, col
   const q = (name: string) => quoteIdentifier(engine, name);
   const name = (schema && schema !== "default" ? q(schema) + "." : "") + q(table);
   const order = key.length ? ` ORDER BY ${key.map((index) => q(columns[index]!)).join(", ")}` : "";
+  if (engine === "mssql" || engine === "sqlserver") return `SELECT TOP (${limit}) ${columns.map(q).join(", ")} FROM ${name}${order}`;
   return `SELECT ${columns.map(q).join(", ")} FROM ${name}${order} LIMIT ${limit}`;
 }
 

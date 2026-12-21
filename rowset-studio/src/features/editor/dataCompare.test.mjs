@@ -54,6 +54,14 @@ test('the read statement orders by the key so both sides are read alike', () => 
   assert.equal(sql, 'SELECT "id", "total" FROM "public"."orders" ORDER BY "id" LIMIT 50000');
 });
 
+test('SQL Server limits rows with TOP and preserves composite key ordering', () => {
+  for (const engine of ['mssql', 'sqlserver']) {
+    assert.equal(readStatement(engine, 'sales', 'order]items', ['tenant', 'id', 'total'], [0, 1], 1000),
+      'SELECT TOP (1000) [tenant], [id], [total] FROM [sales].[order]]items] ORDER BY [tenant], [id]');
+    assert.equal(readStatement(engine, '', 'orders', ['id'], [], 10), 'SELECT TOP (10) [id] FROM [orders]');
+  }
+});
+
 test('the sync draft inserts, updates, and leaves deletes commented out', () => {
   const target = { columns, rows: [[1, 'Ada', 99], [4, 'Edsger', 40]] };
   const { differences } = compareRows(source, target, [0]);

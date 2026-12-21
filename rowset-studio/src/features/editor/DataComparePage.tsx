@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearchParams } from "react-router";
 import { Badge, Button, ErrorText, Field, Input, PageHeader, Panel, Select } from "../../components/ui";
@@ -35,9 +35,12 @@ export default function DataComparePage() {
   const [draft, setDraft] = useState(false);
   const [notice, setNotice] = useState("");
   const [running, setRunning] = useState(false);
+  const comparison = useRef<AbortController | null>(null);
+  useEffect(() => () => comparison.current?.abort(), []);
   const [result, setResult] = useState<{
     columns: string[]; key: number[]; differences: RowDifference[]; duplicateKeys: number;
     truncated: boolean; sourceRows: number; targetRows: number; types: (string | undefined)[];
+    target: Endpoint; targetEngine: string; limit: number;
   } | null>(null);
 
   const left = useQuery({ queryKey: ["schema", source.connection, source.database], queryFn: () => getSchema(source.connection, source.database), enabled: !!source.connection });
@@ -60,15 +63,22 @@ export default function DataComparePage() {
   const key = keyNames.length ? keyNames.filter((name) => shared.includes(name)) : detectedKey;
   const ready = !!sourceTable && !!targetTable && shared.length > 0 && key.length > 0;
 
+  function resetComparison() {
+    comparison.current?.abort();
+    comparison.current = null;
+    setRunning(false); setResult(null); setSelected(""); setDraft(false); setNotice("");
+  }
+
   function changeEndpoint(side: "source" | "target", value: Endpoint) {
+    resetComparison();
     (side === "source" ? setSource : setTarget)(value);
-    setResult(null); setSelected(""); setDraft(false); setNotice(""); setKeyNames([]);
+    setKeyNames([]);
   }
 
   // A table added since the last visit is not in the stored schema snapshot,
   // and a table that is not listed cannot be chosen.
   async function refresh() {
-    setNotice("");
+    resetComparison();
     try {
       await Promise.all([...new Set([source.connection, target.connection].filter(Boolean))].map(forgetSchema));
       await queryClient.invalidateQueries({ queryKey: ["schema"] });
@@ -78,32 +88,56 @@ export default function DataComparePage() {
 
   async function compare() {
     if (!ready) return;
+    comparison.current?.abort();
+    const controller = new AbortController();
+    comparison.current = controller;
     setRunning(true); setNotice(""); setResult(null); setSelected(""); setDraft(false);
     try {
       const indexes = key.map((name) => shared.indexOf(name));
+      // The SQL bounds each read. The API's optional maxRows field only
+      // accepts up to 10,000, while this tool also offers larger comparisons.
       const [sourceResult, targetResult] = await Promise.all([
-        runQuery(source.connection, readStatement(sourceEngine, a?.name ?? "", source.table, shared, indexes, limit), source.database, undefined, undefined, undefined, false, limit),
-        runQuery(target.connection, readStatement(targetEngine, b?.name ?? "", target.table, shared, indexes, limit), target.database, undefined, undefined, undefined, false, limit),
+        runQuery(source.connection, readStatement(sourceEngine, a?.name ?? "", source.table, shared, indexes, limit), source.database, undefined, controller.signal),
+        runQuery(target.connection, readStatement(targetEngine, b?.name ?? "", target.table, shared, indexes, limit), target.database, undefined, controller.signal),
       ]);
+      if (controller.signal.aborted) return;
       const { differences, duplicateKeys } = compareRows({ columns: shared, rows: sourceResult.rows }, { columns: shared, rows: targetResult.rows }, indexes);
       setResult({
         columns: shared, key: indexes, differences, duplicateKeys,
         // Either side reaching the limit means the rows past it were never
         // read, so what is missing on one side may simply be beyond it.
-        truncated: sourceResult.rows.length >= limit || targetResult.rows.length >= limit,
+        truncated: Boolean(sourceResult.truncated || targetResult.truncated || sourceResult.rows.length >= limit || targetResult.rows.length >= limit),
         sourceRows: sourceResult.rows.length, targetRows: targetResult.rows.length,
         types: sourceResult.columnTypes ?? [],
+        target: { ...target, schema: b?.name ?? "" }, targetEngine, limit,
       });
     } catch (error) {
+      if (controller.signal.aborted) return;
+      // A failure on either side also stops the other read.
+      controller.abort();
       setNotice(error instanceof Error ? error.message : "Could not read both tables.");
     } finally {
-      setRunning(false);
+      if (comparison.current === controller) {
+        comparison.current = null;
+        setRunning(false);
+      }
     }
   }
 
-  const visible = result ? result.differences.filter((d) => `${d.key.join(" ")} ${d.status}`.toLowerCase().includes(filter.toLowerCase())) : [];
+  const visible = useMemo(() => {
+    if (!result) return [];
+    const search = filter.toLowerCase();
+    return search ? result.differences.filter((d) => `${d.key.join(" ")} ${d.status}`.toLowerCase().includes(search)) : result.differences;
+  }, [result, filter]);
+  const counts = useMemo(() => {
+    const counts = { add: 0, change: 0, remove: 0 };
+    for (const difference of result?.differences ?? []) counts[difference.status]++;
+    return counts;
+  }, [result]);
   const current = visible.find((d) => d.id === selected) ?? visible[0];
-  const sql = result ? syncDraft(targetEngine, b?.name ?? "", target.table, result.columns, result.key, result.differences, result.types) : "";
+  const sql = useMemo(() => draft && result
+    ? syncDraft(result.targetEngine, result.target.schema, result.target.table, result.columns, result.key, result.differences, result.types)
+    : "", [draft, result]);
 
   return <div className="flex h-full min-h-0 flex-col gap-3">
     <PageHeader icon="table" title="Data comparison" subtitle="Compare the rows of two tables. Source is what the data should be; differences describe what the target holds instead." actions={<><Button onClick={() => void refresh()} disabled={left.isFetching || right.isFetching || !source.connection && !target.connection}>Refresh</Button><Button onClick={() => void compare()} disabled={!ready || running}>{running ? "Reading…" : "Compare"}</Button></>} />
@@ -116,18 +150,18 @@ export default function DataComparePage() {
     {!source.table || !target.table ? <Panel className="p-8 text-center text-[13px] text-slate-500">Choose a table on each side to compare their rows.</Panel> : <>
       <Panel className="flex flex-wrap items-center gap-x-5 gap-y-3 p-2.5">
         <Field label="Match rows on">
-          <Select className="min-w-[180px]" value={key.join(",")} onChange={(event) => setKeyNames(event.target.value ? event.target.value.split(",") : [])}>
+          <Select className="min-w-[180px]" value={key.join(",")} onChange={(event) => { resetComparison(); setKeyNames(event.target.value ? event.target.value.split(",") : []); }}>
             {detectedKey.length > 0 && <option value={detectedKey.join(",")}>{detectedKey.join(", ")} (primary key)</option>}
             {shared.filter((name) => name !== detectedKey.join(",")).map((name) => <option key={name} value={name}>{name}</option>)}
           </Select>
         </Field>
         <Field label="Rows read per side">
-          <Select className="w-32" value={limit} onChange={(event) => setLimit(Number(event.target.value))}>
+          <Select className="w-32" value={limit} onChange={(event) => { resetComparison(); setLimit(Number(event.target.value)); }}>
             {rowLimits.map((value) => <option key={value} value={value}>{value.toLocaleString()}</option>)}
           </Select>
         </Field>
         <span className="text-[12px] text-slate-500">{shared.length} column{shared.length === 1 ? "" : "s"} in both tables</span>
-        <button className="ml-auto text-[12px] text-slate-500 hover:text-brand-600" onClick={() => { setSource(target); setTarget(source); setResult(null); setSelected(""); setDraft(false); setKeyNames([]); }}>Swap source and target</button>
+        <button className="ml-auto text-[12px] text-slate-500 hover:text-brand-600" onClick={() => { resetComparison(); setSource(target); setTarget(source); setKeyNames([]); }}>Swap source and target</button>
       </Panel>
       {!key.length && <p className="text-[12px] text-amber-600">These tables have no primary key in common. Choose a column to match rows on; rows cannot be compared by position.</p>}
       {sourceEngine !== targetEngine && !!targetEngine && <p className="text-[12px] text-amber-600">Different engines: values are compared as each one reports them, so a number or a date formatted differently reads as a change.</p>}
@@ -135,17 +169,17 @@ export default function DataComparePage() {
       {result && <>
         <Panel className="flex flex-wrap items-center gap-3 p-2.5">
           <span className="text-[12px] text-slate-500">{result.differences.length} difference{result.differences.length === 1 ? "" : "s"} in {result.sourceRows.toLocaleString()} source and {result.targetRows.toLocaleString()} target rows</span>
-          {(["add", "change", "remove"] as const).map((status) => <Badge key={status} tone={status === "add" ? "success" : status === "remove" ? "danger" : "warn"}>{result.differences.filter((d) => d.status === status).length} {status === "add" ? "missing in target" : status === "remove" ? "only in target" : "different"}</Badge>)}
+          {(["add", "change", "remove"] as const).map((status) => <Badge key={status} tone={status === "add" ? "success" : status === "remove" ? "danger" : "warn"}>{counts[status]} {status === "add" ? "missing in target" : status === "remove" ? "only in target" : "different"}</Badge>)}
           <Input className="max-w-xs" aria-label="Filter differences" placeholder="Filter by key…" value={filter} onChange={(event) => setFilter(event.target.value)} />
           <Button className="ml-auto" disabled={!result.differences.length} onClick={() => setDraft(!draft)}>{draft ? "Show differences" : "Sync draft"}</Button>
         </Panel>
-        {result.truncated && <p className="text-[12px] text-amber-600">One side reached {limit.toLocaleString()} rows, so the rest was never read. A row reported as missing may simply be past the limit.</p>}
+        {result.truncated && <p className="text-[12px] text-amber-600">This comparison is partial: the {result.limit.toLocaleString()}-row limit or a stricter policy stopped a read. A row reported as missing may simply be past the limit.</p>}
         {result.duplicateKeys > 0 && <p className="text-[12px] text-amber-600">{result.duplicateKeys} row{result.duplicateKeys === 1 ? "" : "s"} repeated the key being matched on, and only the first of each was compared. Choose a key that is unique to compare the rest.</p>}
 
         {draft ? <Panel className="flex min-h-0 flex-1 flex-col">
           <div className="flex items-center gap-3 border-b border-slate-200 p-3 dark:border-slate-800">
             <span className="flex-1 text-[12px] text-slate-500">Inserts and updates are written out; deletes are left commented, because a row missing from the source is as often one it has not received yet.</span>
-            <Button onClick={() => navigate("/editor", { state: { openSql: sql, connectionId: target.connection, database: target.database, title: "Data sync" } })}>Open in editor</Button>
+            <Button onClick={() => navigate("/editor", { state: { openSql: sql, connectionId: result.target.connection, database: result.target.database, title: "Data sync" } })}>Open in editor</Button>
             <button className="text-[12px] text-slate-500" onClick={() => { void navigator.clipboard.writeText(sql).then(() => setNotice("Copied sync draft."), () => setNotice("Clipboard unavailable. Open the draft in the editor to copy it.")); }}>Copy</button>
           </div>
           <SqlCode sql={sql} className="min-h-0 flex-1 p-3" />
