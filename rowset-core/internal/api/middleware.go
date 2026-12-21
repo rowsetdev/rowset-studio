@@ -36,6 +36,9 @@ func (s *Server) middleware(next http.Handler) http.Handler {
 			return
 		}
 		limit := s.bodyLimit()
+		if r.URL.Path == "/api/local/datasets" && r.Method == http.MethodPost && s.config.LocalLauncherKey != "" {
+			limit = importMaxBytes
+		}
 		if r.ContentLength > limit {
 			writeError(w, http.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", fmt.Sprintf("request body is larger than the %d MB limit", limit>>20))
 			return

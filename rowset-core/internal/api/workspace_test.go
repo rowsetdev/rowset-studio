@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/rowsetdev/rowset-studio/rowset-core/internal/domain"
+	"github.com/rowsetdev/rowset-studio/rowset-core/internal/store"
 	"github.com/rowsetdev/rowset-studio/rowset-core/internal/vault"
 )
 
@@ -38,7 +39,7 @@ func TestWorkspaceEncryptedIsolatedAndVersioned(t *testing.T) {
 	if w.Code != 200 {
 		t.Fatal(w.Body.String())
 	}
-	stored, err := s.store.Workspace(context.Background(), owner.UserID)
+	stored, err := s.store.Workspace(context.Background(), owner.UserID, store.StudioWorkspace)
 	if err != nil || bytes.Contains(stored.Ciphertext, []byte("private-secret")) || len(stored.Nonce) != 12 {
 		t.Fatalf("unencrypted or missing workspace: %v", err)
 	}
@@ -111,7 +112,7 @@ func TestWorkspaceValidationAndAuthentication(t *testing.T) {
 		t.Fatal(w.Body.String())
 	}
 	w := workspaceRequest(s, owner, "GET", "")
-	var response struct{ Document workspaceDocument }
+	var response struct{ Document domain.WorkspaceDocument }
 	if err := json.Unmarshal(w.Body.Bytes(), &response); err != nil || response.Document.Tabs[0].Database != "CaseDb" {
 		t.Fatal("database context lost")
 	}
@@ -138,7 +139,7 @@ func TestWorkspaceSaysWhenTheEncryptionKeyChanged(t *testing.T) {
 		t.Fatalf("the answer does not say how to get the drafts back: %s", w.Body.String())
 	}
 	// The drafts themselves are left alone.
-	stored, err := s.store.Workspace(context.Background(), owner.UserID)
+	stored, err := s.store.Workspace(context.Background(), owner.UserID, store.StudioWorkspace)
 	if err != nil || len(stored.Ciphertext) == 0 {
 		t.Fatalf("stored workspace: %v", err)
 	}
@@ -154,5 +155,44 @@ func TestStartupReportsAnEncryptionKeyThatDoesNotMatch(t *testing.T) {
 	s.checkEncryptionKey(context.Background())
 	if s.encryptionKeyMatches {
 		t.Fatal("a key that cannot open the database was reported as matching")
+	}
+}
+
+func TestShellWorkspaceStoresDraftsSeparateFromStudio(t *testing.T) {
+	s, owner := personalServer(t)
+	studio := `{"revision":0,"document":{"version":1,"tabs":[{"id":"studio","title":"Studio","sql":"SELECT 'gui'"}],"activeTabId":"studio"}}`
+	if w := workspaceRequest(s, owner, http.MethodPut, studio); w.Code != 200 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	shellRequest := func(method, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, "/api/local/shell-workspace", strings.NewReader(body))
+		r = r.WithContext(context.WithValue(r.Context(), contextKey{}, owner))
+		w := httptest.NewRecorder()
+		if method == http.MethodGet {
+			s.getShellWorkspace(w, r)
+		} else {
+			s.putShellWorkspace(w, r)
+		}
+		return w
+	}
+	shell := `{"revision":0,"document":{"version":1,"tabs":[{"id":"shell","title":"Warehouse","sql":"SELECT 'private draft'","connectionId":"saved","database":"analytics"}],"activeTabId":"shell"}}`
+	if w := shellRequest(http.MethodPut, shell); w.Code != 200 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	item, err := s.store.Workspace(context.Background(), owner.UserID, store.ShellWorkspace)
+	if err != nil || len(item.Ciphertext) == 0 || bytes.Contains(item.Ciphertext, []byte("private draft")) {
+		t.Fatal("expected an encrypted shell draft", err)
+	}
+	if w := shellRequest(http.MethodGet, ""); w.Code != 200 || !strings.Contains(w.Body.String(), "private draft") {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	if w := shellRequest(http.MethodPut, shell); w.Code != http.StatusConflict {
+		t.Fatal("stale shell save should conflict", w.Code)
+	}
+	if w := shellRequest(http.MethodPut, `{"revision":1,"document":{"version":1,"tabs":[],"activeTabId":""}}`); w.Code != 200 {
+		t.Fatal("the shell must be able to close its last tab", w.Code, w.Body.String())
+	}
+	if w := workspaceRequest(s, owner, http.MethodGet, ""); w.Code != 200 || !strings.Contains(w.Body.String(), "'gui'") || strings.Contains(w.Body.String(), "private draft") {
+		t.Fatal("shell changes affected the Studio workspace", w.Code, w.Body.String())
 	}
 }

@@ -1,8 +1,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { aliasMap, buildSqlCompletions, clauseAt, columnSuggestions, completionName, dotSuggestions, groupByColumns, joinSuggestions } from "./sqlCompletions.ts";
+import { aliasMap, buildSqlCompletions, clauseAt, columnSuggestions, completionName, dotSuggestions, groupByColumns, joinSuggestions, referencedCompletionDatabases } from "./sqlCompletions.ts";
 
 const schema = buildSqlCompletions({ schemas: [{ name: "Public", tables: [{ name: "Users", columns: [{ name: "id", dataType: "int", nullable: false }, { name: "email", dataType: "text", nullable: false }] }], views: [], routines: [], triggers: [] }] });
+
+test("cross-database metadata is requested only for real qualified identifiers", () => {
+  const databases = ["sales", "archive", "name]with_bracket", "123"];
+  assert.deepEqual(referencedCompletionDatabases("SELECT * FROM sales.orders JOIN archive.",databases,"mysql"),["sales","archive"]);
+  assert.deepEqual(referencedCompletionDatabases("SELECT * FROM [name]]with_bracket].dbo.orders",databases,"mssql"),["name]with_bracket"]);
+  assert.deepEqual(referencedCompletionDatabases("SELECT 'sales.orders', 123.45 /* archive.orders */ -- sales.orders\n",databases,"mysql"),[]);
+  assert.deepEqual(referencedCompletionDatabases('SELECT * FROM "sales".',databases,"postgres"),[]);
+  assert.deepEqual(referencedCompletionDatabases("SELECT * FROM sales.orders",databases,"sqlite"),[]);
+});
 
 test("schema and qualified table names feed completion", () => {
   assert.deepEqual(dotSuggestions("select Public.", "public", schema), { kind: "table", values: ["Users"] });

@@ -12,6 +12,35 @@ import (
 	sqlguard "github.com/rowsetdev/rowset-studio/rowset-core/sqlguard"
 )
 
+func (s *Server) mongoIndexes(w http.ResponseWriter, r *http.Request) {
+	connection, ok := s.authorizedConnection(w, r)
+	if !ok {
+		return
+	}
+	if connection.Engine != "mongodb" {
+		writeError(w, 400, "UNSUPPORTED", "this connection is not a MongoDB connection")
+		return
+	}
+	collection := r.URL.Query().Get("collection")
+	if strings.TrimSpace(collection) == "" || strings.ContainsAny(collection, "\x00\r\n") {
+		writeError(w, 400, "BAD_REQUEST", "collection is required")
+		return
+	}
+	target, err := s.metadataEngineConnection(r.Context(), connection, r.URL.Query().Get("database"))
+	if err != nil {
+		writeError(w, 502, "EXEC_ERROR", err.Error())
+		return
+	}
+	ctx, cancel := withConnectionTimeout(r, connection, 0, 30*time.Second)
+	defer cancel()
+	indexes, err := s.engines.MongoIndexes(ctx, target, collection)
+	if err != nil {
+		writeError(w, 502, "EXEC_ERROR", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"indexes": indexes})
+}
+
 func (s *Server) mongoFind(w http.ResponseWriter, r *http.Request) {
 	connection, ok := s.authorizedConnection(w, r)
 	if !ok {

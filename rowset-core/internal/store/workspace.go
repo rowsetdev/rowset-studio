@@ -13,9 +13,23 @@ type Workspace struct {
 	Ciphertext, Nonce []byte
 }
 
-func (s *Store) Workspace(ctx context.Context, userID string) (Workspace, error) {
+type WorkspaceSurface string
+
+const (
+	StudioWorkspace WorkspaceSurface = ""
+	ShellWorkspace  WorkspaceSurface = "shell"
+)
+
+func (surface WorkspaceSurface) table() string {
+	if surface == ShellWorkspace {
+		return "shell_workspaces"
+	}
+	return "workspaces"
+}
+
+func (s *Store) Workspace(ctx context.Context, userID string, surface WorkspaceSurface) (Workspace, error) {
 	var item Workspace
-	err := s.db.QueryRowContext(ctx, `SELECT revision, ciphertext, nonce FROM workspaces WHERE user_id = ?`, userID).Scan(&item.Revision, &item.Ciphertext, &item.Nonce)
+	err := s.db.QueryRowContext(ctx, `SELECT revision, ciphertext, nonce FROM `+surface.table()+` WHERE user_id = ?`, userID).Scan(&item.Revision, &item.Ciphertext, &item.Nonce)
 	if errors.Is(err, sql.ErrNoRows) {
 		return item, ErrNotFound
 	}
@@ -24,13 +38,13 @@ func (s *Store) Workspace(ctx context.Context, userID string) (Workspace, error)
 
 // Compare-and-swap in one SQLite statement: a stale window cannot overwrite a
 // newer workspace, including two clients racing to create the initial version.
-func (s *Store) SaveWorkspace(ctx context.Context, userID string, expected int64, ciphertext, nonce []byte) error {
+func (s *Store) SaveWorkspace(ctx context.Context, userID string, surface WorkspaceSurface, expected int64, ciphertext, nonce []byte) error {
 	var result sql.Result
 	var err error
 	if expected == 0 {
-		result, err = s.db.ExecContext(ctx, `INSERT INTO workspaces(user_id, revision, ciphertext, nonce) VALUES (?, 1, ?, ?) ON CONFLICT(user_id) DO NOTHING`, userID, ciphertext, nonce)
+		result, err = s.db.ExecContext(ctx, `INSERT INTO `+surface.table()+`(user_id, revision, ciphertext, nonce) VALUES (?, 1, ?, ?) ON CONFLICT(user_id) DO NOTHING`, userID, ciphertext, nonce)
 	} else {
-		result, err = s.db.ExecContext(ctx, `UPDATE workspaces SET revision = revision + 1, ciphertext = ?, nonce = ? WHERE user_id = ? AND revision = ?`, ciphertext, nonce, userID, expected)
+		result, err = s.db.ExecContext(ctx, `UPDATE `+surface.table()+` SET revision = revision + 1, ciphertext = ?, nonce = ? WHERE user_id = ? AND revision = ?`, ciphertext, nonce, userID, expected)
 	}
 	if err != nil {
 		return err

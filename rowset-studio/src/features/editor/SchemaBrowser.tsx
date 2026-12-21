@@ -12,6 +12,8 @@ import SqlCode from "./SqlCode";
 import { formatDefinition } from "./ddlFormat";
 import RowMenu from "../../components/RowMenu";
 import { Button, Modal } from "../../components/ui";
+import TableInspector from "./TableInspector";
+import { foldSchemaSearch, tableMatchesSearch } from "./schemaSearch";
 
 // Shorten verbose SQL type names so long ones don't crowd out the column name.
 function shortType(t: string) {
@@ -148,9 +150,9 @@ export default function SchemaBrowser({
         });
         const triggersOf = (item: QualifiedTable) => tableTriggers.get(objectKey(item.schemaName, item.table.name));
 
-        const needle = (filter || search).trim().toLowerCase();
-        const matches = (key: string) => !needle || key.toLowerCase().includes(needle);
-        const visibleViews = views.filter(t => matches(t.key) || t.table.columns.some(c => matches(c.name)) || (triggersOf(t) ?? []).some(trigger => matches(trigger.name)));
+        const needle = foldSchemaSearch((filter || search).trim());
+        const matches = (key: string) => !needle || foldSchemaSearch(key).includes(needle);
+        const visibleViews = views.filter(t => tableMatchesSearch(t.schemaName,t.table,needle) || (triggersOf(t) ?? []).some(trigger => matches(trigger.name)));
         const visibleProcedures = procedures.filter(r => matches(r.key));
         const visibleFunctions = functions.filter(r => matches(r.key));
         const visibleTriggers = looseTriggers.filter(t => matches(t.key));
@@ -161,7 +163,7 @@ export default function SchemaBrowser({
         }
         const visibleSequences = sequences.filter(s => matches(s.key));
         const filteredTables = tables
-          .filter((item) => !needle || item.key.toLowerCase().includes(needle) || (item.table.columns ?? []).some((column) => column.name.toLowerCase().includes(needle)) || (triggersOf(item) ?? []).some((trigger) => trigger.name.toLowerCase().includes(needle)))
+          .filter((item) => tableMatchesSearch(item.schemaName,item.table,needle) || (triggersOf(item) ?? []).some((trigger) => matches(trigger.name)))
           .sort((left, right) => left.key.localeCompare(right.key));
 
         return (
@@ -359,6 +361,7 @@ function TableItem({ engine, schemaName, table, triggers = [], connectionId, dat
   const [copyState, setCopyState] = useState<"" | "copied" | "failed">("");
   const [exportState, setExportState] = useState<{ status: "" | "running" | "failed" | "truncated"; message?: string }>({ status: "" });
   const [showingDDL, setShowingDDL] = useState(false);
+  const [inspecting, setInspecting] = useState<false | "Columns" | "Indexes">(false);
   const [open, setOpen] = useState(false);
   const [importing, setImporting] = useState(false);
   const qualifiedName = qualifyName(engine, schemaName, table.name);
@@ -366,7 +369,6 @@ function TableItem({ engine, schemaName, table, triggers = [], connectionId, dat
   // These engines have a query editor now, but no DDL viewer or export path
   // yet (both use the pooled SQL connection these engines don't have).
   const capabilities = useEngineCapabilities(engine);
-  const hasObjectActions = capabilities.ddl || capabilities.csvExport || capabilities.jsonExport || capabilities.sqlExport || capabilities.cqlExport || capabilities.csvImport && !readOnly;
   const cqlExportable = icon === "table" && capabilities.cqlExport && !table.columns.some((column) => column.dataType.trim().toLowerCase() === "counter");
   const copyName = () => {
     navigator.clipboard.writeText(quotedName)
@@ -407,21 +409,24 @@ function TableItem({ engine, schemaName, table, triggers = [], connectionId, dat
         <span className={`shrink-0 items-center gap-0.5 pr-0.5 ${copyState ? "flex" : "hidden group-hover:flex group-focus-within:flex"}`}>
           <RowAction icon="sql" title={engine === "mongodb" ? "Open find query in a new tab" : engine === "redis" || engine === "valkey" ? "Open a key scan in a new tab" : engine === "elasticsearch" ? "Open a search in a new tab" : "Open SELECT in a new tab (does not run it)"} onClick={() => action({ connectionId, database, sql: tableSelect(engine, schemaName, table.name, table.columns.map(c => c.name)) })} />
           <RowAction icon={copyState === "copied" ? "check" : "copy"} title={copyState === "failed" ? "Clipboard unavailable" : copyState === "copied" ? "Copied" : `Copy name: ${quotedName}`} onClick={copyName} tone={copyState === "failed" ? "text-rose-500" : copyState === "copied" ? "text-emerald-600" : undefined} />
-          {hasObjectActions && <RowMenu
+          <RowMenu
             label={`More actions for ${qualifiedName}`}
             className="h-5 w-5"
-            items={engine === "mongodb" ? [{ label: "Find documents", onSelect: () => action({ connectionId, database, sql: tableSelect(engine, schemaName, table.name) }) }] : [
+            items={[
+              { label: "Inspect structure…", onSelect: () => setInspecting("Columns") },
+              ...(engine === "mongodb" ? [{ label: "Find documents", onSelect: () => action({ connectionId, database, sql: tableSelect(engine, schemaName, table.name) }) }] : [
               ...(capabilities.ddl ? [{ label: "Show DDL", onSelect: () => setShowingDDL(true) }] : []),
               ...(capabilities.csvExport ? [{ label: "Export as CSV", onSelect: () => download("csv"), disabled: exportState.status === "running" }] : []),
               ...(capabilities.jsonExport ? [{ label: "Export as JSON", onSelect: () => download("json"), disabled: exportState.status === "running" }] : []),
               ...(capabilities.sqlExport ? [{ label: "Export as SQL (INSERT)", onSelect: () => download("sql"), disabled: exportState.status === "running" }] : []),
               ...(cqlExportable ? [{ label: "Export as CQL (INSERT JSON)", onSelect: () => download("cql"), disabled: exportState.status === "running" }] : []),
               ...(icon === "table" && capabilities.csvImport && !readOnly ? [{ label: "Import file…", onSelect: () => setImporting(true) }] : []),
-            ]}
-          />}
+            ]), ]}
+          />
         </span>
       </div>
       {showingDDL && <DDLViewer engine={engine} connectionId={connectionId} database={database} schemaName={schemaName} kind={icon === "table" ? "table" : "view"} name={table.name} onClose={() => setShowingDDL(false)} />}
+      {inspecting && <TableInspector engine={engine} connectionId={connectionId} database={database} schemaName={schemaName} table={table} view={icon !== "table"} initialSection={inspecting} readOnly={readOnly} onClose={() => setInspecting(false)} />}
       {importing && <CsvImportDialog connectionId={connectionId} database={database} schemaName={schemaName} table={table} engine={engine} onClose={() => setImporting(false)} />}
       {open && engine !== "mongodb" && (
         <ul className="ml-[11px] border-l border-slate-200/80 pl-2.5 text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400">
@@ -440,16 +445,16 @@ function TableItem({ engine, schemaName, table, triggers = [], connectionId, dat
               <span className="ml-1 max-w-[38%] shrink-0 truncate text-right text-[10px] tracking-wide text-slate-400">{shortType(c.dataType)}</span>
             </li>
           ))}
-          {table.indexes && table.indexes.filter((i) => !i.primary && (i.columns?.length ?? 0) > 0).length > 0 && (
+          {!!table.indexes?.length && (
             <li className="mt-1 space-y-0.5 border-t border-slate-100 pt-1 dark:border-slate-800/60">
               <div className="flex items-center gap-1.5 text-[10px] font-medium text-slate-400">
                 <Icon name="filter" size={11} className="text-slate-300 dark:text-slate-600" />
                 Indexes
               </div>
-              {table.indexes.filter((i) => !i.primary && (i.columns?.length ?? 0) > 0).map((ix) => (
-                <div key={ix.name} className="flex items-center gap-1.5 pl-3.5 py-0.5" title={`${ix.name} (${(ix.columns ?? []).join(", ")})`}>
-                  <span className="truncate text-slate-500 dark:text-slate-400">{(ix.columns ?? []).join(", ")}</span>
-                  {ix.unique && <span className="shrink-0 rounded bg-slate-100 px-1 text-[9px] font-medium text-slate-500 dark:bg-slate-800 dark:text-slate-400">Uniq</span>}
+              {table.indexes.map((ix) => (
+                <div key={ix.name} className="flex items-center gap-1.5 pl-3.5 py-0.5" title={`${ix.name} (${(ix.columns ?? []).join(", ")})${ix.includedColumns?.length ? ` INCLUDE (${ix.includedColumns.join(", ")})` : ""}${ix.filter ? ` WHERE ${ix.filter}` : ""}`}>
+                  <button onClick={() => setInspecting("Indexes")} className="min-w-0 truncate text-left text-slate-500 hover:underline dark:text-slate-400">{ix.name}</button>
+                  {(ix.primary || ix.unique) && <span className="shrink-0 rounded bg-slate-100 px-1 text-[9px] font-medium text-slate-500 dark:bg-slate-800 dark:text-slate-400">{ix.primary ? "PK" : "Uniq"}</span>}
                 </div>
               ))}
             </li>

@@ -10,6 +10,8 @@ export interface Instance {
 }
 
 export interface EngineCapabilities {
+  schemaScripts: boolean;
+  indexScripts: boolean;
   transactions: boolean;
   explain: boolean;
   explainAnalyze: boolean;
@@ -19,6 +21,7 @@ export interface EngineCapabilities {
   jsonExport: boolean;
   sqlExport: boolean;
   cqlExport: boolean;
+  parquetExport: boolean;
   ssh: boolean;
   shared: boolean;
   multiNode: boolean;
@@ -26,7 +29,7 @@ export interface EngineCapabilities {
   keyWrite: boolean;
 }
 
-const noCapabilities: EngineCapabilities = { transactions: false, explain: false, explainAnalyze: false, ddl: false, csvImport: false, csvExport: false, jsonExport: false, sqlExport: false, cqlExport: false, ssh: false, shared: false, multiNode: false, documentWrite: false, keyWrite: false };
+const noCapabilities: EngineCapabilities = { schemaScripts: false, indexScripts: false, transactions: false, explain: false, explainAnalyze: false, ddl: false, csvImport: false, csvExport: false, jsonExport: false, sqlExport: false, cqlExport: false, parquetExport: false, ssh: false, shared: false, multiNode: false, documentWrite: false, keyWrite: false };
 
 export function useEngineCapabilities(engine?: string) {
   const instance = useInstance().data;

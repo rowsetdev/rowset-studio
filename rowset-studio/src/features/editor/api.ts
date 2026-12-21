@@ -55,6 +55,22 @@ export interface TableInfo {
   columns: ColumnInfo[];
   indexes?: IndexInfo[];
 }
+
+export interface MongoIndexInfo {
+  name: string;
+  key: Record<string, unknown>;
+  unique?: boolean;
+  sparse?: boolean;
+  hidden?: boolean;
+  expireAfterSeconds?: unknown;
+  partialFilterExpression?: unknown;
+  [option: string]: unknown;
+}
+
+export function collectionIndexes(connectionId: string, database: string | undefined, collection: string, signal?: AbortSignal) {
+  const query = new URLSearchParams({ database: database ?? "", collection });
+  return api<{ indexes: MongoIndexInfo[] }>(`/connections/${connectionId}/documents/indexes?${query}`, { signal }).then(r => r.indexes);
+}
 export interface RoutineInfo {
   name: string;
   kind: string; // "procedure" | "function"
@@ -206,7 +222,7 @@ export function explainQuery(connectionId: string, sql: string, options: { datab
 // large table comes back cut short: the server says so in a header, and the
 // count and that warning travel with the file, because a short export that
 // says nothing is read as the whole table.
-export async function exportTable(connectionId: string, request: { database?: string; schema?: string; table?: string; sql?: string; format: "csv" | "json" | "sql" | "cql" }) {
+export async function exportTable(connectionId: string, request: { database?: string; schema?: string; table?: string; sql?: string; format: "csv" | "json" | "sql" | "cql" | "parquet" }) {
   const response = await apiResponse(`/connections/${connectionId}/export`, { method: "POST", body: JSON.stringify({ ...request, database: request.database ?? "" }) });
   const rows = Number(response.headers.get("X-Rowset-Rows") ?? "");
   return {
@@ -371,8 +387,11 @@ export function forgetSchema(connectionId: string) {
   return api<void>(`/connections/${connectionId}/schema/refresh`, { method: "POST" });
 }
 
-export function getSchema(connectionId: string, database?: string) {
-  const qs = database ? `?database=${encodeURIComponent(database)}` : "";
+export function getSchema(connectionId: string, database?: string, refresh = false) {
+  const params = new URLSearchParams();
+  if (database) params.set("database", database);
+  if (refresh) params.set("refresh", "1");
+  const qs = params.size ? `?${params}` : "";
   return api<SchemaInfo>(`/connections/${connectionId}/schema${qs}`).then(normalizeSchema);
 }
 
@@ -395,12 +414,14 @@ function normalizeSchema(input: SchemaInfo): SchemaInfo {
 
 function normalizeTable(table: TableInfo): TableInfo {
   const indexes = (table.indexes ?? []).map((raw) => {
-    const legacy = raw as IndexInfo & { Name?: string; Columns?: string[]; Unique?: boolean; Primary?: boolean };
+    const legacy = raw as IndexInfo & { Name?: string; Columns?: string[]; Unique?: boolean; Primary?: boolean; IncludedColumns?: string[]; Filter?: string };
     return {
       name: legacy.name ?? legacy.Name ?? "index",
       columns: legacy.columns ?? legacy.Columns ?? [],
       unique: legacy.unique ?? legacy.Unique ?? false,
       primary: legacy.primary ?? legacy.Primary ?? false,
+      includedColumns: legacy.includedColumns ?? legacy.IncludedColumns ?? [],
+      filter: legacy.filter ?? legacy.Filter ?? "",
     };
   });
   return { ...table, columns: table.columns ?? [], indexes };
@@ -427,4 +448,11 @@ export function saveQuery(input: { connectionId: string | null; name: string; sq
 
 export function deleteSavedQuery(id: string) {
   return api<void>(`/saved-queries/${id}`, { method: "DELETE" });
+}
+
+export interface SchemaColumnDraft { name: string; type: string; nullable: boolean; primary?: boolean; default?: string }
+export type SchemaOperation = "create-table" | "add-column" | "rename-table" | "rename-column" | "drop-table" | "drop-column";
+export interface SchemaScriptInput { operation: SchemaOperation; schema: string; table: string; name?: string; newName?: string; columns?: SchemaColumnDraft[] }
+export function schemaScript(connectionId: string, input: SchemaScriptInput, signal?: AbortSignal) {
+  return api<{ sql: string }>(`/connections/${encodeURIComponent(connectionId)}/schema/script`, { method: "POST", body: JSON.stringify(input), signal });
 }

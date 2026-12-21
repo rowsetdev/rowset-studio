@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import Editor, { type Monaco } from "@monaco-editor/react";
+import Editor, { type Monaco, type OnMount } from "@monaco-editor/react";
 import { ROWSET_SQL_LANGUAGE, defineThemes } from "./monacoSetup";
 import { aliasMap, clauseAt, columnSuggestions, completionName, dotSuggestions, groupByColumns, joinSuggestions, type SqlCompletions } from "./sqlCompletions";
 import { splitStatements } from "./sqlText";
@@ -242,6 +242,8 @@ export default function MonacoSqlEditor({
   onRunAllRef.current = onRunAll;
   // Re-inspects the text when the schema behind the checks changes.
   const reinspect = useRef<(() => void) | null>(null);
+  const mountedEditor = useRef<Parameters<OnMount>[0] | null>(null);
+  const loadedDatabases = useRef("");
   const [theme, setTheme] = useState(() => (document.documentElement.classList.contains("dark") ? "dark" : "light"));
 
   useEffect(() => {
@@ -253,7 +255,16 @@ export default function MonacoSqlEditor({
   useEffect(() => {
     schemaRef.current = completions ?? { tableColumns: {}, tableNames: {}, schemaTables: {}, schemaNames: {}, routines: [] };
     reinspect.current?.();
-  }, [completions]);
+    const signature = `${completions?.engine ?? ""}:${Object.keys(completions?.databaseSchemaNames ?? {}).sort().join("\0")}`;
+    const changed = signature !== loadedDatabases.current;
+    loadedDatabases.current = signature;
+    const editor = mountedEditor.current;
+    const position = editor?.getPosition();
+    if (changed && language === "sql" && editor?.hasTextFocus() && position) {
+      const before = editor.getModel()?.getLineContent(position.lineNumber).slice(0, position.column-1);
+      if (before?.endsWith(".")) editor.trigger("rowset.metadata", "editor.action.triggerSuggest", {});
+    }
+  }, [completions, language]);
 
   return (
     <Editor
@@ -264,6 +275,7 @@ export default function MonacoSqlEditor({
       beforeMount={(monaco) => { defineThemes(monaco); registerCompletion(monaco); registerCodeActions(monaco); }}
       onChange={(v) => onChange(v ?? "")}
       onMount={(editor, monaco) => {
+        mountedEditor.current = editor;
         // Cmd/Ctrl+Enter runs the selection (or the whole statement).
         editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () => {
           onRunRef.current?.();
@@ -292,6 +304,7 @@ export default function MonacoSqlEditor({
           timer = window.setTimeout(check, 300);
         });
         editor.onDidDispose(() => {
+          if (mountedEditor.current === editor) mountedEditor.current = null;
           window.clearTimeout(timer);
           typing.dispose();
           reinspect.current = null;

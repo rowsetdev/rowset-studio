@@ -127,7 +127,7 @@ func (m *Manager) Schema(ctx context.Context, connection Connection) (Schema, er
 	// must not hide every table in a large database.
 	enrichmentCtx, cancelEnrichment := context.WithTimeout(ctx, 15*time.Second)
 	defer cancelEnrichment()
-	enrichments := loadSchemaEnrichments(enrichmentCtx, db, engine)
+	enrichments := loadSchemaEnrichments(enrichmentCtx, db, engine, connection.Engine != "cockroachdb")
 	// One read per loader in loadSchemaEnrichments: primary keys, foreign
 	// keys, indexes, views, routines, triggers and sequences.
 	for range 7 {
@@ -213,7 +213,7 @@ type schemaEnrichment struct {
 	err         error
 }
 
-func loadSchemaEnrichments(ctx context.Context, db *sql.DB, engine string) <-chan schemaEnrichment {
+func loadSchemaEnrichments(ctx context.Context, db *sql.DB, engine string, postgresDetails bool) <-chan schemaEnrichment {
 	output := make(chan schemaEnrichment, 7)
 	// At most two catalog reads run together, so a slow object kind does not
 	// consume the entire deadline while small database pools remain usable.
@@ -229,7 +229,7 @@ func loadSchemaEnrichments(ctx context.Context, db *sql.DB, engine string) <-cha
 		},
 		func() schemaEnrichment {
 			value := Schema{Indexes: map[string][]Index{}}
-			err := loadIndexes(ctx, db, engine, &value)
+			err := loadIndexes(ctx, db, engine, &value, postgresDetails)
 			return schemaEnrichment{name: "indexes", indexes: value.Indexes, err: err}
 		},
 		func() schemaEnrichment {
@@ -352,18 +352,26 @@ func loadForeignKeys(ctx context.Context, db *sql.DB, engine string) (map[string
 	return result, rows.Err()
 }
 
-func loadIndexes(ctx context.Context, db *sql.DB, engine string, schema *Schema) error {
+func loadIndexes(ctx context.Context, db *sql.DB, engine string, schema *Schema, postgresDetails bool) error {
 	var query string
 	switch engine {
 	case "postgres":
-		query = `SELECT n.nspname,t.relname,i.relname,ix.indisunique,ix.indisprimary,pg_get_indexdef(ix.indexrelid,pos.ordinality::int,true)
+		details := ""
+		definition := "pg_get_indexdef(ix.indexrelid,pos.ordinality::int,true)"
+		if postgresDetails {
+			details = ",(pos.ordinality > COALESCE((to_jsonb(ix)->>'indnkeyatts')::int,ix.indnatts)),pg_get_expr(ix.indpred,ix.indrelid)"
+			definition += ` || CASE WHEN pg_index_column_has_property(ix.indexrelid,pos.ordinality::int,'desc') THEN ' DESC' ELSE '' END
+			|| CASE WHEN pg_index_column_has_property(ix.indexrelid,pos.ordinality::int,'nulls_first') AND NOT pg_index_column_has_property(ix.indexrelid,pos.ordinality::int,'desc') THEN ' NULLS FIRST'
+			WHEN NOT pg_index_column_has_property(ix.indexrelid,pos.ordinality::int,'nulls_first') AND pg_index_column_has_property(ix.indexrelid,pos.ordinality::int,'desc') THEN ' NULLS LAST' ELSE '' END`
+		}
+		query = `SELECT n.nspname,t.relname,i.relname,ix.indisunique,ix.indisprimary,` + definition + details + `
 		FROM pg_index ix JOIN pg_class t ON t.oid=ix.indrelid JOIN pg_class i ON i.oid=ix.indexrelid JOIN pg_namespace n ON n.oid=t.relnamespace
 		CROSS JOIN LATERAL unnest(ix.indkey) WITH ORDINALITY AS pos(attnum,ordinality)
 		WHERE n.nspname NOT IN ('pg_catalog','information_schema','crdb_internal','pg_extension') ORDER BY n.nspname,t.relname,i.relname,pos.ordinality`
 	case "mysql", "mariadb":
-		query = `SELECT CAST(table_schema AS CHAR),CAST(table_name AS CHAR),CAST(index_name AS CHAR),(non_unique=0),(index_name='PRIMARY'),CAST(column_name AS CHAR) FROM information_schema.statistics WHERE table_schema=DATABASE() ORDER BY table_schema,table_name,index_name,seq_in_index`
+		query = `SELECT CAST(table_schema AS CHAR),CAST(table_name AS CHAR),CAST(index_name AS CHAR),(non_unique=0),(index_name='PRIMARY'),CAST(CONCAT(column_name,CASE WHEN sub_part IS NOT NULL THEN CONCAT('(',sub_part,')') ELSE '' END,CASE WHEN collation='D' THEN ' DESC' ELSE '' END) AS CHAR) FROM information_schema.statistics WHERE table_schema=DATABASE() ORDER BY table_schema,table_name,index_name,seq_in_index`
 	case "mssql", "sqlserver":
-		query = `SELECT s.name,t.name,i.name,i.is_unique,i.is_primary_key,c.name,ic.is_included_column,i.filter_definition FROM sys.indexes i JOIN sys.tables t ON t.object_id=i.object_id JOIN sys.schemas s ON s.schema_id=t.schema_id JOIN sys.index_columns ic ON ic.object_id=i.object_id AND ic.index_id=i.index_id JOIN sys.columns c ON c.object_id=ic.object_id AND c.column_id=ic.column_id WHERE i.name IS NOT NULL ORDER BY s.name,t.name,i.name,ic.is_included_column,ic.key_ordinal,ic.index_column_id`
+		query = `SELECT s.name,t.name,i.name,i.is_unique,i.is_primary_key,c.name + CASE WHEN ic.is_descending_key=1 AND ic.is_included_column=0 THEN ' DESC' ELSE '' END,ic.is_included_column,i.filter_definition FROM sys.indexes i JOIN sys.tables t ON t.object_id=i.object_id JOIN sys.schemas s ON s.schema_id=t.schema_id JOIN sys.index_columns ic ON ic.object_id=i.object_id AND ic.index_id=i.index_id JOIN sys.columns c ON c.object_id=ic.object_id AND c.column_id=ic.column_id WHERE i.name IS NOT NULL ORDER BY s.name,t.name,i.name,ic.is_included_column,ic.key_ordinal,ic.index_column_id`
 	}
 	rows, err := db.QueryContext(ctx, query)
 	if err != nil {
@@ -371,18 +379,23 @@ func loadIndexes(ctx context.Context, db *sql.DB, engine string, schema *Schema)
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var schemaName, table, name, column string
+		var schemaName, table, name string
+		var columnValue sql.NullString
 		var unique, primary bool
 		var included bool
 		var filter sql.NullString
 		var err error
-		if engine == "mssql" || engine == "sqlserver" {
-			err = rows.Scan(&schemaName, &table, &name, &unique, &primary, &column, &included, &filter)
+		if engine == "mssql" || engine == "sqlserver" || engine == "postgres" && postgresDetails {
+			err = rows.Scan(&schemaName, &table, &name, &unique, &primary, &columnValue, &included, &filter)
 		} else {
-			err = rows.Scan(&schemaName, &table, &name, &unique, &primary, &column)
+			err = rows.Scan(&schemaName, &table, &name, &unique, &primary, &columnValue)
 		}
 		if err != nil {
 			return err
+		}
+		column := columnValue.String
+		if !columnValue.Valid {
+			column = "<expression; see DDL>"
 		}
 		key := tableKey(schemaName, table)
 		found := false

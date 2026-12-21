@@ -56,9 +56,12 @@ try {
   const auth = await request("/api/auth/local", "POST", { ticket: opened.ticket });
   const connection = await request("/api/connections", "POST", { name: "PostgreSQL browser fixture", engine: "postgres", host: "127.0.0.1", port, database: "rowset_e2e", environment: "dev", connectionUsername: "postgres", password, tlsMode: "disable" }, `Bearer ${auth.accessToken}`);
   assert.ok(connection.id);
+  const unopened = await request("/api/connections", "POST", { name: "Unopened fixture", engine: "postgres", host: "127.0.0.1", port: 1, database: "unopened", tlsMode: "disable" }, `Bearer ${auth.accessToken}`);
   const ticket = await request("/api/local/open", "POST", undefined, `Bearer ${state.key}`);
   browser = await chromium.launch({ executablePath: chrome, headless: true, args: ["--no-sandbox"] });
   const page = await browser.newPage();
+  let unopenedMetadataRequests = 0;
+  page.on("request", request => { if (request.url().includes(`/connections/${unopened.id}/`) && /\/(schema|databases)(\?|$)/.test(request.url())) unopenedMetadataRequests++; });
   await page.goto(`${base}/connections?desktop=browser-postgres#local=${ticket.ticket}`);
   await page.getByRole("heading", { name: "Connections" }).waitFor();
   await page.getByRole("row", { name: /PostgreSQL browser fixture/ }).getByRole("button", { name: "Open" }).click();
@@ -104,10 +107,122 @@ try {
   await run("SELECT label FROM browser_probe;");
   try { await page.getByText("browser-edited").waitFor({ timeout: 8000 }); }
   catch (error) { console.log("reconnect diagnostics:", (await page.locator("body").innerText()).slice(-1400)); throw error; }
-  console.log("PostgreSQL browser E2E passed: grid edit, cancel/recover, database restart/reconnect");
+
+  // Management uses the same metadata and query path as the editor.
+  docker("exec", pgName, "psql", "-U", "postgres", "-d", "rowset_e2e", "-v", "ON_ERROR_STOP=1", "-c", "CREATE INDEX browser_probe_idx ON browser_probe(label DESC) INCLUDE(id) WHERE label IS NOT NULL;");
+  async function inspectTable(connectionName) {
+    const branch = page.getByRole("button", { name: `${connectionName} actions`, exact: true }).locator("..").locator("..");
+    await branch.getByRole("button", { name: "rowset_e2e actions", exact: true }).waitFor();
+    const databaseRow = branch.getByRole("button", { name: "rowset_e2e actions", exact: true }).locator("..");
+    const expand = databaseRow.getByRole("button", { name: "Expand", exact: true });
+    if (await expand.count()) await expand.click();
+    if (!await branch.getByRole("button", { name: "public.browser_probe", exact: true }).count()) await branch.getByRole("button", { name: /^Tables/ }).click();
+    await branch.getByRole("button", { name: "public.browser_probe", exact: true }).hover();
+    await branch.getByRole("button", { name: "More actions for public.browser_probe", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Inspect structure…", exact: true }).click();
+    return page.getByRole("dialog");
+  }
+  let inspector = await inspectTable("PostgreSQL browser fixture");
+  await inspector.getByRole("tab", { name: /Indexes/ }).click();
+  await inspector.getByRole("button", { name: "Refresh metadata", exact: true }).click();
+  await inspector.getByText("browser_probe_idx", { exact: true }).waitFor();
+  await inspector.getByText("(label DESC)", { exact: true }).waitFor();
+  await inspector.getByText("INCLUDE (id)", { exact: true }).waitFor();
+  await inspector.getByText(/WHERE.*label IS NOT NULL/).waitFor();
+  const primary = inspector.getByRole("heading", { name: "browser_probe_pkey", exact: true }).locator("..").locator("..");
+  assert.equal(await primary.getByRole("button", { name: "Preview DROP INDEX SQL…", exact: true }).count(), 0);
+  await inspector.getByRole("button", { name: "Create index SQL…", exact: true }).click();
+  await inspector.getByLabel("Index name", { exact: true }).fill("browser_created_idx");
+  await inspector.getByRole("checkbox", { name: "label", exact: true }).check();
+  let submitted = 0;
+  page.on("request", request => { if (request.method() === "POST" && request.url().endsWith("/query")) submitted++; });
+  await inspector.getByRole("button", { name: "Open script in editor", exact: true }).click();
+  await inspector.waitFor({ state: "hidden" });
+  await page.locator(".monaco-editor .view-lines").filter({ hasText: "browser_created_idx" }).waitFor();
+  assert.equal(submitted, 0, "an index preview must not run a query");
+  const finished = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/query"));
+  await page.getByRole("button", { name: /^Run/ }).first().click();
+  await (await finished).finished();
+  await waitFor(() => docker("exec", pgName, "psql", "-U", "postgres", "-d", "rowset_e2e", "-tAc", "SELECT count(*) FROM pg_indexes WHERE indexname='browser_created_idx'") === "1", "created index");
+  inspector = await inspectTable("PostgreSQL browser fixture");
+  await inspector.getByRole("tab", { name: /Indexes/ }).click();
+  await inspector.getByRole("button", { name: "Refresh metadata", exact: true }).click();
+  await inspector.getByRole("heading", { name: "browser_created_idx", exact: true }).waitFor();
+  const createdIndex = inspector.getByRole("heading", { name: "browser_created_idx", exact: true }).locator("..").locator("..");
+  await createdIndex.getByRole("button", { name: "Preview DROP INDEX SQL…", exact: true }).click();
+  await inspector.getByRole("button", { name: "Open script in editor", exact: true }).click();
+  await page.locator(".monaco-editor .view-lines").filter({ hasText: "DROP" }).waitFor();
+  assert.equal(submitted, 1, "DROP preview must not execute SQL");
+  // Table/column forms prepare drafts and use the ordinary governed Run path.
+  const dbActions = page.getByRole("button", { name: "PostgreSQL browser fixture actions", exact: true }).locator("..").locator("..").getByRole("button", { name: "rowset_e2e actions", exact: true });
+  await dbActions.click();
+  await page.getByRole("menuitem", { name: "Create table SQL…", exact: true }).click();
+  let form = page.getByRole("dialog", { name: "Create table", exact: true });
+  await form.getByRole("textbox", { name: "Table name", exact: true }).fill("browser_managed");
+  await form.getByRole("textbox", { name: "Column 1 name", exact: true }).fill("id");
+  await form.getByRole("textbox", { name: "Column 1 type expression", exact: true }).fill("INTEGER");
+  await form.getByRole("checkbox", { name: "Primary key", exact: true }).check();
+  await form.getByRole("button", { name: "Add another column", exact: true }).click();
+  await form.getByRole("textbox", { name: "Column 2 name", exact: true }).fill("name");
+  await form.getByRole("textbox", { name: "Column 2 default", exact: true }).fill("'İstanbul'");
+  await form.getByRole("button", { name: "Open script in editor", exact: true }).click();
+  await form.waitFor({ state: "hidden" });
+  assert.equal(submitted, 1, "table creation preview executed a query");
+  let ddlFinished = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/query"));
+  await page.getByRole("button", { name: /^Run/ }).first().click();
+  assert.ok((await ddlFinished).ok());
+  await waitFor(() => docker("exec", pgName, "psql", "-U", "postgres", "-d", "rowset_e2e", "-tAc", "SELECT count(*) FROM information_schema.tables WHERE table_name='browser_managed'") === "1", "created table");
+  inspector = await inspectTable("PostgreSQL browser fixture");
+  await inspector.getByRole("button", { name: "Add column SQL…", exact: true }).click();
+  form = page.getByRole("dialog", { name: "Add column", exact: true });
+  await form.getByRole("textbox", { name: "Column 1 name", exact: true }).fill("memo");
+  await form.getByRole("textbox", { name: "Column 1 default", exact: true }).fill("1; DROP TABLE browser_probe");
+  await form.getByRole("alert").waitFor();
+  assert.equal(await form.getByRole("button", { name: "Open script in editor", exact: true }).isEnabled(), false);
+  await form.getByRole("textbox", { name: "Column 1 default", exact: true }).fill("'new'");
+  await form.getByRole("button", { name: "Open script in editor", exact: true }).click();
+  await page.getByRole("dialog").waitFor({ state: "hidden" });
+  assert.equal(submitted, 2, "column preview executed a query");
+  ddlFinished = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/query"));
+  await page.getByRole("button", { name: /^Run/ }).first().click();
+  assert.ok((await ddlFinished).ok());
+  await waitFor(() => docker("exec", pgName, "psql", "-U", "postgres", "-d", "rowset_e2e", "-tAc", "SELECT count(*) FROM information_schema.columns WHERE table_name='browser_probe' AND column_name='memo'") === "1", "added column");
+  inspector = await inspectTable("PostgreSQL browser fixture");
+  await inspector.getByRole("button", { name: "Refresh metadata", exact: true }).click();
+  await inspector.getByRole("button", { name: "Rename memo…", exact: true }).click();
+  form = page.getByRole("dialog", { name: "Rename column", exact: true });
+  await form.getByRole("textbox", { name: "New name", exact: true }).fill("note");
+  await form.getByRole("button", { name: "Open script in editor", exact: true }).click();
+  await page.getByRole("dialog").waitFor({ state: "hidden" });
+  assert.equal(submitted, 3, "rename preview executed a query");
+  ddlFinished = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/query"));
+  await page.getByRole("button", { name: /^Run/ }).first().click();
+  assert.ok((await ddlFinished).ok());
+  await waitFor(() => docker("exec", pgName, "psql", "-U", "postgres", "-d", "rowset_e2e", "-tAc", "SELECT count(*) FROM information_schema.columns WHERE table_name='browser_probe' AND column_name='note'") === "1", "renamed column");
+  const readOnly = await request("/api/connections", "POST", { name: "PostgreSQL readonly fixture", engine: "postgres", host: "127.0.0.1", port, database: "rowset_e2e", connectionUsername: "postgres", password, tlsMode: "disable", readOnly: true }, `Bearer ${auth.accessToken}`);
+  assert.ok(readOnly.id);
+  await page.getByText("Tabs auto-saved", { exact: true }).waitFor();
+  await page.goto(`${base}/connections`);
+  await page.getByRole("row", { name: /PostgreSQL readonly fixture/ }).getByRole("button", { name: "Open", exact: true }).click();
+  inspector = await inspectTable("PostgreSQL readonly fixture");
+  assert.equal(await inspector.getByRole("button", { name: "Add column SQL…", exact: true }).count(), 0);
+  assert.equal(await inspector.getByRole("button", { name: "Rename table SQL…", exact: true }).count(), 0);
+  await inspector.getByRole("tab", { name: /Indexes/ }).click();
+  assert.equal(await inspector.getByRole("button", { name: "Create index SQL…", exact: true }).count(), 0);
+  assert.equal(await inspector.getByRole("button", { name: "Preview DROP INDEX SQL…", exact: true }).count(), 0);
+  await page.keyboard.press("Escape");
+  const readonlyBranch = page.getByRole("button", { name: "PostgreSQL readonly fixture actions", exact: true }).locator("..").locator("..");
+  await readonlyBranch.getByRole("button", { name: "rowset_e2e actions", exact: true }).locator("..").getByRole("button", { name: "Collapse", exact: true }).click();
+  const search = page.getByRole("textbox", { name: "Search databases, tables and columns", exact: true });
+  await search.fill("browser_probe_idx");
+  await readonlyBranch.getByRole("button", { name: "public.browser_probe", exact: true }).waitFor();
+  await search.press("Escape");
+  assert.equal(await readonlyBranch.getByRole("button", { name: "public.browser_probe", exact: true }).count(), 0, "clearing search should restore the collapsed database");
+  assert.equal(unopenedMetadataRequests, 0, "the explorer connected to an unopened saved connection");
+  console.log("PostgreSQL browser E2E passed: grid edit, cancel/recover, reconnect, index and table/column SQL drafts, read-only controls, collapsed-tree search and no unopened connections");
 } finally {
   await browser?.close();
   await stopDesktop();
-  try { docker("rm", "-f", pgName); } catch { /* never started */ }
+  try { docker("rm", "-fv", pgName); } catch { /* never started */ }
   await rm(directory, { recursive: true, force: true });
 }

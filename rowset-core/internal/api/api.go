@@ -212,6 +212,9 @@ func (s *Server) Handler() http.Handler {
 		mux.HandleFunc("POST /api/local/stop", s.localStop)
 		mux.HandleFunc("POST /api/auth/local", s.localLogin)
 		mux.Handle("POST /api/local/quit", s.requireAdmin(http.HandlerFunc(s.localQuit)))
+		mux.Handle("POST /api/local/datasets", s.requireAdmin(http.HandlerFunc(s.createDataset)))
+		mux.Handle("GET /api/local/shell-workspace", s.authenticated(http.HandlerFunc(s.getShellWorkspace)))
+		mux.Handle("PUT /api/local/shell-workspace", s.authenticated(http.HandlerFunc(s.putShellWorkspace)))
 	}
 	mux.HandleFunc("GET /api/meta/instance", func(w http.ResponseWriter, _ *http.Request) {
 		mode := "personal"
@@ -236,9 +239,11 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("DELETE /api/connections/{id}", s.requireAdmin(http.HandlerFunc(s.deleteConnection)))
 	mux.Handle("POST /api/connections/{id}/test", s.requireAdmin(http.HandlerFunc(s.testConnection)))
 	mux.Handle("POST /api/connections/ssh/host-key", s.requireAdmin(http.HandlerFunc(s.discoverSSHHostKey)))
+	mux.Handle("POST /api/connections/{id}/schema/script", s.authenticated(http.HandlerFunc(s.connectionSchemaScript)))
 	mux.Handle("GET /api/connections/{id}/schema", s.authenticated(http.HandlerFunc(s.connectionSchema)))
 	mux.Handle("POST /api/connections/{id}/schema/refresh", s.authenticated(http.HandlerFunc(s.refreshConnectionSchema)))
 	mux.Handle("GET /api/connections/{id}/ddl", s.authenticated(http.HandlerFunc(s.objectDDL)))
+	mux.Handle("GET /api/connections/{id}/documents/indexes", s.authenticated(http.HandlerFunc(s.mongoIndexes)))
 	mux.Handle("GET /api/connections/{id}/databases", s.authenticated(http.HandlerFunc(s.listDatabases)))
 	mux.Handle("POST /api/connections/{id}/documents/find", s.authenticated(http.HandlerFunc(s.mongoFind)))
 	mux.Handle("POST /api/connections/{id}/documents/aggregate", s.authenticated(http.HandlerFunc(s.mongoAggregate)))

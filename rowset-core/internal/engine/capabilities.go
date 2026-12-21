@@ -10,11 +10,14 @@ type Capabilities struct {
 	Explain        bool `json:"explain"`
 	ExplainAnalyze bool `json:"explainAnalyze"`
 	DDL            bool `json:"ddl"`
+	SchemaScripts  bool `json:"schemaScripts"`
+	IndexScripts   bool `json:"indexScripts"`
 	CSVImport      bool `json:"csvImport"`
 	CSVExport      bool `json:"csvExport"`
 	JSONExport     bool `json:"jsonExport"`
 	SQLExport      bool `json:"sqlExport"`
 	CQLExport      bool `json:"cqlExport"`
+	ParquetExport  bool `json:"parquetExport"`
 	SSH            bool `json:"ssh"`
 	Shared         bool `json:"shared"`
 	MultiNode      bool `json:"multiNode"`
@@ -25,17 +28,17 @@ type Capabilities struct {
 func EngineCapabilities(name string) Capabilities {
 	switch name {
 	case "postgres", "mysql", "mariadb":
-		return Capabilities{Transactions: true, Explain: true, ExplainAnalyze: true, DDL: true, CSVImport: true, CSVExport: true, JSONExport: true, SQLExport: true, SSH: true, Shared: true, MultiNode: true}
+		return Capabilities{Transactions: true, Explain: true, ExplainAnalyze: true, DDL: true, IndexScripts: true, SchemaScripts: true, CSVImport: true, CSVExport: true, JSONExport: true, SQLExport: true, SSH: true, Shared: true, MultiNode: true}
 	case "mssql", "sqlserver":
-		return Capabilities{Transactions: true, Explain: true, ExplainAnalyze: true, DDL: true, CSVImport: true, CSVExport: true, JSONExport: true, SQLExport: true, SSH: true, Shared: true, MultiNode: true}
+		return Capabilities{Transactions: true, Explain: true, ExplainAnalyze: true, DDL: true, IndexScripts: true, SchemaScripts: true, CSVImport: true, CSVExport: true, JSONExport: true, SQLExport: true, SSH: true, Shared: true, MultiNode: true}
 	case "cockroachdb":
-		return Capabilities{Transactions: true, Explain: true, ExplainAnalyze: true, DDL: true, CSVImport: true, CSVExport: true, JSONExport: true, SQLExport: true, SSH: true, Shared: true, MultiNode: true}
+		return Capabilities{Transactions: true, Explain: true, ExplainAnalyze: true, DDL: true, IndexScripts: true, SchemaScripts: true, CSVImport: true, CSVExport: true, JSONExport: true, SQLExport: true, SSH: true, Shared: true, MultiNode: true}
 	case "sqlite":
 		// SQLite reads a plan with EXPLAIN QUERY PLAN but has no way to
 		// report an actual one, so only the estimate is offered.
-		return Capabilities{Transactions: true, Explain: true, DDL: true, CSVImport: true, CSVExport: true, JSONExport: true, SQLExport: true}
+		return Capabilities{Transactions: true, Explain: true, DDL: true, IndexScripts: true, SchemaScripts: true, CSVImport: true, CSVExport: true, JSONExport: true, SQLExport: true}
 	case "duckdb":
-		return Capabilities{Transactions: true, Explain: true, ExplainAnalyze: true, DDL: true, CSVImport: true, CSVExport: true, JSONExport: true, SQLExport: true}
+		return Capabilities{Transactions: true, Explain: true, ExplainAnalyze: true, DDL: true, IndexScripts: true, SchemaScripts: true, CSVImport: true, CSVExport: true, JSONExport: true, SQLExport: true, ParquetExport: DuckDBAvailable}
 	case "clickhouse":
 		return Capabilities{Explain: true, DDL: true, CSVExport: true, JSONExport: true, SSH: true}
 	case "cassandra":

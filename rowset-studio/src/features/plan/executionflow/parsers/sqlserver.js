@@ -217,36 +217,3 @@ export function parsePlan(text){
   }
   return { ok:true, statements: stmts };
 }
-
-/* ---------- parse STATISTICS IO / TIME ---------- */
-export function parseStats(text){
-  if(!/Scan count|SQL Server Execution Times|parse and compile/i.test(text)) return null;
-  const res = { compileCpu:0, compileElapsed:0, execCpu:0, execElapsed:0, rowsAffected:0, tables:[], hasTime:false, hasIo:false };
-
-  const comp = text.match(/parse and compile time:\s*[\r\n]+\s*CPU time\s*=\s*(\d+)\s*ms,\s*elapsed time\s*=\s*(\d+)\s*ms/i);
-  if(comp){ res.compileCpu=+comp[1]; res.compileElapsed=+comp[2]; res.hasTime=true; }
-
-  // sum all execution-time blocks
-  const reExec = /SQL Server Execution Times:\s*[\r\n]+\s*CPU time\s*=\s*(\d+)\s*ms,\s*elapsed time\s*=\s*(\d+)\s*ms/gi;
-  let m;
-  while((m = reExec.exec(text))){ res.execCpu += +m[1]; res.execElapsed += +m[2]; res.hasTime=true; }
-
-  let rows=0; const reRows=/\((\d[\d,]*)\s+rows? affected\)/gi;
-  while((m=reRows.exec(text))){ rows += +m[1].replace(/,/g,''); }
-  res.rowsAffected = rows;
-
-  // per-table IO lines
-  const tmap = {};
-  const reTab = /Table '([^']+)'\.\s*Scan count (\d+),\s*logical reads (\d+),\s*physical reads (\d+)(?:,\s*page server reads \d+)?,\s*read-ahead reads (\d+)[^.]*?(?:lob logical reads (\d+))?[^.]*?\./gi;
-  while((m = reTab.exec(text))){
-    const name=m[1];
-    const o = tmap[name] || (tmap[name]={table:name,scan:0,logical:0,physical:0,readAhead:0,lob:0});
-    o.scan += +m[2]; o.logical += +m[3]; o.physical += +m[4]; o.readAhead += +(m[5]||0); o.lob += +(m[6]||0);
-    res.hasIo = true;
-  }
-  res.tables = Object.values(tmap);
-  res.totalLogical = res.tables.reduce((s,t)=>s+t.logical,0);
-  res.totalPhysical = res.tables.reduce((s,t)=>s+t.physical,0);
-  if(!res.hasTime && !res.hasIo) return null;
-  return res;
-}

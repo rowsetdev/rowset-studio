@@ -100,6 +100,15 @@ export function createConnection(input: ConnectionInput) {
   return api<Connection>("/connections", { method: "POST", body: JSON.stringify(input) });
 }
 
+export function createDataset(file: File, name: string) {
+  const params = new URLSearchParams({ name, file: file.name });
+  return api<Connection>(`/local/datasets?${params}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/octet-stream" },
+    body: file,
+  });
+}
+
 export function updateConnection(id: string, input: ConnectionInput) {
   return api<Connection>(`/connections/${id}`, { method: "PUT", body: JSON.stringify(input) });
 }

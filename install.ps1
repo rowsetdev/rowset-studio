@@ -75,12 +75,21 @@ try {
     New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
     Copy-Item -Path (Join-Path $tmp "$name\*") -Destination $InstallDir -Recurse -Force
     Set-UserPath $InstallDir $true
+    $helpText = & $Exe --help
+    $shellCommand = Join-Path $InstallDir 'rowsetsh.cmd'
+    if ($helpText -match '  rowsetsh ') {
+        Set-Content -Path $shellCommand -Encoding ASCII -Value '@"%~dp0rowset.exe" shell %*'
+    } else {
+        Remove-Item $shellCommand -Force -ErrorAction SilentlyContinue
+    }
 
     # The shortcut starts the local server without a console window.
     $shell = New-Object -ComObject WScript.Shell
     $link = $shell.CreateShortcut($Shortcut)
     $link.TargetPath = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-    $link.Arguments = "-NoProfile -WindowStyle Hidden -Command `"& '$Exe' desktop`""
+    $openCommand = if ($helpText -match '  rowset open ') { ' open' } else { '' }
+    $quotedExe = $Exe.Replace("'", "''")
+    $link.Arguments = "-NoProfile -WindowStyle Hidden -Command `"& '$quotedExe'$openCommand`""
     $link.WorkingDirectory = $InstallDir
     $link.Description = 'Rowset Studio'
     $link.IconLocation = Join-Path $InstallDir 'rowset-studio.ico'
@@ -88,7 +97,7 @@ try {
 
     $version = & $Exe --version
     Write-Host "Installed $version to $InstallDir."
-    Write-Host 'Open Rowset Studio from the Start menu, or run rowset in a new terminal.'
+    Write-Host "Open Rowset Studio from the Start menu, or run rowset$openCommand in a new terminal."
 } finally {
     Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
 }

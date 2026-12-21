@@ -1,0 +1,36 @@
+name: rowset-lite
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: rowset
+      POSTGRES_PASSWORD: rowset_demo
+      POSTGRES_DB: rowset_demo
+    ports:
+      - "127.0.0.1:55432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./postgres.sql:/docker-entrypoint-initdb.d/001-demo.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rowset -d rowset_demo"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    mem_limit: 256m
+  mongo:
+    image: mongo:8
+    command: ["mongod", "--wiredTigerCacheSizeGB", "0.25"]
+    ports:
+      - "127.0.0.1:57017:27017"
+    volumes:
+      - mongo-data:/data/db
+      - ./mongo.js:/docker-entrypoint-initdb.d/001-demo.js:ro
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 3s
+      timeout: 5s
+      retries: 30
+    mem_limit: 512m
+volumes:
+  postgres-data:
+  mongo-data:

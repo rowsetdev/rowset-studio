@@ -349,6 +349,16 @@ func classifyStatement(dialect Dialect, statement string) (Info, error) {
 		// through, so it stays unclassified and the guardrail decides.
 		info.Kind = Other
 	}
+	// ALTER ... DROP removes schema objects just as DROP does. Ignore quoted
+	// identifiers, comments and string literals when marking the operation.
+	if tokens[0].keyword("alter") {
+		for _, token := range tokens[1:] {
+			if token.Depth == 0 && token.keyword("drop") {
+				info.IsDrop = true
+				break
+			}
+		}
+	}
 	if info.Command == "" {
 		info.Command = info.Kind
 	}
@@ -915,6 +925,16 @@ func Lex(sql string) ([]Token, error) {
 
 // LexDialect tokenizes sql using dialect's comment rules.
 func LexDialect(dialect Dialect, sql string) ([]Token, error) {
+	return lexDialect(dialect, sql, false)
+}
+
+// LexForCompletion tokenizes an editor draft that may have open parentheses.
+// Execution and policy checks use LexDialect, which requires balanced input.
+func LexForCompletion(dialect Dialect, sql string) ([]Token, error) {
+	return lexDialect(dialect, sql, true)
+}
+
+func lexDialect(dialect Dialect, sql string, allowOpenParentheses bool) ([]Token, error) {
 	var out []Token
 	depth, executable := 0, 0
 	for i := 0; i < len(sql); {
@@ -1058,7 +1078,7 @@ func LexDialect(dialect Dialect, sql string) ([]Token, error) {
 		}
 		i++
 	}
-	if depth != 0 {
+	if depth != 0 && !allowOpenParentheses {
 		return nil, fmt.Errorf("unbalanced parenthesis")
 	}
 	return out, nil

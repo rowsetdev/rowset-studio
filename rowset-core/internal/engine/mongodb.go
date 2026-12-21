@@ -100,6 +100,32 @@ func mongoSchema(ctx context.Context, connection Connection) (Schema, error) {
 	return result, nil
 }
 
+// Fetch indexes only for the opened collection; schema discovery must not
+// issue a listIndexes request for every collection in a large database.
+func (m *Manager) MongoIndexes(ctx context.Context, connection Connection, collection string) ([]json.RawMessage, error) {
+	client, cleanup, err := mongoClient(ctx, connection)
+	if err != nil {
+		return nil, err
+	}
+	defer cleanup()
+	cursor, err := client.Database(connection.Database).Collection(collection).Indexes().List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer cursor.Close(ctx)
+	indexes := make([]json.RawMessage, 0)
+	for cursor.Next(ctx) {
+		// Keep BSON numbers exact, just like document queries. Partial filters
+		// can contain int64 values that browser JSON numbers cannot represent.
+		data, err := bson.MarshalExtJSON(cursor.Current, true, false)
+		if err != nil {
+			return nil, err
+		}
+		indexes = append(indexes, json.RawMessage(data))
+	}
+	return indexes, cursor.Err()
+}
+
 type MongoFindInput struct {
 	Database   string          `json:"database"`
 	Collection string          `json:"collection"`

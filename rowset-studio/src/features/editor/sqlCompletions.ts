@@ -31,6 +31,27 @@ export interface SqlCompletions {
 
 // Engines where one statement can reach another database by name.
 const CROSS_DATABASE = new Set(["mysql", "mariadb", "mssql", "sqlserver", "cockroachdb", "clickhouse", "cassandra"]);
+
+/** Load other databases only when a qualified name is actually being typed. */
+export function referencedCompletionDatabases(sql: string, databases: string[], engine: string): string[] {
+  if (!CROSS_DATABASE.has(engine.toLowerCase())) return [];
+  const known = new Map(databases.map(name => [name.toLowerCase(), name]));
+  const tokens = sqlTokens(sql, { hashComments: hashComments(engine) }).filter(token => token.kind !== "space" && token.kind !== "comment");
+  const result = new Set<string>();
+  for (let index = 0; index + 1 < tokens.length; index++) {
+    const token = tokens[index];
+    if (tokens[index + 1].text !== ".") continue;
+    let name = token.text;
+    if (token.kind === "quoted") {
+      const end = name[0] === "[" ? "]" : name[0];
+      if (!["[", '"', "`"].includes(name[0]) || !name.endsWith(end)) continue;
+      name = name.slice(1,-1).replaceAll(end+end,end);
+    } else if (token.kind !== "word" || !/^[A-Za-z_$]/.test(name)) continue;
+    const database = known.get(name.toLowerCase());
+    if (database) result.add(database);
+  }
+  return [...result];
+}
 // These engines address an object as database.table (or keyspace.table)
 // instead of database.schema.table.
 const DIRECT_DATABASE = new Set(["mysql", "mariadb", "clickhouse", "cassandra"]);

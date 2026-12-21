@@ -43,6 +43,10 @@ func (s *Store) CreateQueryHistory(ctx context.Context, item domain.QueryHistory
 }
 
 func (s *Store) ListQueryHistory(ctx context.Context, userID, connectionID string, from, to *string) ([]domain.QueryHistory, error) {
+	return s.SearchQueryHistory(ctx, userID, connectionID, from, to, "")
+}
+
+func (s *Store) SearchQueryHistory(ctx context.Context, userID, connectionID string, from, to *string, search string) ([]domain.QueryHistory, error) {
 	// Only the conditions that apply are written. "?2 = '' OR connection_id=?2"
 	// reads the same but hides the column from the planner, which then sorts
 	// every statement the person ever ran to return the newest 200.
@@ -61,7 +65,11 @@ func (s *Store) ListQueryHistory(ctx context.Context, userID, connectionID strin
 		query += " AND created_at<=?"
 		args = append(args, *to)
 	}
-	rows, err := s.db.QueryContext(ctx, query+" ORDER BY created_at DESC LIMIT 200", args...)
+	if search != "" {
+		query += " AND instr(lower(sql), lower(?)) > 0"
+		args = append(args, search)
+	}
+	rows, err := s.db.QueryContext(ctx, query+" ORDER BY created_at DESC, rowid DESC LIMIT 200", args...)
 	if err != nil {
 		return nil, err
 	}

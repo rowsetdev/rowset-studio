@@ -50,8 +50,8 @@ build_target() {
   mkdir -p "$dir"
   (
     cd "$WORK/src/rowset-core"
-    # A macOS host builds both macOS targets with CGO, which includes DuckDB;
-    # the other targets stay portable non-CGO builds without it.
+    # DuckDB ships static libraries for these targets. Use the native
+    # toolchain on Linux and Windows, and macOS clang for both Mac targets.
     cgo=0
     if [ "$os" = darwin ] && [ "$(uname -s)" = Darwin ]; then
       cgo=1
@@ -59,6 +59,8 @@ build_target() {
       [ "$arch" = amd64 ] && clang_arch=x86_64
       export CC="clang -arch $clang_arch" CXX="clang++ -arch $clang_arch"
       export CGO_CFLAGS="-mmacosx-version-min=12.0" CGO_CXXFLAGS="-mmacosx-version-min=12.0" CGO_LDFLAGS="-mmacosx-version-min=12.0"
+    elif [ "$target" = "$(go env GOHOSTOS)/$(go env GOHOSTARCH)" ]; then
+      case "$target" in linux/amd64|linux/arm64|windows/amd64) cgo=1 ;; esac
     fi
     CGO_ENABLED=$cgo GOOS=$os GOARCH=$arch go build -p "$PACKAGE_JOBS" -trimpath -ldflags="-s -w -X main.version=$VERSION" -o "$dir/$exe" ./cmd/rowset
   )
@@ -83,7 +85,11 @@ case "$JOBS" in ''|*[!0-9]*|0) printf '%s\n' 'ROWSET_RELEASE_JOBS must be a posi
 PACKAGE_JOBS=${ROWSET_GO_PACKAGE_JOBS:-1}
 case "$PACKAGE_JOBS" in ''|*[!0-9]*|0) printf '%s\n' 'ROWSET_GO_PACKAGE_JOBS must be a positive integer.' >&2; exit 2 ;; esac
 active=0
-for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
+for target in ${ROWSET_RELEASE_TARGETS:-linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64}; do
+  case "$target" in
+    linux/amd64|linux/arm64|darwin/amd64|darwin/arm64|windows/amd64|windows/arm64) ;;
+    *) printf 'Unsupported target: %s\n' "$target" >&2; exit 2 ;;
+  esac
   build_target "$target" &
   CHILD_PIDS="$CHILD_PIDS $!"
   active=$((active + 1))
@@ -101,7 +107,7 @@ for pid in $CHILD_PIDS; do if ! wait "$pid"; then failed=1; fi; done
 CHILD_PIDS=""
 
 # One universal macOS app for Apple silicon and Intel.
-if [ "$(uname -s)" = Darwin ]; then
+if [ "$(uname -s)" = Darwin ] && [ -f "$WORK/pkg/rowset-studio-darwin-amd64/rowset" ] && [ -f "$WORK/pkg/rowset-studio-darwin-arm64/rowset" ]; then
   APP="$WORK/app/Rowset Studio.app"
   mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
   lipo -create "$WORK/pkg/rowset-studio-darwin-amd64/rowset" "$WORK/pkg/rowset-studio-darwin-arm64/rowset" -output "$APP/Contents/Resources/rowset"
@@ -119,7 +125,7 @@ if [ "$(uname -s)" = Darwin ]; then
   fi
   (cd "$WORK/app" && ditto -c -k --keepParent "Rowset Studio.app" "$OUT/rowset-studio-macos.zip")
 else
-  printf '%s\n' 'Skipping the macOS app: it needs a macOS host.'
+  printf '%s\n' 'Skipping the universal macOS app: it needs both Mac builds on a macOS host.'
 fi
 
 cp "$ROOT_DIR/install.sh" "$ROOT_DIR/install.ps1" "$OUT/"

@@ -2,7 +2,6 @@ import Cocoa
 
 final class RowsetApp: NSObject, NSApplicationDelegate {
     var status: NSStatusItem!
-    var backend: Process?
     var stopping = false
     var executable: URL { Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/rowset") }
 
@@ -22,28 +21,19 @@ final class RowsetApp: NSObject, NSApplicationDelegate {
     @objc func openRowset() {
         let process = Process()
         process.executableURL = executable
-        process.arguments = ["desktop"]
-        // Without this, `rowset desktop` re-execs itself detached and this
-        // process exits within a second or two - which is right for someone
-        // typing it into Terminal, but wrong here: the app already is the
-        // long-lived process managing Rowset's lifecycle, and needs its own
-        // handle on the real server to notice it crashing later, not just a
-        // failed launch.
-        var environment = ProcessInfo.processInfo.environment
-        environment["ROWSET_DETACHED"] = "1"
-        process.environment = environment
+        process.arguments = ["open"]
         process.terminationHandler = { child in
             if child.terminationStatus != 0 {
                 DispatchQueue.main.async {
                     if self.stopping { return }
                     let alert = NSAlert()
-                    alert.messageText = "Rowset could not start"
+                    alert.messageText = "Rowset could not open"
                     alert.informativeText = "Check the logs in ~/Library/Application Support/Rowset/Community/logs, then try opening Rowset again."
                     alert.runModal()
                 }
             }
         }
-        do { try process.run(); if backend == nil { backend = process } }
+        do { try process.run() }
         catch { let alert = NSAlert(error: error); alert.runModal() }
     }
 
@@ -57,7 +47,7 @@ final class RowsetApp: NSObject, NSApplicationDelegate {
         stopping = true
         let process = Process()
         process.executableURL = executable
-        process.arguments = ["desktop-stop"]
+        process.arguments = ["stop"]
         do { try process.run(); process.waitUntilExit() }
         catch { stopping = false; NSAlert(error: error).runModal(); return }
         if process.terminationStatus != 0 { stopping = false; return }

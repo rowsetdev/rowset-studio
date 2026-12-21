@@ -90,6 +90,9 @@ func (s *Server) localQuit(w http.ResponseWriter, r *http.Request) {
 	s.txnMu.Lock()
 	count := len(s.txns)
 	s.txnMu.Unlock()
+	s.mongoTxnMu.Lock()
+	count += len(s.mongoTxns)
+	s.mongoTxnMu.Unlock()
 	if count > 0 && r.URL.Query().Get("rollback") != "true" {
 		writeError(w, 409, "OPEN_TRANSACTIONS", "Open transactions must be rolled back before quitting")
 		return

@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ConnectionInput,
   createConnection,
+  createDataset,
   deleteConnection,
   listConnections,
   testConnection,
@@ -18,6 +19,14 @@ export function useCreateConnection() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (input: ConnectionInput) => createConnection(input),
+    onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
+  });
+}
+
+export function useCreateDataset() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ file, name }: { file: File; name: string }) => createDataset(file, name),
     onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
   });
 }

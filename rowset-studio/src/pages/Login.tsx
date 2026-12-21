@@ -35,7 +35,7 @@ export default function Login() {
         <ul className="space-y-2 text-[13px] leading-5 text-slate-600 dark:text-slate-300">
           <li>macOS: click <b>Rowset</b> in the menu bar, then <b>Open Rowset</b>, or open Rowset Studio from Applications.</li>
           <li>Windows: open <b>Rowset Studio</b> from the Start menu.</li>
-          <li>Linux or a terminal: run <code>rowset</code>.</li>
+          <li>From a terminal, run <code>rowset open</code>.</li>
         </ul>
       </AuthShell>
     );

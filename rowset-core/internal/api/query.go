@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rowsetdev/rowset-studio/rowset-core/internal/activity"
 	"github.com/rowsetdev/rowset-studio/rowset-core/internal/domain"
 	"github.com/rowsetdev/rowset-studio/rowset-core/internal/engine"
 	"github.com/rowsetdev/rowset-studio/rowset-core/internal/id"
@@ -539,7 +540,8 @@ func (s *Server) queryHistory(w http.ResponseWriter, r *http.Request) {
 	}
 	identity := identityFromContext(r.Context())
 	from, to := historyRange(r)
-	items, err := s.activity.ListQueryHistory(r.Context(), identity.UserID, connection.ID, from, to)
+	search := strings.TrimSpace(r.URL.Query().Get("q"))
+	items, err := activity.SearchQueryHistory(r.Context(), s.activity, identity.UserID, connection.ID, from, to, search)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "INTERNAL", "failed to list history")
 		return

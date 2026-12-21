@@ -3,6 +3,7 @@ package activity
 import (
 	"context"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
@@ -30,6 +31,9 @@ func (s SQLite) CreateQueryHistory(ctx context.Context, item domain.QueryHistory
 }
 func (s SQLite) ListQueryHistory(ctx context.Context, userID, connectionID string, from, to *string) ([]domain.QueryHistory, error) {
 	return s.Data.ListQueryHistory(ctx, userID, connectionID, from, to)
+}
+func (s SQLite) SearchQueryHistory(ctx context.Context, userID, connectionID string, from, to *string, search string) ([]domain.QueryHistory, error) {
+	return s.Data.SearchQueryHistory(ctx, userID, connectionID, from, to, search)
 }
 func (s SQLite) Purge(ctx context.Context, auditDays, historyDays *uint32) (uint64, uint64, error) {
 	return s.Data.PurgeActivity(ctx, auditDays, historyDays)
@@ -316,13 +320,41 @@ func (b *Buffered) CreateQueryHistory(ctx context.Context, item domain.QueryHist
 var flushBeforeReadWait = 2 * time.Second
 
 func (b *Buffered) ListQueryHistory(ctx context.Context, userID, connectionID string, from, to *string) ([]domain.QueryHistory, error) {
+	return b.SearchQueryHistory(ctx, userID, connectionID, from, to, "")
+}
+
+func (b *Buffered) SearchQueryHistory(ctx context.Context, userID, connectionID string, from, to *string, search string) ([]domain.QueryHistory, error) {
 	waitCtx, cancel := context.WithTimeout(ctx, flushBeforeReadWait)
 	err := b.Flush(waitCtx)
 	cancel()
 	if err != nil && ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
-	return b.backend.ListQueryHistory(ctx, userID, connectionID, from, to)
+	return SearchQueryHistory(ctx, b.backend, userID, connectionID, from, to, search)
+}
+
+// Existing activity extensions can still serve history. Backends with
+// native search filter before applying their result limit.
+func SearchQueryHistory(ctx context.Context, backend Store, userID, connectionID string, from, to *string, search string) ([]domain.QueryHistory, error) {
+	if search != "" {
+		if searchable, ok := backend.(interface {
+			SearchQueryHistory(context.Context, string, string, *string, *string, string) ([]domain.QueryHistory, error)
+		}); ok {
+			return searchable.SearchQueryHistory(ctx, userID, connectionID, from, to, search)
+		}
+	}
+	items, err := backend.ListQueryHistory(ctx, userID, connectionID, from, to)
+	if err != nil || search == "" {
+		return items, err
+	}
+	search = strings.ToLower(search)
+	var matches []domain.QueryHistory
+	for _, item := range items {
+		if strings.Contains(strings.ToLower(item.SQL), search) {
+			matches = append(matches, item)
+		}
+	}
+	return matches, nil
 }
 
 func (b *Buffered) Purge(ctx context.Context, auditDays, historyDays *uint32) (uint64, uint64, error) {

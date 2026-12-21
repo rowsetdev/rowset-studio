@@ -102,3 +102,21 @@ func TestScriptHidesNoUnscopedWrite(t *testing.T) {
 		t.Fatalf("fully scoped script denied: %#v", scoped)
 	}
 }
+
+func TestAlterDropUsesDropGuardrail(t *testing.T) {
+	for _, sql := range []string{"ALTER TABLE orders DROP COLUMN note", "ALTER TABLE orders DROP CONSTRAINT orders_fk", "ALTER TABLE orders ALTER COLUMN note DROP DEFAULT"} {
+		got := Evaluate(Input{Statement: statement(t, sql)})
+		if got.Effect != Deny || got.PolicyID != "deny_drop" {
+			t.Fatal(sql, got)
+		}
+		allowed := Evaluate(Input{Statement: statement(t, sql), Disabled: map[string]bool{"deny_drop": true}})
+		if allowed.Effect != Allow {
+			t.Fatal("explicit policy setting was ignored", allowed)
+		}
+	}
+	for _, sql := range []string{`ALTER TABLE orders ADD COLUMN "drop" TEXT`, `ALTER TABLE orders ADD COLUMN note TEXT DEFAULT 'drop'`, `ALTER TABLE orders /* DROP COLUMN x */ ADD COLUMN note TEXT`} {
+		if got := Evaluate(Input{Statement: statement(t, sql)}); got.Effect != Allow {
+			t.Fatal(sql, got)
+		}
+	}
+}

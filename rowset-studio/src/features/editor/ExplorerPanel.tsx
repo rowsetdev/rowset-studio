@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { useEffect, useReducer, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
 import { Panel } from "../../components/ui";
@@ -7,8 +7,12 @@ import { EnvBadge, envKind, envRail } from "../../components/EnvBadge";
 import RowMenu from "../../components/RowMenu";
 import EngineLogo, { engineLabel } from "../../components/EngineLogo";
 import SchemaBrowser from "./SchemaBrowser";
-import { forgetSchema, listDatabases } from "./api";
+import SchemaEditor from "./SchemaEditor";
+import { useEngineCapabilities } from "../../lib/instance";
+import { useConnections } from "../connections/useConnections";
+import { forgetSchema, listDatabases, type SchemaInfo } from "./api";
 import { useSchema } from "./useEditor";
+import { foldSchemaSearch, schemaMatchesSearch } from "./schemaSearch";
 
 const EXPLORER_TREE_KEY = "rowset.editor.explorerTree";
 
@@ -67,12 +71,22 @@ export default function ExplorerPanel({
     window.addEventListener("keydown", focus, true);
     return () => window.removeEventListener("keydown", focus, true);
   }, []);
-  const needle = search.trim().toLowerCase();
+  const needle = foldSchemaSearch(search.trim());
+  const [, refreshCachedSearch] = useReducer(value => value + 1, 0);
+  useEffect(() => {
+    if (!needle) return;
+    // Observe completed metadata loads without fetching every unopened database.
+    const unsubscribe = queryClient.getQueryCache().subscribe(event => {
+      if (event.type === "updated" && (event.action.type === "success" || event.action.type === "error") && ["schema", "databases"].includes(String(event.query.queryKey[0]))) refreshCachedSearch();
+    });
+    refreshCachedSearch();
+    return unsubscribe;
+  }, [needle, queryClient]);
   // A connection stays when its name or a database name matches, or when one of
   // its databases is expanded, since the table filter then applies inside it.
   const visible = needle ? connections.filter((conn) =>
-    conn.name.toLowerCase().includes(needle) ||
-    (queryClient.getQueryData<string[]>(["databases", conn.id]) ?? [conn.database]).some((db) => db.toLowerCase().includes(needle)) ||
+    [conn.name, conn.engine, engineLabel(conn.engine)].some(name => foldSchemaSearch(name).includes(needle)) ||
+    (queryClient.getQueryData<string[]>(["databases", conn.id]) ?? [conn.database]).some((db) => foldSchemaSearch(db).includes(needle) || schemaMatchesSearch(queryClient.getQueryData<SchemaInfo>(["schema", conn.id, db]), needle)) ||
     Object.entries(treeState).some(([key, open]) => open && key.startsWith(`database:${conn.id}:`))) : connections;
 
   return (
@@ -97,7 +111,7 @@ export default function ExplorerPanel({
             value={search}
             onChange={(event) => setSearch(event.target.value)}
             onKeyDown={(event) => { if (event.key === "Escape") setSearch(""); }}
-            placeholder="Search databases, tables, and columns…"
+            placeholder="Search databases, objects, and columns…"
             aria-label="Search databases, tables and columns"
             className="h-7 w-full rounded-md border border-slate-200 bg-white pl-8 pr-12 text-[12px] text-slate-700 outline-none placeholder:text-slate-400 focus:border-slate-400 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-200"
           />
@@ -110,6 +124,7 @@ export default function ExplorerPanel({
           )}
         </div>
       </div>
+      {needle && <p className="px-3 pb-2 text-[10px] text-slate-400">To include more objects, clear search and open their databases.</p>}
 
       {/* macOS draws its scrollbar over the content while scrolling; the
           right padding keeps it off the column types aligned to that edge. */}
@@ -131,7 +146,7 @@ export default function ExplorerPanel({
           ))}
         </div>
         {connections.length === 0 && <div className="px-2 py-3 text-xs text-slate-500">No connections yet. Add one with +.</div>}
-        {connections.length > 0 && visible.length === 0 && <div className="px-2 py-3 text-xs text-slate-500">No connection or database matches “{search.trim()}”. Expand a database to search its tables.</div>}
+        {connections.length > 0 && visible.length === 0 && <div className="px-2 py-3 text-xs text-slate-500">No matching connections or loaded objects for “{search.trim()}”.</div>}
       </div>
     </Panel>
   );
@@ -183,7 +198,7 @@ function EngineBranch({
                 onSelectConnection(conn.id);
                 onSelectDatabase(db);
               }}
-              search={search}
+              search={[engine, engineLabel(engine)].some(name => foldSchemaSearch(name).includes(search)) ? "" : search}
               treeState={treeState}
               onTreeStateChange={onTreeStateChange}
             />
@@ -214,15 +229,16 @@ function ConnectionBranch({
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const treeKey = `connection:${conn.id}`;
-  const open = Boolean(search) || treeValue(treeState, treeKey, true);
+  const hasOpenDatabase = Object.entries(treeState).some(([key, value]) => value && key.startsWith(`database:${conn.id}:`));
+  const open = Boolean(search) || treeValue(treeState, treeKey, active || hasOpenDatabase);
   const { data: databases = [] } = useQuery({
     queryKey: ["databases", conn.id],
     queryFn: () => listDatabases(conn.id),
     enabled: open,
   });
   const databaseNames = uniqueNames(databases.length ? databases : [conn.database || "default"]);
-  const nameMatches = !search || conn.name.toLowerCase().includes(search);
-  const shown = (db: string) => nameMatches || db.toLowerCase().includes(search) || treeValue(treeState, `database:${conn.id}:${db}`, false);
+  const nameMatches = !search || foldSchemaSearch(conn.name).includes(search);
+  const shown = (db: string) => nameMatches || foldSchemaSearch(db).includes(search) || schemaMatchesSearch(queryClient.getQueryData<SchemaInfo>(["schema", conn.id, db]), search) || treeValue(treeState, `database:${conn.id}:${db}`, false);
   const split = splitDatabases(conn.engine, databaseNames, conn.database || "default");
   const primary = split.primary.filter(shown);
   const system = split.system.filter(shown);
@@ -262,7 +278,7 @@ function ConnectionBranch({
               activeDb={activeDb}
               active={active}
               forceOpen={Boolean(search) && !nameMatches}
-              search={search}
+              search={nameMatches ? "" : search}
               onSelectDatabase={onSelectDatabase}
               treeState={treeState}
               onTreeStateChange={onTreeStateChange}
@@ -275,7 +291,7 @@ function ConnectionBranch({
               active={active && db === activeDb}
               connectionId={conn.id}
               engine={conn.engine}
-              search={search}
+              search={nameMatches ? "" : search}
               treeState={treeState}
               onTreeStateChange={onTreeStateChange}
               onSelect={() => onSelectDatabase(db)}
@@ -305,9 +321,15 @@ function DatabaseBranch({
   onSelect: () => void;
 } & TreeProps) {
   const navigate = useNavigate();
+  const [creatingTable, setCreatingTable] = useState(false);
+  const capabilities = useEngineCapabilities(engine);
+  const connection = useConnections().data?.find(item => item.id === connectionId);
+  const canManage = capabilities.schemaScripts && connection && !connection.readOnly && connection.nodePolicy !== "secondary_only";
   const queryClient = useQueryClient();
   const treeKey = `database:${connectionId}:${name}`;
-  const open = treeValue(treeState, treeKey, false);
+  const nodeMatches = Boolean(search) && foldSchemaSearch(name).includes(search);
+  const objectMatches = schemaMatchesSearch(queryClient.getQueryData<SchemaInfo>(["schema", connectionId, name]), search);
+  const open = treeValue(treeState, treeKey, false) || Boolean(search) && (nodeMatches || objectMatches);
   const shouldLoadSchema = open || active;
   const { data: schema, isFetching } = useSchema(connectionId, name, shouldLoadSchema);
   const tableCount = schema?.schemas.reduce((count, item) => count + (item.tables?.length ?? 0), 0);
@@ -323,6 +345,7 @@ function DatabaseBranch({
           label={`${name} actions`}
           className="opacity-0 group-hover:opacity-100"
           items={[
+            ...(canManage ? [{ label: "Create table SQL…", onSelect: () => setCreatingTable(true) }] : []),
             ...(engine !== "mongodb" ? [{ label: "Compare schema", onSelect: () => navigate(`/schema-compare?connection=${encodeURIComponent(connectionId)}&database=${encodeURIComponent(name)}`) },
             { label: "Compare data", onSelect: () => navigate(`/data-compare?connection=${encodeURIComponent(connectionId)}&database=${encodeURIComponent(name)}`) },
             { label: "Show diagram", onSelect: () => navigate(`/diagram?connection=${encodeURIComponent(connectionId)}&database=${encodeURIComponent(name)}`) }] : []),
@@ -331,9 +354,10 @@ function DatabaseBranch({
         />
         <CountPill>{schema ? tableCount ?? 0 : !shouldLoadSchema ? "—" : isFetching ? "…" : 0}</CountPill>
       </div>
+      {creatingTable && <SchemaEditor connectionId={connectionId} database={name} operation="create-table" schemaName={engine === "mysql" || engine === "mariadb" ? name : engine === "postgres" || engine === "cockroachdb" ? "public" : engine === "sqlserver" || engine === "mssql" ? "dbo" : "main"} onClose={() => setCreatingTable(false)} />}
       {open && (
         <div className={`${treeGuide} pb-1 pt-0.5`}>
-          <SchemaBrowser connectionId={connectionId} database={name} engine={engine} search={search} compact />
+          <SchemaBrowser connectionId={connectionId} database={name} engine={engine} search={nodeMatches ? "" : search} compact />
         </div>
       )}
     </div>

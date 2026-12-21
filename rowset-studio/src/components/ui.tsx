@@ -62,6 +62,7 @@ export function Select({ className = "", children, value, defaultValue, onChange
       onChange={change}
       disabled={disabled}
       placeholder={props["aria-label"] ?? "Select..."}
+      ariaLabel={props["aria-label"]}
       options={options}
     />
   );
@@ -215,6 +216,9 @@ export function Modal({
       onClick={closeOnBackdrop ? onClose : undefined}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
         className={`flex max-h-[calc(100dvh-2rem)] w-full ${widths[size]} flex-col rounded-lg border border-slate-200 bg-white p-4 shadow-xl dark:border-slate-800 dark:bg-slate-950`}
         onClick={(e) => e.stopPropagation()}
       >

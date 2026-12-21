@@ -4,9 +4,7 @@ import { mongoDelete, mongoTxnDelete, mongoTxnUpdate, mongoUpdate, type QueryRes
 
 // Running a query against a document, key-value or CQL engine is not one
 // request like SQL is: each engine has its own endpoints, and the response
-// has to be shaped into the QueryResult every result view expects. These
-// functions hold that per-engine shaping so the editor and the console run
-// the same code instead of each keeping its own copy.
+// has to be shaped into the QueryResult every result view expects.
 export interface NoSqlRun {
   connectionId: string;
   /** The query as typed: shell syntax for MongoDB, JSON for the others. */

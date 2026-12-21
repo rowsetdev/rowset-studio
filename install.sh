@@ -40,7 +40,7 @@ stop_running() {
 
 if [ "${1:-}" = "--uninstall" ]; then
   stop_running
-  rm -f "$BIN_DIR/rowset" "$DESKTOP_ENTRY" "$ICON"
+  rm -f "$BIN_DIR/rowset" "$BIN_DIR/rowsetsh" "$DESKTOP_ENTRY" "$ICON"
   [ "$os" = darwin ] && rm -rf "$APP"
   say "Rowset Studio removed. Your data directory was kept:"
   if [ "$os" = darwin ]; then say "  ~/Library/Application Support/Rowset"; else say "  ${XDG_CONFIG_HOME:-~/.config}/Rowset"; fi
@@ -107,21 +107,36 @@ else
 Type=Application
 Name=Rowset Studio
 Comment=SQL workspace for PostgreSQL, MySQL, MariaDB and SQL Server
-Exec="$BIN_DIR/rowset" desktop
+Exec="$BIN_DIR/rowset"
 Icon=rowset-studio
 Terminal=false
 Categories=Development;Database;
 EOF
 fi
 
+help_text=$("$BIN_DIR/rowset" --help)
+if printf '%s\n' "$help_text" | grep -q '  rowsetsh '; then
+  ln -sf rowset "$BIN_DIR/rowsetsh"
+else
+  rm -f "$BIN_DIR/rowsetsh"
+fi
+set --
+if printf '%s\n' "$help_text" | grep -q '  rowset open '; then
+  set -- open
+fi
 say "Installed $("$BIN_DIR/rowset" --version)."
 if [ "$os" = darwin ]; then
-  say "Open Rowset Studio from ~/Applications, or run: rowset"
+  say "Open Rowset Studio from ~/Applications, or run: rowset${1:+ $1}"
 else
-  say "Open Rowset Studio from your applications menu, or run: rowset"
+  say "Open Rowset Studio from your applications menu, or run: rowset${1:+ $1}"
 fi
 case ":$PATH:" in
   *":$BIN_DIR:"*) ;;
   *) say "Add $BIN_DIR to your PATH to use the rowset command, e.g. in ~/.profile:"
      say "  export PATH=\"$BIN_DIR:\$PATH\"" ;;
 esac
+if [ "${ROWSET_DESKTOP_NO_BROWSER:-}" != 1 ]; then
+  if ! "$BIN_DIR/rowset" "$@"; then
+    say "Installation complete. To retry opening Studio, run: rowset${1:+ $1}"
+  fi
+fi

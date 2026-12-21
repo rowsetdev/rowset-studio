@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -43,12 +44,12 @@ func (s *Server) exportTable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	input.Table, input.Schema, input.Database, input.SQL = strings.TrimSpace(input.Table), strings.TrimSpace(input.Schema), strings.TrimSpace(input.Database), strings.TrimSpace(input.SQL)
-	if (input.Table == "" && input.SQL == "") || (input.Format != "csv" && input.Format != "json" && input.Format != "sql" && input.Format != "cql") {
-		writeError(w, http.StatusBadRequest, "BAD_REQUEST", "a table or a SELECT, and a csv, json, sql or cql format, are required")
+	if (input.Table == "" && input.SQL == "") || (input.Format != "csv" && input.Format != "json" && input.Format != "sql" && input.Format != "cql" && input.Format != "parquet") {
+		writeError(w, http.StatusBadRequest, "BAD_REQUEST", "a table or a SELECT, and a csv, json, sql, cql or parquet format, are required")
 		return
 	}
 	capabilities := engine.EngineCapabilities(connection.Engine)
-	if input.Format == "sql" && !capabilities.SQLExport || input.Format == "cql" && !capabilities.CQLExport || input.Format == "csv" && !capabilities.CSVExport || input.Format == "json" && !capabilities.JSONExport {
+	if input.Format == "sql" && !capabilities.SQLExport || input.Format == "cql" && !capabilities.CQLExport || input.Format == "csv" && !capabilities.CSVExport || input.Format == "json" && !capabilities.JSONExport || input.Format == "parquet" && !capabilities.ParquetExport {
 		writeError(w, 400, "UNSUPPORTED", strings.ToUpper(input.Format)+" export is not available for this engine")
 		return
 	}
@@ -82,6 +83,10 @@ func (s *Server) exportTable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer selected.Close()
+	if input.Format == "parquet" {
+		exportParquet(w, r, selected, name)
+		return
+	}
 	file, err := os.CreateTemp("", "rowset-export-*")
 	if err != nil {
 		selected.finish(0, err)
@@ -115,6 +120,36 @@ func (s *Server) exportTable(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s.%s"`, name, input.Format))
+	w.Header().Set("X-Rowset-Rows", fmt.Sprint(rows))
+	if truncated {
+		w.Header().Set("X-Rowset-Truncated", "true")
+	}
+	_, _ = io.Copy(w, file)
+}
+
+func exportParquet(w http.ResponseWriter, r *http.Request, selected *governedSelect, name string) {
+	directory, err := os.MkdirTemp("", "rowset-parquet-*")
+	if err != nil {
+		selected.finish(0, err)
+		writeError(w, http.StatusInternalServerError, "INTERNAL", "the export directory could not be created")
+		return
+	}
+	defer os.RemoveAll(directory)
+	path := filepath.Join(directory, "result.parquet")
+	rows, truncated, err := engine.WriteDuckDBParquet(r.Context(), path, selected.stream, selected.transforms, selected.limit)
+	selected.finish(rows, err)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, "EXEC_ERROR", err.Error())
+		return
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL", "the export file could not be read")
+		return
+	}
+	defer file.Close()
+	w.Header().Set("Content-Type", "application/vnd.apache.parquet")
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s.parquet"`, name))
 	w.Header().Set("X-Rowset-Rows", fmt.Sprint(rows))
 	if truncated {
 		w.Header().Set("X-Rowset-Truncated", "true")

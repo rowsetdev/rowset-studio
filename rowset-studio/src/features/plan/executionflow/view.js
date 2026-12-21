@@ -1,7 +1,7 @@
 /* Adapted from executionflow (https://github.com/ynsuy/executionflow) by Yunus
    Uyanik, who contributes it to Rowset Studio under the Apache License 2.0. */
 /* ============================================================
-   view — render the plan diagram, property panel, and stats table
+   view — render the plan diagram, property panel
    ============================================================ */
 import { $, el, esc, fmtNum, fmtInt, fmtCost, iconSvg, scoped } from './util.js';
 import { eachNode } from './parsers/sqlserver.js';
@@ -318,55 +318,4 @@ function selectNode(n, block){
   }
 
   p.innerHTML = html;
-}
-
-/* ---------- render stats ---------- */
-let statsSort = {key:'logical',dir:-1};
-export function renderStats(s){
-  const out = $('#statsOut');
-  out.innerHTML='';
-  const cards = el('div','stat-cards');
-  function card(lbl,big,unit,sub){ return `<div class="stat-card"><div class="lbl">${lbl}</div><div class="big">${big}<span class="u">${unit||''}</span></div>${sub?`<div class="sub">${sub}</div>`:''}</div>`; }
-  let ch='';
-  if(s.hasTime){
-    ch += card('Execution CPU', fmtInt(s.execCpu), ' ms', 'compile: '+fmtInt(s.compileCpu)+' ms');
-    ch += card('Execution elapsed', fmtInt(s.execElapsed), ' ms', s.execElapsed>0 && s.execCpu/s.execElapsed<0.6 ? 'CPU &lt; elapsed → waits/IO bound' : 'mostly CPU bound');
-  }
-  if(s.hasIo){
-    ch += card('Total logical reads', fmtInt(s.totalLogical), '', fmtInt(s.totalLogical*8/1024)+' MB touched');
-    ch += card('Total physical reads', fmtInt(s.totalPhysical), '', s.totalPhysical>0?'cold cache / eviction':'all from cache');
-  }
-  if(s.rowsAffected) ch += card('Rows returned', fmtInt(s.rowsAffected),'');
-  cards.innerHTML = ch;
-  out.appendChild(cards);
-
-  if(s.hasIo && s.tables.length){
-    const max = Math.max(...s.tables.map(t=>t.logical));
-    const wrap = el('div');
-    wrap.innerHTML = `<h3 style="font-size:.95rem;font-weight:600;margin-bottom:.6rem">Logical reads by table</h3>`;
-    const tbl = el('table','iotable');
-    const cols = [['table','Table',false],['logical','Logical reads',true],['__bar','',false],['physical','Physical',true],['readAhead','Read-ahead',true],['scan','Scans',true]];
-    const sorted = s.tables.slice().sort((a,b)=> statsSort.dir * ((a[statsSort.key]>b[statsSort.key])?1:(a[statsSort.key]<b[statsSort.key]?-1:0)));
-    let th='<tr>'; cols.forEach(c=>{ th+=`<th class="${c[2]?'num':''}" data-k="${c[0]}">${c[1]}${c[0]===statsSort.key?(statsSort.dir<0?' ▾':' ▴'):''}</th>`; }); th+='</tr>';
-    let body='';
-    sorted.forEach(t=>{
-      const pctOfTotal = s.totalLogical>0 ? (t.logical/s.totalLogical*100) : 0;
-      const hot = pctOfTotal>=50 || t.logical===max && max>50000;
-      body += `<tr class="${hot?'hot':''}">`
-        + `<td class="tname">${esc(t.table)}</td>`
-        + `<td class="num">${fmtInt(t.logical)}</td>`
-        + `<td class="iobar-cell"><div class="iobar ${hot?'hot':''}"><i style="width:${max>0?(t.logical/max*100):0}%"></i></div></td>`
-        + `<td class="num">${fmtInt(t.physical)}</td>`
-        + `<td class="num">${fmtInt(t.readAhead)}</td>`
-        + `<td class="num">${fmtInt(t.scan)}</td></tr>`;
-    });
-    tbl.innerHTML = th+body;
-    tbl.querySelectorAll('th[data-k]').forEach(h=>{ if(h.dataset.k==='__bar'||h.dataset.k==='table') return; h.addEventListener('click',()=>{ const k=h.dataset.k; if(statsSort.key===k) statsSort.dir*=-1; else { statsSort.key=k; statsSort.dir=-1; } renderStats(s); }); });
-    wrap.appendChild(tbl);
-    const note = el('div','reads-note');
-    const worst = s.tables.slice().sort((a,b)=>b.logical-a.logical)[0];
-    if(worst) note.innerHTML = `<strong>${esc(worst.table)}</strong> accounts for ${(worst.logical/s.totalLogical*100).toFixed(0)}% of all logical reads (${fmtInt(worst.logical)} pages ≈ ${fmtInt(worst.logical*8/1024)} MB). Focus indexing there first.`;
-    wrap.appendChild(note);
-    out.appendChild(wrap);
-  }
 }

@@ -28,7 +28,7 @@ function cellText(value: unknown) {
   return value == null ? "" : typeof value === "object" ? JSON.stringify(value) : String(value);
 }
 
-function ResultsGrid({ result, editing, engine, onFilteredCount }: { result: QueryResult; editing?: ResultEditing; engine?: string; onFilteredCount?: (shown: number, total: number) => void }) {
+function ResultsGrid({ result, editing, engine, onFilteredCount, onExportParquet }: { result: QueryResult; editing?: ResultEditing; engine?: string; onFilteredCount?: (shown: number, total: number) => void; onExportParquet?: () => Promise<void> }) {
   const [filters, setFilters] = useState<ResultFilter[]>([]);
   // How tightly the grid packs its rows and columns, remembered per browser.
   const [density, setDensity] = useState<GridDensity>(() => gridDensity());
@@ -185,6 +185,7 @@ function ResultsGrid({ result, editing, engine, onFilteredCount }: { result: Que
           </button>
           <ExportButton result={visibleResult} kind="csv" />
           <ExportButton result={visibleResult} kind="json" />
+          {onExportParquet && <ParquetExport onExport={onExportParquet} />}
         </div>
       </div>
       {filterPanelOpen && <div className="flex max-h-40 shrink-0 flex-col gap-1.5 overflow-auto border-b border-slate-200 px-2 py-1.5 text-xs dark:border-slate-800">
@@ -571,6 +572,30 @@ function ViewToggle({ active, onClick, icon, label }: { active: boolean; onClick
       <Icon name={icon} size={13} />
       {label}
     </button>
+  );
+}
+
+function ParquetExport({ onExport }: { onExport: () => Promise<void> }) {
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  return (
+    <>
+      {error && <span role="alert" className="max-w-44 truncate text-rose-600 dark:text-rose-400" title={error}>{error}</span>}
+      <button
+        type="button"
+        disabled={pending}
+        title="Run this query again and export its result as Parquet"
+        className="flex h-6 items-center gap-1 rounded border border-slate-200 bg-white px-2 font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
+        onClick={() => {
+          setError("");
+          setPending(true);
+          void onExport().catch((failure: unknown) => setError(failure instanceof Error ? failure.message : "Parquet export failed")).finally(() => setPending(false));
+        }}
+      >
+        <Icon name="save" size={12} />
+        {pending ? "Exporting…" : "Parquet"}
+      </button>
+    </>
   );
 }
 

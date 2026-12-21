@@ -143,32 +143,36 @@ func (s *Server) createConnection(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	s.saveNewConnection(w, r, input, body)
+}
+
+func (s *Server) saveNewConnection(w http.ResponseWriter, r *http.Request, input connectionInput, body []byte) bool {
 	connection, nodes, message := normalizeConnectionInput(input, nil, identityFromContext(r.Context()).OrgID)
 	if message != "" {
 		writeError(w, http.StatusBadRequest, "BAD_REQUEST", message)
-		return
+		return false
 	}
 	if taken, err := s.connectionNameTaken(r.Context(), connection.OrgID, connection.Name, ""); err != nil {
 		writeStoreError(w, err)
-		return
+		return false
 	} else if taken {
 		writeError(w, http.StatusBadRequest, "BAD_REQUEST", "a connection named \""+connection.Name+"\" already exists")
-		return
+		return false
 	}
 	if s.vault == nil {
 		writeError(w, http.StatusInternalServerError, "INTERNAL", "secret vault unavailable")
-		return
+		return false
 	}
 	createdKey, _, ok := s.applyTLSClientKey(w, r, input, &connection, nil)
 	if !ok {
-		return
+		return false
 	}
 	createdSSH, _, ok := s.applySSHSecrets(w, r, input, &connection, nil)
 	if !ok {
 		if createdKey != "" {
 			_ = s.store.DeleteSecret(r.Context(), createdKey)
 		}
-		return
+		return false
 	}
 	discardKey := func() {
 		if createdKey != "" {
@@ -180,36 +184,37 @@ func (s *Server) createConnection(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		discardKey()
 		writeError(w, http.StatusInternalServerError, "INTERNAL", "secret encryption failed")
-		return
+		return false
 	}
 	secret := domain.Secret{ID: id.New(), Ciphertext: ciphertext, Nonce: nonce}
 	connection.SecretID = secret.ID
 	if err := s.store.CreateSecret(r.Context(), secret); err != nil {
 		discardKey()
 		writeStoreError(w, err)
-		return
+		return false
 	}
 	if err := s.store.CreateConnection(r.Context(), connection); err != nil {
 		_ = s.store.DeleteSecret(r.Context(), secret.ID)
 		discardKey()
 		writeStoreError(w, err)
-		return
+		return false
 	}
 	if err := s.store.ReplaceConnectionNodes(r.Context(), connection.ID, nodes); err != nil {
 		_ = s.store.DeleteConnection(r.Context(), connection.ID)
 		_ = s.store.DeleteSecret(r.Context(), secret.ID)
 		discardKey()
 		writeStoreError(w, err)
-		return
+		return false
 	}
 	if err := s.runConnectionSaveHooks(r.Context(), connection, true, body); err != nil {
 		_ = s.store.DeleteConnection(r.Context(), connection.ID)
 		_ = s.store.DeleteSecret(r.Context(), secret.ID)
 		discardKey()
 		writeStoreError(w, err)
-		return
+		return false
 	}
 	writeJSON(w, http.StatusCreated, s.connectionJSON(r, connection, identityFromContext(r.Context())))
+	return true
 }
 
 func (s *Server) updateConnection(w http.ResponseWriter, r *http.Request) {

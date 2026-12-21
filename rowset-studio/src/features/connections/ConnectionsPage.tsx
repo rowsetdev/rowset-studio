@@ -1,10 +1,11 @@
 import { useNavigate } from "react-router";
 import { type ComponentType, useEffect, useState } from "react";
-import { Button, Input, PageHeader, Panel, Select } from "../../components/ui";
+import { Button, Input, Modal, PageHeader, Panel, Select } from "../../components/ui";
 import { EnvBadge } from "../../components/EnvBadge";
 import { Icon } from "../../components/Icon";
 import EngineLogo, { engineLabel } from "../../components/EngineLogo";
 import { useAuth } from "../../lib/auth";
+import { useInstance } from "../../lib/instance";
 import { useActiveExtensions } from "../../app/extensions";
 import { Connection } from "./api";
 import ConnectionForm from "./ConnectionForm";
@@ -21,7 +22,7 @@ function defaultOpenSql(engine: string): string {
   // it, and the statement typed there is commented out.
   return "";
 }
-import { useConnections, useDeleteConnection, useTestConnection } from "./useConnections";
+import { useConnections, useCreateDataset, useDeleteConnection, useTestConnection } from "./useConnections";
 
 export default function ConnectionsPage() {
   const active = useActiveExtensions();
@@ -30,7 +31,10 @@ export default function ConnectionsPage() {
   const subtitle = active.find((item) => item.connectionsSubtitle)?.connectionsSubtitle ?? "Your saved database connections.";
   const { data: connections, isLoading, isError } = useConnections();
   const isAdmin = useAuth((s) => s.user?.role === "admin");
+  const instance = useInstance().data;
+  const navigate = useNavigate();
   const [showForm, setShowForm] = useState(false);
+  const [showDataset, setShowDataset] = useState(false);
   const [engine, setEngine] = useState("all");
   const [environment, setEnvironment] = useState("all");
   const [search, setSearch] = useState("");
@@ -54,6 +58,7 @@ export default function ConnectionsPage() {
             {rows.length > 0 && <button type="button" onClick={() => setTestAllToken((t) => t + 1)} className="inline-flex h-8 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 text-[12px] font-medium text-slate-600 transition hover:bg-slate-50 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800">
               <Icon name="check" size={13} /> Test all ({rows.length})
             </button>}
+            {instance?.desktop && instance.duckdb && <Button onClick={() => setShowDataset(true)}>Analyze a file</Button>}
             <Button onClick={() => setShowForm(true)}>New connection</Button>
           </div>
         ) : undefined}
@@ -109,7 +114,40 @@ export default function ConnectionsPage() {
       </Panel>
 
       {showForm && <ConnectionForm onClose={() => setShowForm(false)} />}
+      {showDataset && <DatasetDialog onClose={() => setShowDataset(false)} onOpen={(connection) => {
+        setShowDataset(false);
+        navigate("/editor", { state: { openSql: "SELECT * FROM data LIMIT 100;", connectionId: connection.id, database: connection.database, title: connection.name } });
+      }} />}
     </div>
+  );
+}
+
+function DatasetDialog({ onClose, onOpen }: { onClose: () => void; onOpen: (connection: Connection) => void }) {
+  const [file, setFile] = useState<File>();
+  const [name, setName] = useState("");
+  const create = useCreateDataset();
+  return (
+    <Modal title="Analyze a file" onClose={onClose} showCloseButton={!create.isPending}>
+      <form className="space-y-3" onSubmit={(event) => {
+        event.preventDefault();
+        if (file && name.trim() && !create.isPending) create.mutate({ file, name: name.trim() }, { onSuccess: onOpen });
+      }}>
+        <label className="block space-y-1 text-sm">
+          <span>CSV, JSON or Parquet file</span>
+          <Input type="file" accept=".csv,.json,.jsonl,.ndjson,.parquet" required disabled={create.isPending} onChange={(event) => {
+            const selected = event.target.files?.[0];
+            setFile(selected);
+            setName(selected?.name.replace(/\.[^.]+$/, "") ?? "");
+          }} />
+        </label>
+        <label className="block space-y-1 text-sm">
+          <span>Connection name</span>
+          <Input value={name} onChange={(event) => setName(event.target.value)} required maxLength={200} disabled={create.isPending} />
+        </label>
+        {create.error && <p role="alert" className="text-sm text-rose-600 dark:text-rose-400">{create.error.message}</p>}
+        <Button type="submit" disabled={!file || !name.trim() || create.isPending}>{create.isPending ? "Opening…" : "Open in Query"}</Button>
+      </form>
+    </Modal>
   );
 }
 

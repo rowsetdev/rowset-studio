@@ -20,6 +20,7 @@ export function Dropdown({
   searchable = false,
   style,
   menuMinWidth,
+  ariaLabel,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -30,6 +31,7 @@ export function Dropdown({
   searchable?: boolean;
   style?: React.CSSProperties;
   menuMinWidth?: number;
+  ariaLabel?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -92,9 +94,11 @@ export function Dropdown({
   }, [menuMinWidth, open, options.length]);
 
   return (
-    <div ref={ref} className={`relative ${className}`} style={style}>
+    <div ref={ref} className={`relative ${className}`} style={style} data-rowset-dropdown-open={open ? "true" : undefined}>
       <button
         type="button"
+        aria-label={ariaLabel}
+        aria-expanded={open}
         disabled={disabled}
         onClick={() => setOpen((o) => !o)}
         className={`flex h-8 w-full items-center justify-between gap-2 rounded-md border border-slate-200 bg-white px-2.5 text-[13px] text-slate-800 transition hover:border-slate-300 focus:border-cyan-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-100 dark:hover:border-slate-700 ${

@@ -9,7 +9,8 @@ permissions:
 
 jobs:
   build:
-    # macOS builds every platform and is the only host that can build the app.
+    # Only macOS can build the menu-bar app. Windows ARM64 uses the
+    # portable build because the pinned DuckDB driver has no ARM64 Windows library.
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -41,6 +42,71 @@ jobs:
           exit "$status"
       - name: Build release assets
         run: sh scripts/release-build.sh "${GITHUB_REF_NAME#v}" release
+        env:
+          ROWSET_RELEASE_TARGETS: darwin/amd64 darwin/arm64 windows/arm64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-macos
+          path: |
+            release/rowset-studio-*
+            release/install.*
+
+  build-native:
+    strategy:
+      matrix:
+        include:
+          - { runner: ubuntu-22.04, target: linux/amd64, asset: linux-amd64 }
+          - { runner: ubuntu-22.04-arm, target: linux/arm64, asset: linux-arm64 }
+          - { runner: windows-latest, target: windows/amd64, asset: windows-amd64 }
+    runs-on: ${{ matrix.runner }}
+    env:
+      ROWSET_RELEASE_TARGETS: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: rowset-core/go.mod
+          cache: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: rowset-studio/package-lock.json
+      - run: npm ci
+        working-directory: rowset-studio
+      - uses: msys2/setup-msys2@v2
+        if: runner.os == 'Windows'
+        with:
+          msystem: UCRT64
+          path-type: inherit
+          install: mingw-w64-ucrt-x86_64-gcc zip
+      - name: Build and test DuckDB on Linux
+        if: runner.os == 'Linux'
+        run: |
+          (cd rowset-core && CGO_ENABLED=1 go test ./internal/engine ./internal/api -run 'TestDuckDB|TestRowBackupRestoresDuckDB')
+          sh scripts/release-build.sh "${GITHUB_REF_NAME#v}" release
+      - name: Build and test DuckDB on Windows
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
+        run: |
+          (cd rowset-core && CGO_ENABLED=1 CC=gcc CXX=g++ go test ./internal/engine ./internal/api -run 'TestDuckDB|TestRowBackupRestoresDuckDB')
+          CC=gcc CXX=g++ sh scripts/release-build.sh "${GITHUB_REF_NAME#v}" release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.asset }}
+          path: release/rowset-studio-*
+
+  assemble:
+    needs: [build, build-native]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: release
+          merge-multiple: true
+      - run: sha256sum rowset-studio-* install.sh install.ps1 > SHA256SUMS
+        working-directory: release
       - uses: actions/upload-artifact@v4
         with:
           name: release
@@ -49,7 +115,7 @@ jobs:
   # The installers run against the built assets on real Windows and Linux
   # hosts before anything is published.
   verify-windows:
-    needs: build
+    needs: assemble
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -67,9 +133,15 @@ jobs:
           & ./install.ps1
           $exe = Join-Path $env:LOCALAPPDATA 'Programs\Rowset Studio\rowset.exe'
           & $exe --version
-          if (-not (Test-Path (Join-Path ([Environment]::GetFolderPath('Programs')) 'Rowset Studio.lnk'))) { throw 'Start menu shortcut missing' }
+          $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Rowset Studio.lnk'
+          if (-not (Test-Path $shortcut)) { throw 'Start menu shortcut missing' }
+          $launcher = New-Object -ComObject WScript.Shell
+          $link = $launcher.CreateShortcut($shortcut)
+          if ($link.Arguments -notmatch ' open"') { throw 'Start menu shortcut does not run rowset open' }
+          $icon = $link.IconLocation.Split(',')[0].Trim()
+          if (-not (Test-Path $icon)) { throw 'Start menu icon missing' }
           $env:ROWSET_DESKTOP_NO_BROWSER = '1'
-          $desktop = Start-Process $exe -ArgumentList 'desktop' -PassThru -WindowStyle Hidden
+          Start-Process -FilePath $shortcut
           $state = Join-Path $env:APPDATA 'Rowset\Community\instance.json'
           $ready = $false
           for ($i = 0; $i -lt 150 -and -not $ready; $i++) {
@@ -80,14 +152,15 @@ jobs:
             }
           }
           if (-not $ready) { throw 'Rowset Studio never became ready' }
+          if (-not (Invoke-RestMethod "http://127.0.0.1:$port/api/meta/instance").duckdb) { throw 'DuckDB unavailable' }
+          & (Join-Path (Split-Path $exe) 'rowsetsh.cmd') --help
+          if ($LASTEXITCODE -ne 0) { throw 'rowsetsh launcher failed' }
           $page = Invoke-WebRequest "http://127.0.0.1:$port/" -UseBasicParsing
           if ($page.Content -notmatch '<title>Rowset Studio</title>') { throw 'Studio page missing' }
           & $exe desktop-stop
           if ($LASTEXITCODE -ne 0) { throw 'desktop-stop failed' }
-          # $desktop is the launcher process, which re-execs itself detached
-          # and exits within a second or two of starting - it is not the
-          # actual server, so stopping is verified by polling the port
-          # instead of waiting on that process handle.
+          # The shortcut starts a detached server, so verify shutdown
+          # by polling its port.
           $stopped = $false
           for ($i = 0; $i -lt 75 -and -not $stopped; $i++) {
             Start-Sleep -Milliseconds 200
@@ -100,7 +173,7 @@ jobs:
           Stop-Process -Id $server.Id
 
   verify-linux:
-    needs: build
+    needs: assemble
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -113,11 +186,12 @@ jobs:
           (cd release && python3 -m http.server 8765 --bind 127.0.0.1 >/dev/null 2>&1 &)
           sleep 2
           export ROWSET_DOWNLOAD_BASE=http://127.0.0.1:8765
+          export ROWSET_DESKTOP_NO_BROWSER=1
           sh install.sh
           export PATH="$HOME/.local/bin:$PATH"
           rowset --version
           test -f "$HOME/.local/share/applications/rowset-studio.desktop"
-          ROWSET_DESKTOP_NO_BROWSER=1 rowset desktop &
+          rowset open &
           state="$HOME/.config/Rowset/Community/instance.json"
           for i in $(seq 1 150); do
             if [ -f "$state" ]; then
@@ -127,6 +201,8 @@ jobs:
             sleep 0.2
           done
           curl -fsS "http://127.0.0.1:$port/" | grep -q '<title>Rowset Studio</title>'
+          curl -fsS "http://127.0.0.1:$port/api/meta/instance" | grep -q '"duckdb":true'
+          rowsetsh --help
           rowset desktop-stop
           sh install.sh --uninstall
           test ! -e "$HOME/.local/bin/rowset"

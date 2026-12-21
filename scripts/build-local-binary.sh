@@ -25,4 +25,9 @@ cp -R "$ROOT_DIR/rowset-studio/dist/." "$BUILD_DIR/rowset-core/internal/web/dist
   if [ "$(go env GOOS)/$(go env GOARCH)" != "$(go env GOHOSTOS)/$(go env GOHOSTARCH)" ]; then ROWSET_CGO=${CGO_ENABLED:-0}; fi
   CGO_ENABLED=$ROWSET_CGO go build -trimpath -ldflags="-X main.version=$VERSION" -o "$ROOT_DIR/dists/local/rowset$EXT" ./cmd/rowset
 )
+if [ "$EXT" = ".exe" ]; then
+  printf '%s\r\n' '@"%~dp0rowset.exe" shell %*' > "$ROOT_DIR/dists/local/rowsetsh.cmd"
+else
+  ln -sf rowset "$ROOT_DIR/dists/local/rowsetsh"
+fi
 printf 'Built %s (version %s)\n' "$ROOT_DIR/dists/local/rowset$EXT" "$VERSION"

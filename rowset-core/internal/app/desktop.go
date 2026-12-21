@@ -5,13 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"syscall"
 	"time"
@@ -39,34 +39,19 @@ func desktopDataDir() (string, error) {
 }
 
 func desktop(command Context) error {
+	if os.Getenv("ROWSET_DETACHED") != "1" {
+		return launchStudio()
+	}
 	directory, err := desktopDataDir()
 	if err != nil {
 		return err
-	}
-	// A plain `rowset` / `rowset desktop` typed into a terminal, or run from
-	// a Windows shortcut, should keep running after that terminal closes or
-	// the shortcut's own launcher process exits - the same way double-
-	// clicking the macOS menu-bar app does. Re-exec detached once, then let
-	// the detached copy (ROWSET_DETACHED=1) do the actual work below. The
-	// macOS app sets ROWSET_DETACHED=1 itself when it spawns this, since it
-	// already manages the child's lifecycle directly (it needs the process
-	// handle to notice a later crash, not just a failed launch).
-	if os.Getenv("ROWSET_DETACHED") != "1" {
-		return spawnDetached(directory)
 	}
 	if err := os.MkdirAll(directory, 0700); err != nil {
 		return err
 	}
 	unlock, err := lockDesktop(filepath.Join(directory, "instance.lock"))
 	if err != nil {
-		// An existing process may still be initializing its listener.
-		for i := 0; i < 30; i++ {
-			if err := openDesktopState(directory); err == nil {
-				return nil
-			}
-			time.Sleep(100 * time.Millisecond)
-		}
-		return errors.New("Rowset is already starting or running; try opening it again shortly")
+		return err
 	}
 	defer unlock()
 	statePath := filepath.Join(directory, "instance.json")
@@ -192,13 +177,6 @@ func desktop(command Context) error {
 		stop()
 		<-snapshotted
 	}()
-	if os.Getenv("ROWSET_DESKTOP_NO_BROWSER") != "1" {
-		if err := openDesktopState(directory); err != nil {
-			stop()
-			_ = server.Close()
-			return err
-		}
-	}
 	select {
 	case <-ctx.Done():
 	case err := <-done:
@@ -213,25 +191,69 @@ func desktop(command Context) error {
 	return nil
 }
 
-// spawnDetached re-execs this same executable as `desktop`, detached (see
-// desktopDetachAttrs), then waits for it to report itself ready before
-// returning - so a script or a shell prompt calling `rowset desktop`
-// synchronously still sees a real failure if startup fails, but otherwise
-// gets its prompt back immediately while the detached copy keeps running.
-// It never opens the browser itself; the detached copy does that once it
-// reaches the same point this process would have.
-func spawnDetached(directory string) error {
-	exe, err := os.Executable()
+func launchStudio() error {
+	base, ticket, err := localService()
 	if err != nil {
 		return err
 	}
+	fmt.Fprintln(os.Stdout, base)
+	if os.Getenv("ROWSET_DESKTOP_NO_BROWSER") == "1" {
+		return nil
+	}
+	link := studioURL(base, ticket)
+	if err := openBrowser(link); err != nil {
+		return fmt.Errorf("could not open your browser: %w\nOpen this one-time sign-in link within one minute: %s", err, link)
+	}
+	return nil
+}
+
+func startDesktop() error {
+	base, _, err := localService()
+	if err == nil {
+		fmt.Fprintln(os.Stdout, base)
+	}
+	return err
+}
+
+func restartDesktop() error {
+	directory, err := desktopDataDir()
+	if err != nil {
+		return err
+	}
+	if _, _, err := desktopTicket(directory); err == nil {
+		if err := stopDesktop(); err != nil {
+			return err
+		}
+		deadline := time.Now().Add(15 * time.Second)
+		for time.Now().Before(deadline) {
+			unlock, err := lockDesktop(filepath.Join(directory, "instance.lock"))
+			if err == nil {
+				unlock()
+				return startDesktop()
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		return errors.New("Rowset did not stop within 15s")
+	}
+	return startDesktop()
+}
+
+// localService gives both the browser launcher and CLI a ticket for the
+// same local owner. The child only serves HTTP, so scripts never open a tab.
+func localService() (string, string, error) {
+	directory, err := desktopDataDir()
+	if err != nil {
+		return "", "", err
+	}
+	if base, ticket, err := desktopTicket(directory); err == nil {
+		return base, ticket, nil
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return "", "", err
+	}
 	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
 		exe = resolved
-	}
-	statePath := filepath.Join(directory, "instance.json")
-	var before time.Time
-	if info, err := os.Stat(statePath); err == nil {
-		before = info.ModTime()
 	}
 	cmd := exec.Command(exe, "desktop")
 	cmd.Env = append(os.Environ(), "ROWSET_DETACHED=1")
@@ -241,114 +263,64 @@ func spawnDetached(directory string) error {
 		cmd.Stdin, cmd.Stdout, cmd.Stderr = devNull, devNull, devNull
 	}
 	if err := cmd.Start(); err != nil {
-		return fmt.Errorf("could not start Rowset in the background: %w", err)
+		return "", "", fmt.Errorf("could not start Rowset in the background: %w", err)
 	}
+	go func() { _ = cmd.Wait() }()
 	deadline := time.Now().Add(15 * time.Second)
 	for time.Now().Before(deadline) {
-		info, err := os.Stat(statePath)
-		if err == nil && info.ModTime().After(before) {
-			raw, err := os.ReadFile(statePath)
-			var state desktopState
-			if err == nil && json.Unmarshal(raw, &state) == nil && state.Port > 0 && len(state.Key) == 64 {
-				fmt.Fprintln(os.Stderr, "Rowset: started in the background; it keeps running after this terminal closes.")
-				return nil
-			}
+		if base, ticket, err := desktopTicket(directory); err == nil {
+			return base, ticket, nil
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	return errors.New("Rowset did not report starting within 15s; check the logs in the data directory")
+	return "", "", fmt.Errorf("Rowset did not start within 15s; check the data directory %s", directory)
 }
 
-func openDesktopState(directory string) error {
+func desktopTicket(directory string) (string, string, error) {
 	raw, err := os.ReadFile(filepath.Join(directory, "instance.json"))
 	if err != nil {
-		return err
+		return "", "", err
 	}
 	var state desktopState
 	if err := json.Unmarshal(raw, &state); err != nil {
-		return err
+		return "", "", err
 	}
 	if state.Port < 1 || state.Port > 65535 || len(state.Key) != 64 {
-		return errors.New("invalid instance state")
+		return "", "", errors.New("invalid instance state")
 	}
 	base := "http://127.0.0.1:" + strconv.Itoa(state.Port)
 	req, err := http.NewRequest("POST", base+"/api/local/open", nil)
 	if err != nil {
-		return err
+		return "", "", err
 	}
 	req.Header.Set("Authorization", "Bearer "+state.Key)
 	client := &http.Client{Timeout: time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	res, err := client.Do(req)
 	if err != nil {
-		return err
+		return "", "", err
 	}
 	defer res.Body.Close()
 	if res.StatusCode != 200 {
-		return errors.New("local instance did not accept the launcher")
+		return "", "", errors.New("local instance did not accept the launcher")
 	}
 	var result struct {
 		Ticket string `json:"ticket"`
 	}
-	if err := json.NewDecoder(res.Body).Decode(&result); err != nil {
-		return err
+	if err := json.NewDecoder(io.LimitReader(res.Body, 4096)).Decode(&result); err != nil {
+		return "", "", err
 	}
 	if result.Ticket == "" {
-		return errors.New("missing local ticket")
+		return "", "", errors.New("missing local ticket")
 	}
-	if os.Getenv("ROWSET_DESKTOP_NO_BROWSER") == "1" {
-		return nil
-	}
+	return base, result.Ticket, nil
+}
+
+func studioURL(base, ticket string) string {
 	// A new query value forces an already-open browser tab to request the
 	// current index and hashed assets. Changing only the #local fragment keeps
 	// the old JavaScript document alive after an in-place desktop upgrade.
 	launchID := strconv.FormatInt(time.Now().UnixNano(), 10)
-	return openBrowser(base + "/?desktop=" + launchID + "#local=" + result.Ticket)
-}
-
-func openBrowser(url string) error {
-	var command *exec.Cmd
-	switch runtime.GOOS {
-	case "darwin":
-		command = exec.Command("open", url)
-	case "windows":
-		// Chrome and Edge can host the local UI in a standalone app window,
-		// without tabs or an address bar. Prefer Chrome when both are present;
-		// fall back to the Windows URL handler on machines without either.
-		for _, browser := range windowsAppBrowsers() {
-			if info, err := os.Stat(browser); err != nil || info.IsDir() {
-				continue
-			}
-			app := exec.Command(browser, "--app="+url, "--start-maximized")
-			if err := app.Start(); err == nil {
-				_ = app.Process.Release()
-				return nil
-			}
-		}
-		// rundll32 url.dll,FileProtocolHandler is the classic trick but goes
-		// through Internet Explorer's URL handler specifically on some
-		// Windows builds (notably Windows Server) rather than the user's
-		// actual default browser. `start` goes through the same ShellExecute
-		// path a double-clicked link does, which respects it. The empty
-		// string is a required placeholder: start treats a quoted first
-		// argument as the window title, so without it a URL there would be
-		// read as the title instead of the target.
-		command = exec.Command("cmd", "/c", "start", "", url)
-	case "linux":
-		command = exec.Command("xdg-open", url)
-	default:
-		return fmt.Errorf("unsupported desktop platform %s", runtime.GOOS)
-	}
-	return command.Run()
-}
-
-func windowsAppBrowsers() []string {
-	return []string{
-		filepath.Join(os.Getenv("ProgramFiles"), "Google", "Chrome", "Application", "chrome.exe"),
-		filepath.Join(os.Getenv("ProgramFiles(x86)"), "Google", "Chrome", "Application", "chrome.exe"),
-		filepath.Join(os.Getenv("LocalAppData"), "Google", "Chrome", "Application", "chrome.exe"),
-		filepath.Join(os.Getenv("ProgramFiles(x86)"), "Microsoft", "Edge", "Application", "msedge.exe"),
-		filepath.Join(os.Getenv("ProgramFiles"), "Microsoft", "Edge", "Application", "msedge.exe"),
-	}
+	return base + "/?desktop=" + launchID + "#local=" + ticket
 }
 
 func stopDesktop() error {

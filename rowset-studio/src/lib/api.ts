@@ -56,7 +56,7 @@ function refreshOnce(): Promise<string | null> {
 
 function send(path: string, init: RequestInit): Promise<Response> {
   const headers = new Headers(init.headers);
-  headers.set("Content-Type", "application/json");
+  if (!headers.has("Content-Type")) headers.set("Content-Type", "application/json");
   if (authToken) headers.set("Authorization", `Bearer ${authToken}`);
   return fetch(`${API_BASE}/api${path}`, {
     ...init,

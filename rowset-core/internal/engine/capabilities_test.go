@@ -61,3 +61,16 @@ func TestAllEngineCapabilitiesIncludesEveryConnectionEngine(t *testing.T) {
 		}
 	}
 }
+
+func TestIndexScriptCapabilitiesOnlyAdvertiseSupportedSQLDialects(t *testing.T) {
+	for _, name := range []string{"postgres", "mysql", "mariadb", "mssql", "cockroachdb", "sqlite", "duckdb"} {
+		if !EngineCapabilities(name).IndexScripts {
+			t.Errorf("missing index scripts for %s", name)
+		}
+	}
+	for _, name := range []string{"mongodb", "redis", "valkey", "cassandra", "clickhouse", "elasticsearch"} {
+		if EngineCapabilities(name).IndexScripts {
+			t.Errorf("unsupported index script dialect %s", name)
+		}
+	}
+}

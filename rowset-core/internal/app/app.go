@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 
@@ -80,11 +81,22 @@ type Options struct {
 
 // Run runs the command named in args.
 func Run(args []string, options Options) error {
+	if name := strings.ToLower(filepath.Base(os.Args[0])); name == "rowsetsh" || name == "rowsetsh.exe" {
+		return runCLI("shell", args)
+	}
 	if options.Version == "" {
 		options.Version = "dev"
 	}
 	if options.DefaultCommand == "" {
 		options.DefaultCommand = "desktop"
+	}
+	// CLI flags belong to their subcommand. Existing launch and extension
+	// commands still accept the global --config flag as before.
+	if len(args) > 0 {
+		switch args[0] {
+		case "connections", "query", "shell", "dataset":
+			return runCLI(args[0], args[1:])
+		}
 	}
 	command, configPath, err := parseArgs(args, options.DefaultCommand)
 	if err != nil {
@@ -105,7 +117,13 @@ func Run(args []string, options Options) error {
 		return nil
 	case "desktop":
 		return desktop(ctx)
-	case "desktop-stop":
+	case "open":
+		return launchStudio()
+	case "start":
+		return startDesktop()
+	case "restart":
+		return restartDesktop()
+	case "desktop-stop", "stop":
 		return stopDesktop()
 	}
 	if handler, ok := options.Commands[command]; ok {
@@ -141,7 +159,7 @@ func parseArgs(args []string, defaultCommand string) (string, string, error) {
 }
 
 func printHelp(options Options) {
-	fmt.Printf("rowset %s\n\nUSAGE:\n  rowset desktop        start and open Rowset Studio\n  rowset desktop-stop   stop the running Rowset Studio\n  rowset --version\n", options.Version)
+	fmt.Printf("rowset %s\n\nUSAGE:\n  rowset open           start and open Rowset Studio\n  rowsetsh              select a connection and run queries interactively\n  rowset connections    list saved connections\n  rowset query          run a query from a script or pipeline\n  rowset dataset        add a local file as a DuckDB connection\n  rowset start          start the local service in the background\n  rowset stop           stop the local service and roll back open transactions\n  rowset restart        restart the local service\n  rowset --version\n", options.Version)
 	if len(options.Commands) == 0 {
 		return
 	}
