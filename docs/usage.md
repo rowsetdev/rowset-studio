@@ -48,7 +48,7 @@ encrypted in a local SQLite database.
 | <img src="../rowset-studio/src/assets/engines/redis.svg" height="18" valign="middle"> Redis | Host/port, SSH tunnel | Pattern/type scan bar, keys grouped by type as pseudo-tables, redis-cli data commands in the editor and shell, string/hash key writes and delete with row backups |
 | Valkey | Host/port, SSH tunnel | Redis-compatible pattern/type scan bar, key previews, redis-cli data commands, string/hash key writes and delete with row backups |
 | <img src="../rowset-studio/src/assets/engines/cassandra.svg" height="18" valign="middle"> Cassandra | Contact points, keyspace, TLS/SSH, consistency/paging | Governed CQL reads/writes/DDL/batches with row backups, schema/DDL, CSV import, CSV/JSON export, CQL `INSERT JSON` export for base tables without counters |
-| <img src="../rowset-studio/src/assets/engines/elasticsearch.svg" height="18" valign="middle"> Elasticsearch | HTTP API host/port, SSH tunnel | Index/query/size search bar with `sort`/`search_after` pagination and `aggs`, index mapping browsing, document index/update/delete with row backups |
+| <img src="../rowset-studio/src/assets/engines/elasticsearch.svg" height="18" valign="middle"> Elasticsearch | HTTP API host/port, SSH tunnel | Index/query/size search bar with `sort`/`search_after` pagination and `aggs`, Kibana Dev Tools requests (`GET /orders/_search`, `_bulk`, `_update`, `_mapping`, `_sql`, `_cat`) in the editor and shell, index mapping browsing, document index/update/delete with row backups |
 
 MongoDB, Redis, Valkey and Elasticsearch writes are mostly single-document/key
 operations (MongoDB adds updateMany/deleteMany; Redis runs data commands on
@@ -617,6 +617,20 @@ Administration and scripting commands (`CONFIG`, `ACL`, `CLIENT`, `EVAL`,
 `SHUTDOWN`), blocking reads and pub/sub are not run. `KEYS pattern` and
 `SCAN 0 MATCH pattern` list keys as a table, and `SELECT database` switches
 the database.
+
+Elasticsearch runs Kibana Dev Tools requests, in the shell and in Studio's
+editor (a source starting with `{` is the search bar's JSON search): the
+method and path on the first line, the body after it, JSON or NDJSON for
+`_bulk` and `_msearch`. Searches show their hits as rows of `_id` and fields,
+`_cat` its text, anything else the JSON answer. GET and the read endpoints
+(`_search`, `_count`, `_mget`, `_sql`, `_field_caps`, …) are reads, and a
+search's `size` is lowered to the row limit. A request on one document
+(`/index/_doc/id`, `/index/_update/id`) is an update or delete that row
+backups cover; `_delete_by_query` and `_update_by_query` without a query, or
+with `match_all`, are writes without a WHERE; creating an index, mappings,
+settings and aliases are DDL, and deleting an index is a DROP. Cluster
+administration (`_cluster/settings`, `_snapshot`, `_security`, `_nodes`, …)
+is not run.
 
 ### Lite demo
 

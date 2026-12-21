@@ -1065,7 +1065,7 @@ function EditorWorkspace({ snapshot, initial }: { snapshot: WorkspaceSnapshot; i
                 Ln {cursor.line}, Col {cursor.column}
                 {selectedSql ? ` · ${selectedSql.length} selected` : ""}
               </span>
-              <span>{currentSql.length} chars · UTF-8 · {isMongo ? "MongoDB · Extended JSON" : isRedis ? `${activeConnection?.engine === "valkey" ? "Valkey" : "Redis"} · command or JSON scan` : isElasticsearch ? "Elasticsearch · JSON" : isCassandra ? "CQL" : "SQL"}</span>
+              <span>{currentSql.length} chars · UTF-8 · {isMongo ? "MongoDB · Extended JSON" : isRedis ? `${activeConnection?.engine === "valkey" ? "Valkey" : "Redis"} · command or JSON scan` : isElasticsearch ? "Elasticsearch · Dev Tools request or JSON search" : isCassandra ? "CQL" : "SQL"}</span>
             </div>
           </div>
 

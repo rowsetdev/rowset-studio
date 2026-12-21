@@ -1,6 +1,7 @@
 import { api } from "../../lib/api";
 import { mongoAggregateRequest, mongoDeleteRequest, mongoRequest, mongoUpdateRequest, isMongoAggregateQuery, isMongoDeleteQuery, isMongoUpdateQuery } from "./mongoQuery";
 import { mongoDelete, mongoTxnDelete, mongoTxnUpdate, mongoUpdate, type QueryResult } from "./api";
+import { elasticsearchReplyRows, parseElasticsearchRequest } from "./elasticsearchRequest";
 import { isRedisCommand, redisCommandArgs, redisReplyRows } from "./redisCommand";
 
 // Running a query against a document, key-value or CQL engine is not one
@@ -51,7 +52,13 @@ export async function runMongo({ connectionId, source, database, backup, signal,
   return { columns: ["document"], columnTypes: ["BSON"], rows: response.documents.map(document => [document]), rowCount: response.documents.length, durationMs: response.durationMs, truncated: response.truncated, policyNotice: response.truncated ? `Document limit: ${response.limit}` : undefined };
 }
 
-export async function runElasticsearch({ connectionId, source, signal }: NoSqlRun): Promise<QueryResult> {
+export async function runElasticsearch({ connectionId, source, backup, signal }: NoSqlRun): Promise<QueryResult> {
+  const request = parseElasticsearchRequest(source);
+  if (request) {
+    const response = await api<{ result?: unknown; text?: string; truncated?: boolean; durationMs: number } & BackupFields>(`/connections/${connectionId}/elasticsearch/request`, { method: "POST", signal, body: JSON.stringify({ ...request, backup }) });
+    const { columns, columnTypes, rows } = elasticsearchReplyRows(response.result, response.text);
+    return { columns, columnTypes, rows, rowCount: rows.length, durationMs: response.durationMs, truncated: response.truncated, policyNotice: backupNotice(response) ?? (response.truncated ? "The search size was lowered to the row limit." : undefined) };
+  }
   const response = await api<{ documents: unknown[]; truncated: boolean; aggregations?: unknown; searchAfter?: unknown; durationMs: number; limit: number }>(`/connections/${connectionId}/elasticsearch/search`, { method: "POST", signal, body: source });
   // Aggregations and the sort values for the next search_after page have
   // no column of their own, so they show as one leading pseudo-document.

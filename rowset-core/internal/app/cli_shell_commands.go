@@ -1,11 +1,13 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -182,4 +184,91 @@ func redisReplyText(value any, indent string) string {
 	default:
 		return fmt.Sprint(reply) + "\n"
 	}
+}
+
+// elasticsearchRequestPattern is a Kibana Dev Tools request line.
+var elasticsearchRequestPattern = regexp.MustCompile(`(?i)^\s*(GET|HEAD|POST|PUT|DELETE)\s+(\S+)[ \t]*(?:\r?\n|$)`)
+
+// elasticsearchShell runs "GET /orders/_search" and the rest of Kibana's
+// Dev Tools requests: the first line is the method and path, the lines
+// after it the body (a JSON object, or NDJSON for _bulk and _msearch).
+// Hits come back as a table of _id and _source fields, anything else as
+// indented JSON, _cat as its text.
+func (s *cliSession) elasticsearchShell(ctx context.Context, path, source string) (cliResult, error) {
+	match := elasticsearchRequestPattern.FindStringSubmatchIndex(source)
+	if match == nil {
+		return cliResult{}, fmt.Errorf("enter a request such as GET /orders/_search")
+	}
+	payload := map[string]any{"method": source[match[2]:match[3]], "path": source[match[4]:match[5]]}
+	if body := strings.TrimSpace(source[match[1]:]); body != "" {
+		if json.Valid([]byte(body)) {
+			payload["body"] = json.RawMessage(body)
+		} else {
+			payload["text"] = body + "\n"
+		}
+	}
+	var response struct {
+		Result     json.RawMessage
+		Text       string
+		Truncated  bool
+		DurationMS int64
+	}
+	if err := s.postCLIQuery(ctx, path+"/elasticsearch/request", payload, &response); err != nil {
+		return cliResult{}, err
+	}
+	result := cliResult{DurationMS: response.DurationMS, Truncated: response.Truncated}
+	if hits, ok := elasticsearchHitsTable(response.Result); ok {
+		result.Columns, result.Rows, result.RowCount = hits.Columns, hits.Rows, int64(len(hits.Rows))
+		return result, nil
+	}
+	result.Columns, result.RowCount = []string{"result"}, 1
+	if response.Text != "" {
+		result.Rows, result.displayText = [][]any{{response.Text}}, strings.TrimRight(response.Text, "\n")+"\n"
+		return result, nil
+	}
+	var indented bytes.Buffer
+	if json.Indent(&indented, response.Result, "", "  ") != nil {
+		indented.Reset()
+		indented.Write(response.Result)
+	}
+	var value any
+	_ = json.Unmarshal(response.Result, &value)
+	result.Rows, result.displayText = [][]any{{value}}, indented.String()+"\n"
+	return result, nil
+}
+
+// elasticsearchHitsTable reads a search response's hits as rows of _id and
+// the _source fields, in the order of the union of their names.
+func elasticsearchHitsTable(raw json.RawMessage) (cliResult, bool) {
+	var response struct {
+		Hits *struct {
+			Hits []struct {
+				ID     string         `json:"_id"`
+				Source map[string]any `json:"_source"`
+			} `json:"hits"`
+		} `json:"hits"`
+	}
+	if json.Unmarshal(raw, &response) != nil || response.Hits == nil || len(response.Hits.Hits) == 0 {
+		return cliResult{}, false
+	}
+	seen := map[string]bool{}
+	var fields []string
+	for _, hit := range response.Hits.Hits {
+		for name := range hit.Source {
+			if !seen[name] {
+				seen[name] = true
+				fields = append(fields, name)
+			}
+		}
+	}
+	sort.Strings(fields)
+	table := cliResult{Columns: append([]string{"_id"}, fields...)}
+	for _, hit := range response.Hits.Hits {
+		row := []any{hit.ID}
+		for _, name := range fields {
+			row = append(row, hit.Source[name])
+		}
+		table.Rows = append(table.Rows, row)
+	}
+	return table, true
 }

@@ -16,6 +16,7 @@
     "test:e2e:mysql": "node e2e/mysql.mjs",
     "test:e2e:redis": "node e2e/redis.mjs",
     "test:e2e:cassandra": "node e2e/cassandra.mjs",
+    "test:e2e:elasticsearch": "node e2e/elasticsearch.mjs",
     "audit:prod": "node scripts/audit-production.mjs",
     "preview": "vite preview",
     "lint": "eslint ."

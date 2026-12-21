@@ -17,6 +17,12 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
   its result sets were discarded.
 - MySQL and MariaDB scheduled events appear in the schema browser under
   Events, with their `SHOW CREATE EVENT` definition.
+- Elasticsearch: Kibana Dev Tools requests (`GET /orders/_search`, `POST
+  /_bulk`, `POST /orders/_update/7`, `PUT /orders/_mapping`, `POST /_sql`,
+  `GET /_cat/indices`) run in the shell and in Studio's editor under the
+  guardrails: searches are capped at the row limit, single-document writes
+  are backed up, a match_all `_delete_by_query` is a delete without WHERE,
+  deleting an index is a DROP, and cluster administration is refused.
 - Cassandra: NULL cells read as NULL; they showed as 0 or an empty string in
   the grid, the shell and exports, and row backups restored them as 0. A
   column selected twice and tuple columns no longer come back empty. CSV

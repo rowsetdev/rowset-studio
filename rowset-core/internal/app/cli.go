@@ -335,6 +335,9 @@ func (s *cliSession) query(ctx context.Context, connection cliConnection, databa
 	if (connection.Engine == "redis" || connection.Engine == "valkey") && !strings.HasPrefix(strings.TrimSpace(sql), "{") {
 		return s.redisShell(ctx, path, database, sql, maxRows)
 	}
+	if connection.Engine == "elasticsearch" && elasticsearchRequestPattern.MatchString(sql) {
+		return s.elasticsearchShell(ctx, path, sql)
+	}
 	switch connection.Engine {
 	case "cassandra":
 		return s.runScript(ctx, path+"/cassandra/query", connection.Engine, database, sql, maxRows)

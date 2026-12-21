@@ -268,6 +268,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/connections/{id}/elasticsearch/bulkIndex", s.authenticated(http.HandlerFunc(s.elasticsearchBulkIndex)))
 	mux.Handle("POST /api/connections/{id}/elasticsearch/update", s.authenticated(http.HandlerFunc(s.elasticsearchUpdate)))
 	mux.Handle("POST /api/connections/{id}/elasticsearch/delete", s.authenticated(http.HandlerFunc(s.elasticsearchDelete)))
+	mux.Handle("POST /api/connections/{id}/elasticsearch/request", s.authenticated(http.HandlerFunc(s.elasticsearchRequest)))
 	mux.Handle("POST /api/connections/{id}/query", s.authenticated(http.HandlerFunc(s.runQuery)))
 	mux.Handle("POST /api/multirun", s.authenticated(http.HandlerFunc(s.runOnConnections)))
 	mux.Handle("POST /api/connections/{id}/explain", s.authenticated(http.HandlerFunc(s.explainQuery)))
