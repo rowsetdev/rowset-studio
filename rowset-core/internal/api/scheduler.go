@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"time"
@@ -98,7 +99,7 @@ func (s *Server) runScheduled(ctx context.Context, item store.ScheduledQuery, tr
 		return
 	}
 	started := time.Now()
-	rows, path, err := s.executeScheduled(ctx, item)
+	rows, path, err := s.executeScheduledSafely(ctx, item)
 	finished := time.Now().UTC().Format(time.RFC3339Nano)
 	elapsed := time.Since(started)
 	s.notify(func() { s.notifyScheduledRun(item.UserID, item.Name, rows, elapsed, path, err) })
@@ -112,6 +113,22 @@ func (s *Server) runScheduled(ctx context.Context, item store.ScheduledQuery, tr
 	if err := s.store.FinishScheduledRun(context.Background(), run); err != nil {
 		s.logger.Error("scheduled query run not finished", "query", item.ID, "error", err)
 	}
+}
+
+// executeScheduledQuery is the run a schedule performs; tests replace it.
+var executeScheduledQuery = (*Server).executeScheduled
+
+// executeScheduledSafely records a panic in a driver or an extension hook as a
+// failed run. Scheduled runs happen on their own goroutine, outside net/http's
+// panic recovery, where an unrecovered panic would stop Core.
+func (s *Server) executeScheduledSafely(ctx context.Context, item store.ScheduledQuery) (rows int64, path string, err error) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			s.logger.Error("scheduled query panicked", "query", item.ID, "panic", fmt.Sprint(recovered), "stack", string(debug.Stack()))
+			rows, path, err = 0, "", errors.New("internal error while running the scheduled query; see the Rowset log")
+		}
+	}()
+	return executeScheduledQuery(s, ctx, item)
 }
 
 // executeScheduled runs the query for its owner through the same checks as

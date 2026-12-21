@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -139,7 +141,7 @@ func (s *Server) runTarget(ctx context.Context, r *http.Request, index int, targ
 			send("cancelled")
 			return
 		}
-		outcome := runStatement(s, ctx, r, target, sql, backup)
+		outcome := s.runStatementSafely(ctx, r, target, sql, backup)
 		if outcome.err != "" {
 			event.FailedStatement = sql
 			event.Error = outcome.err
@@ -161,6 +163,20 @@ func (s *Server) runTarget(ctx context.Context, r *http.Request, index int, targ
 	}
 	event.Result = last
 	send("success")
+}
+
+// runStatementSafely turns a panic in a driver or an extension hook into an
+// error for this connection. Multi-connection workers run outside net/http's
+// per-request panic recovery, so an unrecovered panic would end the whole
+// Core process and every open transaction with it.
+func (s *Server) runStatementSafely(ctx context.Context, r *http.Request, target multiRunTarget, sql string, backup bool) (outcome statementOutcome) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			s.logger.Error("multi-connection statement panicked", "connection", target.ConnectionID, "panic", fmt.Sprint(recovered), "stack", string(debug.Stack()))
+			outcome = statementOutcome{err: "Internal error while running this statement; see the Rowset log."}
+		}
+	}()
+	return runStatement(s, ctx, r, target, sql, backup)
 }
 
 // runStatement is the one statement a target runs; tests replace it.

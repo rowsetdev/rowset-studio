@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"github.com/rowsetdev/rowset-studio/rowset-core/internal/store"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -203,5 +204,34 @@ func TestLiveScheduledQueryWritesFiles(t *testing.T) {
 	history, _ := s.activity.ListQueryHistory(context.Background(), identity.UserID, connectionID, nil, nil)
 	if len(history) != 2 {
 		t.Fatalf("scheduled runs missing from activity: %d", len(history))
+	}
+}
+
+// A panic during a scheduled run happens on the scheduler's own goroutine,
+// where nothing else recovers it: it must be recorded as a failed run.
+func TestScheduledRunRecordsAPanicAsAnError(t *testing.T) {
+	s, identity := personalServer(t)
+	connectionID := scheduleConnection(t, s, identity)
+	w := scheduleRequest(t, s, identity, "POST", "", scheduleBody(connectionID, "SELECT 1 AS one", t.TempDir(), nil), s.createScheduled)
+	var created struct {
+		ID string `json:"id"`
+	}
+	if w.Code != http.StatusCreated || json.Unmarshal(w.Body.Bytes(), &created) != nil {
+		t.Fatalf("create: %d %s", w.Code, w.Body.String())
+	}
+	item, err := s.store.ScheduledQuery(context.Background(), created.ID, identity.UserID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	original := executeScheduledQuery
+	executeScheduledQuery = func(*Server, context.Context, store.ScheduledQuery) (int64, string, error) { panic("driver bug") }
+	t.Cleanup(func() { executeScheduledQuery = original })
+	s.runScheduled(context.Background(), item, "manual")
+	runs, err := s.store.ListScheduledRuns(context.Background(), item.ID, 10)
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("runs: %+v %v", runs, err)
+	}
+	if runs[0].Status != "error" || runs[0].Error == nil || !strings.Contains(*runs[0].Error, "internal error") || runs[0].FinishedAt == nil {
+		t.Fatalf("run: %+v", runs[0])
 	}
 }

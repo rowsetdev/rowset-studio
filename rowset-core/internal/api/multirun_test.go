@@ -317,3 +317,30 @@ func TestLiveMultiRunOnEveryEngine(t *testing.T) {
 		}
 	}
 }
+
+// A panic in a driver or an extension hook runs on a worker goroutine where
+// net/http does not recover it; it must fail that connection, not Core.
+func TestMultiRunTurnsAPanicIntoThatConnectionsError(t *testing.T) {
+	s, identity := personalServer(t)
+	original := runStatement
+	runStatement = func(_ *Server, _ context.Context, _ *http.Request, target multiRunTarget, _ string, _ bool) statementOutcome {
+		if target.ConnectionID == "boom" {
+			panic("driver bug")
+		}
+		count := int64(1)
+		return statementOutcome{body: json.RawMessage(`{"columns":["n"],"rows":[[1]],"rowCount":1}`), rowCount: &count, hasColumns: true}
+	}
+	t.Cleanup(func() { runStatement = original })
+	targets := []map[string]string{{"connectionId": "ok"}, {"connectionId": "boom"}}
+	_, events := multiRunCall(t, s, identity, map[string]any{"targets": targets, "statements": []string{"SELECT 1"}, "concurrency": 2})
+	final := finalEvents(events)
+	if final[0].Status != "success" {
+		t.Fatalf("the healthy connection: %+v", final[0])
+	}
+	if final[1].Status != "error" || !strings.Contains(final[1].Error, "Internal error") || final[1].FailedStatement != "SELECT 1" {
+		t.Fatalf("the panicking connection: %+v", final[1])
+	}
+	if events[len(events)-1].Type != "done" {
+		t.Fatalf("the run did not finish: %+v", events[len(events)-1])
+	}
+}
