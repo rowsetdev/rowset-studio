@@ -189,7 +189,7 @@ func (s *Server) mongoTxnUpdate(w http.ResponseWriter, r *http.Request) {
 	defer item.mu.Unlock()
 	var backupAnnotations Annotations
 	if input.Backup {
-		backupAnnotations = s.mongoCaptureTxnBackup(identity, connection, item.transaction, item.database, input.Collection, "update", string(raw), input.Filter)
+		backupAnnotations = s.mongoCaptureTxnBackup(identity, connection, item.transaction, item.database, input.Collection, "update", string(raw), input.Filter, input.Many)
 		if reason, ok := backupAnnotations["backupBlocked"].(string); ok {
 			writeError(w, http.StatusConflict, "BACKUP_UNAVAILABLE", reason)
 			return
@@ -245,7 +245,7 @@ func (s *Server) mongoTxnDelete(w http.ResponseWriter, r *http.Request) {
 	defer item.mu.Unlock()
 	var backupAnnotations Annotations
 	if input.Backup {
-		backupAnnotations = s.mongoCaptureTxnBackup(identity, connection, item.transaction, item.database, input.Collection, "delete", string(raw), input.Filter)
+		backupAnnotations = s.mongoCaptureTxnBackup(identity, connection, item.transaction, item.database, input.Collection, "delete", string(raw), input.Filter, input.Many)
 		if reason, ok := backupAnnotations["backupBlocked"].(string); ok {
 			writeError(w, http.StatusConflict, "BACKUP_UNAVAILABLE", reason)
 			return

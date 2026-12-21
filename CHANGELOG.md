@@ -17,6 +17,9 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
   its result sets were discarded.
 - MySQL and MariaDB scheduled events appear in the schema browser under
   Events, with their `SHOW CREATE EVENT` definition.
+- MongoDB: `updateMany` and `deleteMany` in Studio and the shell, with row
+  backups of every changed document; `countDocuments`,
+  `estimatedDocumentCount` and `distinct` in the shell.
 - ClickHouse data skipping indexes (`ALTER TABLE … ADD INDEX`) appear with
   the table's indexes, with their type (bloom_filter, minmax, …); only the
   sorting key was listed.

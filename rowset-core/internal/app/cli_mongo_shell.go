@@ -303,14 +303,46 @@ func parseMongoShell(source string) (string, map[string]json.RawMessage, error) 
 			path = "/documents/delete"
 		}
 		input[field] = args[0]
-	case "updateOne":
+	case "deleteMany":
+		if len(args) != 1 {
+			return fail(fmt.Errorf("deleteMany needs one filter"))
+		}
+		path = "/documents/delete"
+		input["filter"], input["many"] = args[0], json.RawMessage("true")
+	case "updateOne", "updateMany":
 		if len(args) != 2 {
-			return fail(fmt.Errorf("updateOne needs a filter and update document"))
+			return fail(fmt.Errorf("%s needs a filter and update document", method))
 		}
 		path = "/documents/update"
 		input["filter"], input["update"] = args[0], args[1]
+		if method == "updateMany" {
+			input["many"] = json.RawMessage("true")
+		}
+	case "countDocuments", "estimatedDocumentCount":
+		// A $count stage returns no document when nothing matches;
+		// queryDocuments shows that as 0, the way mongosh does.
+		filter := json.RawMessage("{}")
+		if method == "countDocuments" && len(args) == 1 {
+			filter = args[0]
+		} else if len(args) != 0 {
+			return fail(fmt.Errorf("%s accepts only a filter", method))
+		}
+		path = "/documents/aggregate"
+		input["pipeline"] = json.RawMessage(`[{"$match":` + string(filter) + `},{"$count":"count"}]`)
+	case "distinct":
+		var field string
+		if len(args) < 1 || len(args) > 2 || json.Unmarshal(args[0], &field) != nil || field == "" || strings.HasPrefix(field, "$") {
+			return fail(fmt.Errorf("distinct needs a field name and an optional filter"))
+		}
+		filter := json.RawMessage("{}")
+		if len(args) == 2 {
+			filter = args[1]
+		}
+		fieldPath, _ := json.Marshal("$" + field)
+		path = "/documents/aggregate"
+		input["pipeline"] = json.RawMessage(`[{"$match":` + string(filter) + `},{"$group":{"_id":null,"values":{"$addToSet":` + string(fieldPath) + `}}},{"$project":{"_id":0,"values":1}}]`)
 	default:
-		return fail(fmt.Errorf("unsupported collection method %q; available: find, findOne, aggregate, getIndexes, insertOne, insertMany, updateOne, deleteOne", method))
+		return fail(fmt.Errorf("unsupported collection method %q; available: find, findOne, aggregate, countDocuments, estimatedDocumentCount, distinct, getIndexes, insertOne, insertMany, updateOne, updateMany, deleteOne, deleteMany", method))
 	}
 	for p.take(".") {
 		chain := p.word()

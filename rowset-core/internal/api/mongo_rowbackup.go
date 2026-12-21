@@ -67,28 +67,48 @@ func (s *Server) mongoFinishBackupCapture(identity domain.Identity, connection d
 // Personal workspaces only, same as SQL row backups: a restore would bypass
 // a shared server's result hooks.
 //
-// Every write here changes one document - UpdateOne, DeleteOne, ReplaceOne -
-// so the backup reads one. Reading all of them instead made a write that
+// updateOne, deleteOne and replaceOne change one document, so their backup
+// reads one; updateMany and deleteMany read every document they change. Reading all of them instead made a write that
 // changes a single document fail outright once its filter matched more than
 // the backup limit: the request was refused, saying it changed more than
 // 10,000 documents, which it did not, and the same write went through with
 // backups turned off.
-func (s *Server) mongoCaptureBackup(ctx context.Context, identity domain.Identity, connection domain.Connection, target engine.Connection, database, collection, kind, statement string, filter json.RawMessage) Annotations {
+func (s *Server) mongoCaptureBackup(ctx context.Context, identity domain.Identity, connection domain.Connection, target engine.Connection, database, collection, kind, statement string, filter json.RawMessage, many bool) Annotations {
 	if s.vault == nil {
 		return nil
 	}
-	docs, _, err := s.engines.MongoFind(ctx, target, engine.MongoFindInput{Collection: collection, Filter: filter, Limit: 1})
+	docs, more, err := s.engines.MongoFind(ctx, target, engine.MongoFindInput{Collection: collection, Filter: filter, Limit: mongoBackupLimit(many)})
+	if more && many {
+		return mongoBackupTooLarge(kind)
+	}
 	return s.mongoFinishBackupCapture(identity, connection, database, collection, kind, statement, docs, err)
+}
+
+// mongoBackupLimit is how many documents a write's backup reads: the one an
+// updateOne or deleteOne changes, or every one an updateMany or deleteMany
+// changes, up to the row backup limit.
+func mongoBackupLimit(many bool) int {
+	if many {
+		return rowBackupLimit
+	}
+	return 1
+}
+
+func mongoBackupTooLarge(kind string) Annotations {
+	return Annotations{"backupBlocked": fmt.Sprintf("This %s changes more than %d documents, too many to back up. Narrow the filter, or turn off row backups for this write.", kind+"Many", rowBackupLimit)}
 }
 
 // mongoCaptureTxnBackup is mongoCaptureBackup for a write inside a manual
 // transaction: the read runs through the transaction's own session, so it
 // sees exactly the state the write that follows it is about to change.
-func (s *Server) mongoCaptureTxnBackup(identity domain.Identity, connection domain.Connection, transaction *engine.MongoTransaction, database, collection, kind, statement string, filter json.RawMessage) Annotations {
+func (s *Server) mongoCaptureTxnBackup(identity domain.Identity, connection domain.Connection, transaction *engine.MongoTransaction, database, collection, kind, statement string, filter json.RawMessage, many bool) Annotations {
 	if s.vault == nil {
 		return nil
 	}
-	docs, _, err := transaction.FindMany(engine.MongoFindInput{Collection: collection, Filter: filter, Limit: 1})
+	docs, more, err := transaction.FindMany(engine.MongoFindInput{Collection: collection, Filter: filter, Limit: mongoBackupLimit(many)})
+	if more && many {
+		return mongoBackupTooLarge(kind)
+	}
 	return s.mongoFinishBackupCapture(identity, connection, database, collection, kind, statement, docs, err)
 }
 

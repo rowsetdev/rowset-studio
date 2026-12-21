@@ -105,3 +105,13 @@ test('a shell filter written with unquoted names says what to change', () => {
     '{"collection":"orders","filter":{"status":"paid"},"sort":{},"limit":100,"database":"shop"}',
   );
 })
+
+test('updateMany and deleteMany change every matching document', () => {
+  assert.ok(isMongoUpdateQuery('db.orders.updateMany({"status":"new"}, {"$set":{"status":"old"}})'));
+  assert.deepEqual(JSON.parse(mongoUpdateRequest('db.orders.updateMany({"status":"new"}, {"$set":{"status":"old"}})', 'shop', true)), { collection: 'orders', filter: { status: 'new' }, update: { $set: { status: 'old' } }, many: true, backup: true, database: 'shop' });
+  assert.equal(JSON.parse(mongoUpdateRequest('db.orders.updateOne({"id":1}, {"$set":{"x":1}})', 'shop', false)).many, undefined);
+  assert.ok(isMongoDeleteQuery('db.orders.deleteMany({"status":"old"})'));
+  assert.deepEqual(JSON.parse(mongoDeleteRequest('db.orders.deleteMany({"status":"old"})', 'shop', false)), { collection: 'orders', filter: { status: 'old' }, many: true, backup: false, database: 'shop' });
+  assert.equal(JSON.parse(mongoDeleteRequest('{"collection":"orders","filter":{"a":1},"delete":true,"many":false}', 'shop', false)).many, undefined);
+  assert.throws(() => mongoDeleteRequest('{"collection":"orders","filter":{"a":1},"delete":true,"many":"yes"}', 'shop', false), /many must be/);
+});

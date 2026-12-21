@@ -271,6 +271,9 @@ type MongoUpdateInput struct {
 	Collection string          `json:"collection"`
 	Filter     json.RawMessage `json:"filter"`
 	Update     json.RawMessage `json:"update"`
+	// Many updates every matching document (updateMany) instead of the
+	// first. The filter must still restrict something.
+	Many bool `json:"many,omitempty"`
 }
 
 // MongoUpdateOne applies an update-operator document ($set, $unset, ...) to
@@ -308,7 +311,13 @@ func mongoUpdateOneWith(ctx context.Context, client *mongo.Client, database stri
 			return 0, 0, errors.New("update must use operators such as $set, $unset or $inc; a full-document replacement is not supported")
 		}
 	}
-	result, err := client.Database(database).Collection(input.Collection).UpdateOne(ctx, filter, update)
+	collection := client.Database(database).Collection(input.Collection)
+	var result *mongo.UpdateResult
+	if input.Many {
+		result, err = collection.UpdateMany(ctx, filter, update)
+	} else {
+		result, err = collection.UpdateOne(ctx, filter, update)
+	}
 	if err != nil {
 		return 0, 0, err
 	}
@@ -358,9 +367,13 @@ type MongoDeleteInput struct {
 	Database   string          `json:"database"`
 	Collection string          `json:"collection"`
 	Filter     json.RawMessage `json:"filter"`
+	// Many deletes every matching document (deleteMany) instead of the
+	// first. The filter must still restrict something.
+	Many bool `json:"many,omitempty"`
 }
 
-// MongoDeleteOne removes the first document matching filter.
+// MongoDeleteOne removes the first document matching filter, or every one
+// with Many.
 func (m *Manager) MongoDeleteOne(ctx context.Context, connection Connection, input MongoDeleteInput) (int64, error) {
 	client, cleanup, err := mongoClient(ctx, connection)
 	if err != nil {
@@ -381,7 +394,13 @@ func mongoDeleteOneWith(ctx context.Context, client *mongo.Client, database stri
 	if !mongoHasPredicate(filter) {
 		return 0, errors.New("delete requires a non-empty filter")
 	}
-	result, err := client.Database(database).Collection(input.Collection).DeleteOne(ctx, filter)
+	collection := client.Database(database).Collection(input.Collection)
+	var result *mongo.DeleteResult
+	if input.Many {
+		result, err = collection.DeleteMany(ctx, filter)
+	} else {
+		result, err = collection.DeleteOne(ctx, filter)
+	}
 	if err != nil {
 		return 0, err
 	}

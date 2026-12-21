@@ -200,3 +200,39 @@ func mongoMetadataDisplay(command string, result *cliResult) {
 	}
 	result.displayText = strings.Join(lines, "\n") + "\n"
 }
+
+// mongoScalarResult shows a count or distinct the way mongosh does: the
+// number, or the array of values, rather than the one aggregate document
+// the server computed it in.
+func mongoScalarResult(method string, documents []json.RawMessage) (string, any, bool) {
+	field := map[string]string{"countDocuments": "count", "estimatedDocumentCount": "count", "distinct": "values"}[method]
+	if field == "" || len(documents) > 1 {
+		return "", nil, false
+	}
+	var value any = int32(0)
+	if field == "values" {
+		value = bson.A{}
+	}
+	if len(documents) == 1 {
+		var document bson.D
+		if bson.UnmarshalExtJSON(documents[0], true, &document) != nil {
+			return "", nil, false
+		}
+		for _, element := range document {
+			if element.Key == field {
+				value = element.Value
+			}
+		}
+	}
+	plain, err := bson.MarshalExtJSON(bson.D{{Key: "v", Value: value}}, false, false)
+	if err != nil {
+		return "", nil, false
+	}
+	var row map[string]any
+	decoder := json.NewDecoder(strings.NewReader(string(plain)))
+	decoder.UseNumber()
+	if decoder.Decode(&row) != nil {
+		return "", nil, false
+	}
+	return mongoDisplayValue(value, 0) + "\n", row["v"], true
+}

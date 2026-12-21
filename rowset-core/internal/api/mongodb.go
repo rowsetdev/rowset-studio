@@ -307,7 +307,7 @@ func (s *Server) mongoUpdate(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	var backupAnnotations Annotations
 	if input.Backup {
-		backupAnnotations = s.mongoCaptureBackup(ctx, identity, connection, target, database, input.Collection, "update", string(raw), input.Filter)
+		backupAnnotations = s.mongoCaptureBackup(ctx, identity, connection, target, database, input.Collection, "update", string(raw), input.Filter, input.Many)
 		if reason, ok := backupAnnotations["backupBlocked"].(string); ok {
 			writeError(w, http.StatusConflict, "BACKUP_UNAVAILABLE", reason)
 			return
@@ -366,7 +366,7 @@ func (s *Server) mongoDelete(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	var backupAnnotations Annotations
 	if input.Backup {
-		backupAnnotations = s.mongoCaptureBackup(ctx, identity, connection, target, database, input.Collection, "delete", string(raw), input.Filter)
+		backupAnnotations = s.mongoCaptureBackup(ctx, identity, connection, target, database, input.Collection, "delete", string(raw), input.Filter, input.Many)
 		if reason, ok := backupAnnotations["backupBlocked"].(string); ok {
 			writeError(w, http.StatusConflict, "BACKUP_UNAVAILABLE", reason)
 			return

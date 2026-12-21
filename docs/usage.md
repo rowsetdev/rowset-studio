@@ -585,12 +585,20 @@ db.orders.find({status: 'paid'}).sort({total: -1}).limit(10)
 db.orders.findOne({_id: 101})
 db.orders.aggregate([{$match: {status: 'paid'}}])
 db.orders.updateOne({_id: 102}, {$set: {status: 'paid'}})
+db.orders.updateMany({status: 'new'}, {$set: {status: 'open'}})
+db.orders.countDocuments({status: 'paid'})
+db.orders.distinct('status')
 ```
 
 Use `db.getCollection('order-items')` for collection names containing punctuation.
 ObjectId, ISODate, NumberLong, NumberInt and NumberDecimal literals are
-translated to BSON through Core. Supported writes include insertOne,
-insertMany, updateOne and deleteOne. Unsupported methods report an error.
+translated to BSON through Core. Reads are find, findOne, aggregate,
+countDocuments, estimatedDocumentCount, distinct and getIndexes; writes are
+insertOne, insertMany, updateOne, updateMany, deleteOne and deleteMany.
+updateMany and deleteMany need a filter, like UPDATE and DELETE need a WHERE,
+and with row backups on they back up every document they change (up to
+10,000). Studio's editor accepts the same updateMany and deleteMany calls.
+Unsupported methods report an error.
 MongoDB shell calls use the same Core permissions and query policies.
 
 PostgreSQL accepts `\l` and `\dt`, MySQL accepts `SHOW DATABASES`,

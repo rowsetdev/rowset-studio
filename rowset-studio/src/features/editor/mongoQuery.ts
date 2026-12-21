@@ -299,7 +299,7 @@ export function mongoAggregateRequest(source: string, database: string): string 
   return `{${normalized.trim().slice(1, -1)},"database":${JSON.stringify(database)}}`;
 }
 
-const UPDATE_SHELL_QUERY = /^\s*db\s*\.\s*([A-Za-z0-9_$]+)\s*\.\s*updateOne\s*\(/;
+const UPDATE_SHELL_QUERY = /^\s*db\s*\.\s*([A-Za-z0-9_$]+)\s*\.\s*update(One|Many)\s*\(/;
 
 export function isMongoUpdateShellQuery(source: string): boolean {
   return UPDATE_SHELL_QUERY.test(source);
@@ -317,7 +317,7 @@ export function isMongoUpdateQuery(source: string): boolean {
   }
 }
 
-const DELETE_SHELL_QUERY = /^\s*db\s*\.\s*([A-Za-z0-9_$]+)\s*\.\s*deleteOne\s*\(/;
+const DELETE_SHELL_QUERY = /^\s*db\s*\.\s*([A-Za-z0-9_$]+)\s*\.\s*delete(One|Many)\s*\(/;
 
 export function isMongoDeleteShellQuery(source: string): boolean {
   return DELETE_SHELL_QUERY.test(source);
@@ -340,7 +340,7 @@ export function isMongoDeleteQuery(source: string): boolean {
 
 function mongoUpdateShellToRequest(source: string): string {
   const match = UPDATE_SHELL_QUERY.exec(source);
-  if (!match) throw new Error("Query must start with db.<collection>.updateOne(filter, update)");
+  if (!match) throw new Error("Query must start with db.<collection>.updateOne(filter, update) or updateMany(filter, update)");
   const collection = match[1];
   const openIdx = match[0].length - 1;
   const { args, endIdx } = extractCall(source, openIdx);
@@ -349,8 +349,8 @@ function mongoUpdateShellToRequest(source: string): string {
   const [filterRaw, updateRaw] = splitTopLevelArgs(args);
   const filter = (filterRaw ?? "").trim() || "{}";
   const update = (updateRaw ?? "").trim();
-  if (!update) throw new Error("updateOne(filter, update) needs an update document.");
-  return `{"collection":${JSON.stringify(collection)},"filter":${filter},"update":${update}}`;
+  if (!update) throw new Error(`update${match[2]}(filter, update) needs an update document.`);
+  return `{"collection":${JSON.stringify(collection)},"filter":${filter},"update":${update}${match[2] === "Many" ? ',"many":true' : ""}}`;
 }
 
 // Validate without reserializing, so large BSON numbers keep their exact
@@ -360,7 +360,7 @@ function mongoUpdateShellToRequest(source: string): string {
 export function mongoUpdateRequest(source: string, database: string, backup: boolean): string {
   const normalized = isMongoUpdateShellQuery(source) ? mongoUpdateShellToRequest(source) : source;
   const fields = splitTopLevelObject(normalized);
-  for (const key of Object.keys(fields)) if (!["collection", "filter", "update", "backup", "database"].includes(key)) throw new Error(`Unsupported query field: ${key}`);
+  for (const key of Object.keys(fields)) if (!["collection", "filter", "update", "many", "backup", "database"].includes(key)) throw new Error(`Unsupported query field: ${key}`);
   const collection = fields.collection ? JSON.parse(fields.collection) : undefined;
   if (typeof collection !== "string" || !collection.trim()) throw new Error("Choose a collection in the query, or open one from the explorer.");
   const filter = fields.filter?.trim() || "{}";
@@ -368,19 +368,19 @@ export function mongoUpdateRequest(source: string, database: string, backup: boo
   const update = fields.update?.trim();
   if (!update || !update.startsWith("{")) throw new Error('update must be a JSON object, e.g. {"$set": {...}}.');
   if (fields.database != null && JSON.parse(fields.database) !== database) throw new Error("The query database differs from the toolbar. Remove database from the query or select that database.");
-  return `{"collection":${JSON.stringify(collection)},"filter":${filter},"update":${update},"backup":${backup ? "true" : "false"},"database":${JSON.stringify(database)}}`;
+  return `{"collection":${JSON.stringify(collection)},"filter":${filter},"update":${update}${manyField(fields)},"backup":${backup ? "true" : "false"},"database":${JSON.stringify(database)}}`;
 }
 
 function mongoDeleteShellToRequest(source: string): string {
   const match = DELETE_SHELL_QUERY.exec(source);
-  if (!match) throw new Error("Query must start with db.<collection>.deleteOne(filter)");
+  if (!match) throw new Error("Query must start with db.<collection>.deleteOne(filter) or deleteMany(filter)");
   const collection = match[1];
   const openIdx = match[0].length - 1;
   const { args, endIdx } = extractCall(source, openIdx);
   const rest = source.slice(endIdx).trim().replace(/;$/, "").trim();
   if (rest) throw new Error(`Unsupported query syntax: ${rest}`);
   const filter = args.trim() || "{}";
-  return `{"collection":${JSON.stringify(collection)},"filter":${filter},"delete":true}`;
+  return `{"collection":${JSON.stringify(collection)},"filter":${filter},"delete":true${match[2] === "Many" ? ',"many":true' : ""}}`;
 }
 
 // Validate without reserializing. Accepts deleteOne() shell syntax or the
@@ -390,13 +390,22 @@ function mongoDeleteShellToRequest(source: string): string {
 export function mongoDeleteRequest(source: string, database: string, backup: boolean): string {
   const normalized = isMongoDeleteShellQuery(source) ? mongoDeleteShellToRequest(source) : source;
   const fields = splitTopLevelObject(normalized);
-  for (const key of Object.keys(fields)) if (!["collection", "filter", "delete", "backup", "database"].includes(key)) throw new Error(`Unsupported query field: ${key}`);
+  for (const key of Object.keys(fields)) if (!["collection", "filter", "delete", "many", "backup", "database"].includes(key)) throw new Error(`Unsupported query field: ${key}`);
   const collection = fields.collection ? JSON.parse(fields.collection) : undefined;
   if (typeof collection !== "string" || !collection.trim()) throw new Error("Choose a collection in the query, or open one from the explorer.");
   const filter = fields.filter?.trim() || "{}";
   if (!filter.startsWith("{")) throw new Error("filter must be a JSON object.");
   if (fields.database != null && JSON.parse(fields.database) !== database) throw new Error("The query database differs from the toolbar. Remove database from the query or select that database.");
-  return `{"collection":${JSON.stringify(collection)},"filter":${filter},"backup":${backup ? "true" : "false"},"database":${JSON.stringify(database)}}`;
+  return `{"collection":${JSON.stringify(collection)},"filter":${filter}${manyField(fields)},"backup":${backup ? "true" : "false"},"database":${JSON.stringify(database)}}`;
+}
+
+// updateMany()/deleteMany() and a raw request's "many": true change every
+// matching document; anything else changes the first.
+function manyField(fields: Record<string, string>): string {
+  if (fields.many == null) return "";
+  const many: unknown = JSON.parse(fields.many);
+  if (typeof many !== "boolean") throw new Error("many must be true or false.");
+  return many ? ',"many":true' : "";
 }
 
 // Format punctuation and whitespace without parsing numbers into JS doubles.

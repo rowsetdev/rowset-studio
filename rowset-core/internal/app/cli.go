@@ -526,11 +526,15 @@ func (s *cliSession) queryDocuments(ctx context.Context, path, engine, database,
 			result.Rows = append(result.Rows, []any{document})
 		}
 		if engine == "mongodb" {
-			text, err := mongoDisplayDocuments(response.Documents, mongoNativeMethod(source) == "findOne")
+			method := mongoNativeMethod(source)
+			text, err := mongoDisplayDocuments(response.Documents, method == "findOne")
 			if err != nil {
 				return cliResult{}, err
 			}
 			result.displayText = text
+			if display, row, ok := mongoScalarResult(method, response.Documents); ok {
+				result.displayText, result.Columns, result.Rows = display, []string{method}, [][]any{{row}}
+			}
 		}
 	}
 	if engine == "mongodb" && strings.HasSuffix(path, "/documents/find") {
