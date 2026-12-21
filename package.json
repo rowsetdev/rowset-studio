@@ -1,7 +1,7 @@
 {
   "name": "@rowsetdev/studio",
   "private": true,
-  "version": "0.1.14",
+  "version": "0.1.15",
   "description": "Rowset Studio as a package: mountStudio and the building blocks of Studio extensions.",
   "type": "module",
   "exports": {
@@ -20,7 +20,7 @@
     "monaco-editor": "^0.53.0",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
-    "react-router": "^8.4.0",
+    "react-router": "^8.5.5",
     "zustand": "^5.0.0"
   }
 }

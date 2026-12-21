@@ -52,6 +52,7 @@ This inventory covers the local Rowset distribution. It maps public feature clai
 - SQL captures are limited to **10,000 rows and 64 MiB**. Operation shape, keys, data types, permissions and engine support matter. A supported UPDATE restore needs a usable primary key. This is not a full-database backup or a universal undo for DDL, DROP or TRUNCATE.
 - Engine-specific document/key backup operations have their own limits. Concurrent changes must be considered when reviewing a restore.
 - **Current shell boundary:** shell requests go through Core's policies and audit, but shell execution currently does not request Studio's row-backup capture. Manual transaction controls and 3-second watch are Studio features, not shell commands.
+- **SQL Server scripts:** Studio separates batches on standalone `GO` lines and preserves multiple result sets as result tabs. Shell does not yet split `GO` scripts or collect every result set of a SQL batch; use Studio for these workflows.
 - **Watch versus scheduler:** 3-second repetition belongs to Studio auto-refresh. Scheduled exports have a minimum five-minute interval and require Core to be running.
 - **ALTER restrictions:** a custom `deny_statement: ddl` rule covers ALTER and other DDL. There is no separately advertised ALTER-only built-in switch.
 - **AI:** disabled until configured. Enabling a provider can send the supplied prompt, schema and query context to that provider; local-first does not mean an enabled AI provider is offline.

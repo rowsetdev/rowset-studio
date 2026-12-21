@@ -5,6 +5,20 @@ and `scripts/package-macos.sh` stamp it into Studio (sidebar), the `rowset`
 executable and the macOS app. Every change set bumps the patch version and adds
 an entry here; after x.y.99 the next version is x.(y+1).0.
 
+## 0.1.15 — 2026-12-22
+
+- Fixed data comparison cancellation and target tracking so delayed reads cannot
+  appear under a different target. SQL sync drafts are generated only when opened;
+  SQL Server comparison queries use TOP instead of LIMIT.
+- Fixed 50,000/200,000-row comparisons sending a client row limit above the
+  API's accepted range. Comparisons also show when a stricter policy truncates data.
+- Kept every result set when Run all executes GO-separated SQL Server batches.
+  Script success and failure counts still count batches rather than result sets.
+- Reduced shell redraw work for long output and enforced the scrollback limit for
+  submitted commands, database changes and oversized lines.
+- Updated frontend dependencies to patched releases and expanded isolated live
+  database checks, including configurable fixture ports and retained evidence.
+
 ## 0.1.14 — 2026-12-14
 
 - Performance: a row backup was bounded by row count alone, so ten thousand
