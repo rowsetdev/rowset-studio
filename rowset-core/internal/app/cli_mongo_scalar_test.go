@@ -57,3 +57,24 @@ func TestMongoShellParsesManyWritesCountsAndDistinct(t *testing.T) {
 		t.Error("an operator is not a field name")
 	}
 }
+
+func TestRedisReplyTextLooksLikeRedisCli(t *testing.T) {
+	tests := []struct {
+		reply any
+		want  string
+	}{
+		{"OK", "OK\n"},
+		{"hello", "\"hello\"\n"},
+		{nil, "(nil)\n"},
+		{json.Number("3"), "(integer) 3\n"},
+		{json.Number("2.5"), "(double) 2.5\n"},
+		{[]any{}, "(empty array)\n"},
+		{[]any{"a", []any{"b", json.Number("1")}}, "1) \"a\"\n2) 1) \"b\"\n   2) (integer) 1\n"},
+		{map[string]any{"name": "ada", "age": "36"}, "1) \"age\"\n2) \"36\"\n3) \"name\"\n4) \"ada\"\n"},
+	}
+	for _, test := range tests {
+		if got := redisReplyText(test.reply, ""); got != test.want {
+			t.Errorf("%#v: %q, want %q", test.reply, got, test.want)
+		}
+	}
+}

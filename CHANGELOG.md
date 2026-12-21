@@ -17,6 +17,11 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
   its result sets were discarded.
 - MySQL and MariaDB scheduled events appear in the schema browser under
   Events, with their `SHOW CREATE EVENT` definition.
+- Redis and Valkey run redis-cli data commands (hashes, lists, sets, sorted
+  sets, streams, TTLs…) in the shell and in Studio's editor, under the same
+  guardrails: FLUSHDB counts as a delete without WHERE and administration
+  commands are refused. The shell supported only GET, SET, one-field HSET,
+  DEL and KEYS.
 - MongoDB: `updateMany` and `deleteMany` in Studio and the shell, with row
   backups of every changed document; `countDocuments`,
   `estimatedDocumentCount` and `distinct` in the shell.

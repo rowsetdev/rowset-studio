@@ -45,13 +45,14 @@ encrypted in a local SQLite database.
 | DuckDB | Absolute path to an existing file; DuckDB-enabled build | SQL, transactions, tables/views, DDL, CSV import/export, JSON and Parquet export |
 | <img src="../rowset-studio/src/assets/engines/clickhouse.svg" height="18" valign="middle"> ClickHouse | Native TCP: 9440 with TLS, 9000 without | SQL, databases, tables/views, DDL, CSV/JSON export, estimated plans |
 | <img src="../rowset-studio/src/assets/engines/mongodb.svg" height="18" valign="middle"> MongoDB | Host/port, SSH tunnel; `authSource=admin` | Compass-style filter/project/sort/skip/limit query bar synced with `db.collection.find()`, `db.collection.aggregate([...])` read-only pipelines, document insert/update/delete with row backups, manual-commit transactions (replica set or mongos required) |
-| <img src="../rowset-studio/src/assets/engines/redis.svg" height="18" valign="middle"> Redis | Host/port, SSH tunnel | Pattern/type scan bar, keys grouped by type as pseudo-tables, string/hash key writes and delete with row backups |
-| Valkey | Host/port, SSH tunnel | Redis-compatible pattern/type scan bar, key previews, string/hash key writes and delete with row backups |
+| <img src="../rowset-studio/src/assets/engines/redis.svg" height="18" valign="middle"> Redis | Host/port, SSH tunnel | Pattern/type scan bar, keys grouped by type as pseudo-tables, redis-cli data commands in the editor and shell, string/hash key writes and delete with row backups |
+| Valkey | Host/port, SSH tunnel | Redis-compatible pattern/type scan bar, key previews, redis-cli data commands, string/hash key writes and delete with row backups |
 | <img src="../rowset-studio/src/assets/engines/cassandra.svg" height="18" valign="middle"> Cassandra | Contact points, keyspace, TLS/SSH, consistency/paging | Governed CQL reads/writes/DDL/batches with row backups, schema/DDL, CSV import, CSV/JSON export, CQL `INSERT JSON` export for base tables without counters |
 | <img src="../rowset-studio/src/assets/engines/elasticsearch.svg" height="18" valign="middle"> Elasticsearch | HTTP API host/port, SSH tunnel | Index/query/size search bar with `sort`/`search_after` pagination and `aggs`, index mapping browsing, document index/update/delete with row backups |
 
-MongoDB, Redis, Valkey and Elasticsearch writes are limited to single-document/key
-operations (no bulk APIs yet); MongoDB additionally has read-only
+MongoDB, Redis, Valkey and Elasticsearch writes are mostly single-document/key
+operations (MongoDB adds updateMany/deleteMany; Redis runs data commands on
+named keys); MongoDB additionally has read-only
 aggregation pipelines and manual-commit transactions (a replica set or
 mongos is required — a standalone server rejects the transaction with a
 clear error). Cassandra uses governed CQL. Each has a query bar tailored to
@@ -363,7 +364,7 @@ suggestions. Use ↑/↓ to choose a suggestion and Tab to insert it.
 
 The shell runs SQL on PostgreSQL, MySQL, MariaDB, SQL Server, CockroachDB,
 SQLite, DuckDB and ClickHouse. Cassandra uses CQL. MongoDB accepts db.collection method calls, Redis and Valkey accept
-key commands such as GET, SET and SCAN, and Elasticsearch uses JSON searches. DuckDB requires a DuckDB-enabled build.
+redis-cli data commands such as HGETALL, LPUSH, ZRANGE and TTL, and Elasticsearch uses JSON searches. DuckDB requires a DuckDB-enabled build.
 All clients use the same saved connections and Core query policies.
 
 Studio also provides the schema explorer, visual result grid, manual
@@ -603,8 +604,18 @@ MongoDB shell calls use the same Core permissions and query policies.
 
 PostgreSQL accepts `\l` and `\dt`, MySQL accepts `SHOW DATABASES`,
 `SHOW TABLES` and `USE database`, and SQLite accepts `.databases`
-and `.tables`. Redis/Valkey support GET, SET, HSET, DEL, KEYS,
-`SCAN 0 MATCH pattern` and `SELECT database`.
+and `.tables`.
+
+Redis and Valkey run data commands as redis-cli does, in the shell and in
+Studio's editor (a source starting with `{` is the key browser's JSON scan):
+strings, hashes, lists, sets, sorted sets, streams, TTLs, `SCAN`, `DBSIZE`
+and `INFO`. Reads count as reads; a write names its key and, with row
+backups on, a single-key write or `DEL` is backed up first; `FLUSHDB` and
+`FLUSHALL` are deletes without a WHERE, refused unless that policy is off.
+Administration and scripting commands (`CONFIG`, `ACL`, `CLIENT`, `EVAL`,
+`SHUTDOWN`), blocking reads and pub/sub are not run. `KEYS pattern` and
+`SCAN 0 MATCH pattern` list keys as a table, and `SELECT database` switches
+the database.
 
 ### Lite demo
 

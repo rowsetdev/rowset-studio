@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -102,63 +104,82 @@ func (s *cliSession) redisShell(ctx context.Context, path, database, source stri
 		return cliResult{}, fmt.Errorf("enter a Redis command")
 	}
 	verb := strings.ToUpper(args[0])
-	if (verb == "SET" && len(args) == 3) || (verb == "HSET" && len(args) == 4) || (verb == "DEL" && len(args) == 2) {
-		input := map[string]any{"database": database, "key": args[1]}
-		endpoint := "/redis/write"
-		switch verb {
-		case "SET":
-			input["type"], input["value"] = "string", args[2]
-		case "HSET":
-			input["type"], input["field"], input["value"] = "hash", args[2], args[3]
-		case "DEL":
-			endpoint = "/redis/delete"
-		}
-		var response struct {
-			DurationMS   int64
-			DeletedCount int64
-		}
-		err := s.postCLIQuery(ctx, path+endpoint, input, &response)
-		value := any("OK")
-		if verb == "DEL" {
-			value = response.DeletedCount
-		}
-		return cliResult{Columns: []string{"result"}, Rows: [][]any{{value}}, RowCount: 1, DurationMS: response.DurationMS}, err
-	}
-	pattern := "*"
+	// KEYS and the plain SCAN 0 MATCH form list keys as a table of key, type,
+	// TTL and value, through the same cursor-based scan the key browser
+	// uses; every other command runs as itself.
+	pattern, listing := "", false
 	switch {
 	case verb == "KEYS" && len(args) == 2:
-		pattern = args[1]
-	case verb == "GET" && len(args) == 2:
-		pattern = strings.NewReplacer("\\", "\\\\", "*", "\\*", "?", "\\?", "[", "\\[").Replace(args[1])
-	case verb == "SCAN" && len(args) >= 2 && args[1] == "0":
-		for i := 2; i < len(args); i += 2 {
-			if i+1 >= len(args) {
-				return cliResult{}, fmt.Errorf("SCAN option needs a value")
-			}
-			switch strings.ToUpper(args[i]) {
-			case "MATCH":
-				pattern = args[i+1]
-			default:
-				return cliResult{}, fmt.Errorf("supported SCAN form: SCAN 0 MATCH pattern")
-			}
+		pattern, listing = args[1], true
+	case verb == "SCAN" && len(args) == 4 && args[1] == "0" && strings.EqualFold(args[2], "MATCH"):
+		pattern, listing = args[3], true
+	}
+	if listing {
+		body, _ := json.Marshal(map[string]any{"pattern": pattern, "limit": maxRows})
+		return s.queryDocuments(ctx, path, "redis", database, string(body), maxRows)
+	}
+	var response struct {
+		Result     any
+		Truncated  bool
+		DurationMS int64
+	}
+	if err := s.postCLIQuery(ctx, path+"/redis/command", map[string]any{"database": database, "args": args}, &response); err != nil {
+		return cliResult{}, err
+	}
+	result := cliResult{Columns: []string{"result"}, Rows: [][]any{{response.Result}}, RowCount: 1, DurationMS: response.DurationMS, Truncated: response.Truncated}
+	result.displayText = redisReplyText(response.Result, "")
+	return result, nil
+}
+
+// redisReplyText formats a reply the way redis-cli does: "OK", (integer) 3,
+// (nil), "quoted strings" and numbered array items.
+func redisReplyText(value any, indent string) string {
+	switch reply := value.(type) {
+	case nil:
+		return "(nil)\n"
+	case json.Number:
+		if strings.ContainsAny(reply.String(), ".eE") {
+			return "(double) " + reply.String() + "\n"
 		}
+		return "(integer) " + reply.String() + "\n"
+	case float64:
+		return "(integer) " + strconv.FormatFloat(reply, 'f', -1, 64) + "\n"
+	case bool:
+		if reply {
+			return "(integer) 1\n"
+		}
+		return "(integer) 0\n"
+	case string:
+		if reply == "OK" || reply == "PONG" || reply == "QUEUED" {
+			return reply + "\n"
+		}
+		return strconv.Quote(reply) + "\n"
+	case []any:
+		if len(reply) == 0 {
+			return "(empty array)\n"
+		}
+		var out strings.Builder
+		width := len(strconv.Itoa(len(reply)))
+		for index, item := range reply {
+			label := fmt.Sprintf("%*d) ", width, index+1)
+			if index > 0 {
+				out.WriteString(indent)
+			}
+			out.WriteString(label + redisReplyText(item, indent+strings.Repeat(" ", len(label))))
+		}
+		return out.String()
+	case map[string]any:
+		keys := make([]string, 0, len(reply))
+		for key := range reply {
+			keys = append(keys, key)
+		}
+		sort.Strings(keys)
+		items := make([]any, 0, len(keys)*2)
+		for _, key := range keys {
+			items = append(items, key, reply[key])
+		}
+		return redisReplyText(items, indent)
 	default:
-		return cliResult{}, fmt.Errorf("supported Redis commands: GET key, KEYS pattern, SCAN 0 MATCH pattern, SET key value, HSET key field value, DEL key, SELECT database")
+		return fmt.Sprint(reply) + "\n"
 	}
-	body, _ := json.Marshal(map[string]any{"pattern": pattern, "limit": maxRows})
-	result, err := s.queryDocuments(ctx, path, "redis", database, string(body), maxRows)
-	if verb == "GET" && err == nil {
-		rows := [][]any{{nil}}
-		for _, row := range result.Rows {
-			if row[0] == args[1] {
-				if row[1] != "string" {
-					return cliResult{}, fmt.Errorf("WRONGTYPE key is not a string")
-				}
-				rows = [][]any{{row[3]}}
-				break
-			}
-		}
-		result.Columns, result.Rows, result.RowCount = []string{"value"}, rows, 1
-	}
-	return result, err
 }

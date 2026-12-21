@@ -14,6 +14,7 @@
     "test:e2e:idle": "node e2e/idle.mjs",
     "test:e2e:postgres": "node e2e/postgres.mjs",
     "test:e2e:mysql": "node e2e/mysql.mjs",
+    "test:e2e:redis": "node e2e/redis.mjs",
     "audit:prod": "node scripts/audit-production.mjs",
     "preview": "vite preview",
     "lint": "eslint ."

@@ -1,6 +1,7 @@
 import { api } from "../../lib/api";
 import { mongoAggregateRequest, mongoDeleteRequest, mongoRequest, mongoUpdateRequest, isMongoAggregateQuery, isMongoDeleteQuery, isMongoUpdateQuery } from "./mongoQuery";
 import { mongoDelete, mongoTxnDelete, mongoTxnUpdate, mongoUpdate, type QueryResult } from "./api";
+import { isRedisCommand, redisCommandArgs, redisReplyRows } from "./redisCommand";
 
 // Running a query against a document, key-value or CQL engine is not one
 // request like SQL is: each engine has its own endpoints, and the response
@@ -68,7 +69,13 @@ export async function runElasticsearch({ connectionId, source, signal }: NoSqlRu
   return { columns: ["document"], columnTypes: ["JSON"], rows: documents.map(document => [document]), rowCount: documents.length, durationMs: response.durationMs, truncated: response.truncated, policyNotice: response.truncated ? `Result size: ${response.limit}` : undefined };
 }
 
-export async function runRedis({ connectionId, source, database, signal }: NoSqlRun): Promise<QueryResult> {
+export async function runRedis({ connectionId, source, database, backup, signal }: NoSqlRun): Promise<QueryResult> {
+  if (isRedisCommand(source)) {
+    const body = JSON.stringify({ database, args: redisCommandArgs(source), backup });
+    const response = await api<{ result: unknown; truncated: boolean; durationMs: number } & BackupFields>(`/connections/${connectionId}/redis/command`, { method: "POST", signal, body });
+    const { columns, rows } = redisReplyRows(response.result);
+    return { columns, rows, rowCount: rows.length, durationMs: response.durationMs, truncated: response.truncated, policyNotice: backupNotice(response) ?? (response.truncated ? "Long lists are cut to the row limit." : undefined) };
+  }
   const input = JSON.parse(source) as { pattern?: string; type?: string; limit?: number };
   const body = JSON.stringify({ database, pattern: input.pattern, type: input.type, limit: input.limit });
   const response = await api<{ entries: { key: string; type: string; ttl: number; value: unknown }[]; cursor: number; durationMs: number; limit: number }>(`/connections/${connectionId}/redis/scan`, { method: "POST", signal, body });

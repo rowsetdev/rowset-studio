@@ -603,7 +603,7 @@ func executeCLI(session *cliSession, connection cliConnection, database, source,
 		if index > 0 && format == "table" {
 			fmt.Fprintln(os.Stdout)
 		}
-		if format == "table" && connection.Engine == "mongodb" && set.displayText != "" {
+		if format == "table" && set.displayText != "" {
 			fmt.Fprint(os.Stdout, set.displayText)
 		} else if printErr := printCLIRows(os.Stdout, set.Columns, set.Rows, format); printErr != nil {
 			return printErr

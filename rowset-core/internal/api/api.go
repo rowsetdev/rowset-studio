@@ -261,6 +261,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/connections/{id}/redis/write", s.authenticated(http.HandlerFunc(s.redisWrite)))
 	mux.Handle("POST /api/connections/{id}/redis/bulkWrite", s.authenticated(http.HandlerFunc(s.redisBulkWrite)))
 	mux.Handle("POST /api/connections/{id}/redis/delete", s.authenticated(http.HandlerFunc(s.redisDelete)))
+	mux.Handle("POST /api/connections/{id}/redis/command", s.authenticated(http.HandlerFunc(s.redisCommand)))
 	mux.Handle("POST /api/connections/{id}/cassandra/query", s.authenticated(http.HandlerFunc(s.cassandraQuery)))
 	mux.Handle("POST /api/connections/{id}/elasticsearch/search", s.authenticated(http.HandlerFunc(s.elasticsearchSearch)))
 	mux.Handle("POST /api/connections/{id}/elasticsearch/index", s.authenticated(http.HandlerFunc(s.elasticsearchIndex)))
