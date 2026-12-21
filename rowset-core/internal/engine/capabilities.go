@@ -49,7 +49,7 @@ func EngineCapabilities(name string) Capabilities {
 		// error, surfaced as-is rather than hidden behind this flag.
 		return Capabilities{Transactions: true, DocumentWrite: true, SSH: true}
 	case "elasticsearch":
-		return Capabilities{DocumentWrite: true, SSH: true}
+		return Capabilities{DocumentWrite: true, DDL: true, SSH: true}
 	case "redis", "valkey":
 		return Capabilities{KeyWrite: true, SSH: true}
 	default:

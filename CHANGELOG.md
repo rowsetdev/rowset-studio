@@ -23,6 +23,9 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
   guardrails: searches are capped at the row limit, single-document writes
   are backed up, a match_all `_delete_by_query` is a delete without WHERE,
   deleting an index is a DROP, and cluster administration is refused.
+  Show DDL on an index gives that request too: PUT /index with its settings,
+  mappings and aliases, without the settings the cluster generates. Index
+  fields list in a stable order; they moved on every refresh.
 - Cassandra: NULL cells read as NULL; they showed as 0 or an empty string in
   the grid, the shell and exports, and row backups restored them as 0. A
   column selected twice and tuple columns no longer come back empty. CSV

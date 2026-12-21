@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"sort"
 	"strings"
 
 	elasticsearch "github.com/elastic/go-elasticsearch/v8"
@@ -159,8 +160,61 @@ func elasticsearchSchema(ctx context.Context, connection Connection) (Schema, er
 			}
 			result.Tables[key] = append(result.Tables[key], Column{Schema: dbName, Table: index, Name: field, DataType: fieldType})
 		}
+		// Map order is random: without a sort the columns moved on every refresh.
+		sort.Slice(result.Tables[key], func(i, j int) bool { return result.Tables[key][i].Name < result.Tables[key][j].Name })
 	}
 	return result, nil
+}
+
+// elasticsearchDDL shows an index as the Dev Tools request that creates it:
+// PUT /index with its settings, mappings and aliases. Settings the cluster
+// sets by itself (uuid, creation date, version, provided name, tier routing)
+// are left out, so the request runs as written on another cluster.
+func elasticsearchDDL(ctx context.Context, connection Connection, kind, name string) (string, error) {
+	if kind != "table" {
+		return "", fmt.Errorf("no definition available for Elasticsearch %s objects", kind)
+	}
+	if name == "" || strings.ContainsAny(name, "/*,?#") {
+		return "", errors.New("name one index")
+	}
+	client, cleanup, err := elasticsearchClient(ctx, connection)
+	if err != nil {
+		return "", err
+	}
+	defer cleanup()
+	res, err := client.Indices.Get([]string{name}, client.Indices.Get.WithContext(ctx))
+	decoded, err := esRequest(ctx, client, res, err)
+	if err != nil {
+		return "", err
+	}
+	entry, ok := decoded[name].(map[string]any)
+	if !ok {
+		return "", errors.New("object not found")
+	}
+	body := map[string]any{}
+	if settings, ok := entry["settings"].(map[string]any); ok {
+		if index, ok := settings["index"].(map[string]any); ok {
+			for _, generated := range []string{"uuid", "creation_date", "version", "provided_name", "routing"} {
+				delete(index, generated)
+			}
+			if len(index) == 0 {
+				delete(settings, "index")
+			}
+		}
+		if len(settings) > 0 {
+			body["settings"] = settings
+		}
+	}
+	for _, part := range []string{"mappings", "aliases"} {
+		if value, ok := entry[part].(map[string]any); ok && len(value) > 0 {
+			body[part] = value
+		}
+	}
+	encoded, err := json.MarshalIndent(body, "", "  ")
+	if err != nil {
+		return "", err
+	}
+	return "PUT /" + name + "\n" + string(encoded), nil
 }
 
 type ElasticsearchIndexInput struct {

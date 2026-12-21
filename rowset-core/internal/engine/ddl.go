@@ -15,6 +15,9 @@ func (m *Manager) ObjectDDL(ctx context.Context, connection Connection, kind, sc
 	if connection.Engine == "cassandra" {
 		return cassandraDDL(ctx, connection, kind, schemaName, name)
 	}
+	if connection.Engine == "elasticsearch" {
+		return elasticsearchDDL(ctx, connection, strings.ToLower(strings.TrimSpace(kind)), strings.TrimSpace(name))
+	}
 	db, err := m.database(connection)
 	if err != nil {
 		return "", err
