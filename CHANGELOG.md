@@ -5,6 +5,18 @@ and `scripts/package-macos.sh` stamp it into Studio (sidebar), the `rowset`
 executable and the macOS app. Every change set bumps the patch version and adds
 an entry here; after x.y.99 the next version is x.(y+1).0.
 
+## 0.1.16 — 2026-12-22
+
+- Security: SQL Server execution plans now show object names as text. A table
+  name containing markup was drawn as HTML, and the suggested CREATE INDEX
+  script did not escape a `]` in names, so a crafted name could add statements
+  to a script copied from the plan view.
+- A panic in a database driver or an extension hook during a multi-connection
+  run or a scheduled query now fails only that statement or run instead of
+  stopping Rowset.
+- The shell shows the scrollback notice when a single output line is larger
+  than 2 MiB, instead of an empty screen.
+
 ## 0.1.15 — 2026-12-22
 
 - Fixed data comparison cancellation and target tracking so delayed reads cannot
