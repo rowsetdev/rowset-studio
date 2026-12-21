@@ -220,6 +220,25 @@ func runFeatureTour(t *testing.T, engine tourEngine) {
 			}
 		})
 	}
+	if engine.name == "mysql" || engine.name == "mariadb" {
+		t.Run("events", func(t *testing.T) {
+			c.do(t, "POST", "/api/connections/"+id+"/query", map[string]any{"sql": "DROP EVENT IF EXISTS tour_cleanup", "database": queryDB})
+			run(t, "CREATE EVENT tour_cleanup ON SCHEDULE EVERY 1 DAY DISABLE DO DELETE FROM tour_items WHERE qty < 0")
+			t.Cleanup(func() {
+				c.do(t, "POST", "/api/connections/"+id+"/query", map[string]any{"sql": "DROP EVENT IF EXISTS tour_cleanup", "database": queryDB})
+			})
+			query := url.Values{"refresh": {"1"}, "database": {queryDB}}
+			code, _, raw := c.do(t, "GET", "/api/connections/"+id+"/schema?"+query.Encode(), nil)
+			if code != http.StatusOK || !strings.Contains(string(raw), `{"kind":"event","name":"tour_cleanup"}`) {
+				t.Fatalf("event not in the schema: %d %.600s", code, raw)
+			}
+			ddl := url.Values{"kind": {"event"}, "name": {"tour_cleanup"}, "database": {queryDB}}
+			code, _, raw = c.do(t, "GET", "/api/connections/"+id+"/ddl?"+ddl.Encode(), nil)
+			if code != http.StatusOK || !strings.Contains(string(raw), "CREATE") || !strings.Contains(string(raw), "EVENT") {
+				t.Fatalf("event definition: %d %.400s", code, raw)
+			}
+		})
+	}
 	t.Run("drop", func(t *testing.T) {
 		run(t, "DROP TABLE tour_items")
 	})

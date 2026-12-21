@@ -12,6 +12,10 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
   result. On PostgreSQL a script with two SELECTs failed with "cannot insert
   multiple commands into a prepared statement", and on other engines only the
   first result of a batch was shown.
+- MySQL and MariaDB scheduled events appear in the schema browser under
+  Events, with their `SHOW CREATE EVENT` definition.
+- A panic while reading optional schema metadata (indexes, routines,
+  triggers…) now becomes a metadata warning instead of stopping Rowset.
 
 ## 0.1.16 — 2026-12-22
 

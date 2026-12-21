@@ -118,3 +118,8 @@ test("GROUP BY takes the selected columns that are not aggregates", () => {
   assert.deepEqual(groupByColumns("SELECT date_trunc('day', created_at) day, count(*) FROM orders"), ["date_trunc('day',created_at)"]);
   assert.deepEqual(groupByColumns("SELECT * FROM orders"), []);
 });
+
+test("MySQL events are listed in the explorer but never offered as callable completions", () => {
+  const completions = buildSqlCompletions({ schemas: [{ name: "shop", tables: [], views: [], triggers: [], routines: [{ name: "refresh_totals", kind: "procedure" }, { name: "nightly_cleanup", kind: "event" }] }] }, "mysql");
+  assert.deepEqual(completions.routines.map(routine => routine.name), ["refresh_totals"]);
+});

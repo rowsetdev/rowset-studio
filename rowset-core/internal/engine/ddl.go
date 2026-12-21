@@ -76,6 +76,7 @@ func mysqlDDL(ctx context.Context, db *sql.DB, kind, schemaName, name string) (s
 		"function":  "SHOW CREATE FUNCTION ",
 		"trigger":   "SHOW CREATE TRIGGER ",
 		"sequence":  "SHOW CREATE SEQUENCE ",
+		"event":     "SHOW CREATE EVENT ",
 	}[kind]
 	if statement == "" {
 		return "", fmt.Errorf("no definition available for %s objects", kind)

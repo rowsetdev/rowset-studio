@@ -73,7 +73,7 @@ export function collectionIndexes(connectionId: string, database: string | undef
 }
 export interface RoutineInfo {
   name: string;
-  kind: string; // "procedure" | "function"
+  kind: string; // "procedure" | "function" | "event" (MySQL, MariaDB)
 }
 export interface TriggerInfo {
   name: string;

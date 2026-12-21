@@ -102,6 +102,7 @@ export default function SchemaBrowser({
         const views: QualifiedTable[] = [];
         const procedures: QualifiedRoutine[] = [];
         const functions: QualifiedRoutine[] = [];
+        const events: QualifiedRoutine[] = [];
         const triggers: QualifiedTrigger[] = [];
         for (const schema of data.schemas ?? []) {
           if (schemaFilter && schema.name !== schemaFilter) continue;
@@ -126,6 +127,7 @@ export default function SchemaBrowser({
               routine,
             };
             if (routine.kind === "procedure") procedures.push(item);
+            else if (routine.kind === "event") events.push(item);
             else functions.push(item);
           }
           for (const trigger of schema.triggers ?? []) {
@@ -155,6 +157,7 @@ export default function SchemaBrowser({
         const visibleViews = views.filter(t => tableMatchesSearch(t.schemaName,t.table,needle) || (triggersOf(t) ?? []).some(trigger => matches(trigger.name)));
         const visibleProcedures = procedures.filter(r => matches(r.key));
         const visibleFunctions = functions.filter(r => matches(r.key));
+        const visibleEvents = events.filter(r => matches(r.key));
         const visibleTriggers = looseTriggers.filter(t => matches(t.key));
         const sequences: { key: string; name: string; schemaName: string }[] = [];
         for (const schema of data.schemas ?? []) {
@@ -225,6 +228,13 @@ export default function SchemaBrowser({
             {visibleFunctions.length > 0 && (
               <ObjectGroup label="Functions" count={visibleFunctions.length}>
                 {visibleFunctions.map((r) => (
+                  <RoutineItem key={r.key} engine={engine} schemaName={r.schemaName} routine={r.routine} connectionId={connectionId} database={database} />
+                ))}
+              </ObjectGroup>
+            )}
+            {visibleEvents.length > 0 && (
+              <ObjectGroup label="Events" count={visibleEvents.length}>
+                {visibleEvents.map((r) => (
                   <RoutineItem key={r.key} engine={engine} schemaName={r.schemaName} routine={r.routine} connectionId={connectionId} database={database} />
                 ))}
               </ObjectGroup>
@@ -325,7 +335,7 @@ function RoutineItem({ engine, schemaName, routine, connectionId, database }: { 
   const qualifiedName = qualifyName(engine, schemaName, routine.name);
   return (
     <ObjectRow
-      icon={routine.kind === "procedure" ? "play" : "wand"}
+      icon={routine.kind === "procedure" ? "play" : routine.kind === "event" ? "clock" : "wand"}
       label={qualifiedName}
       title={`${routine.kind} ${qualifiedName}`}
       engine={engine}

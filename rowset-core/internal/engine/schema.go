@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"log/slog"
+	"runtime/debug"
 	"strings"
 	"time"
 )
@@ -253,10 +255,19 @@ func loadSchemaEnrichments(ctx context.Context, db *sql.DB, engine string, postg
 			return schemaEnrichment{name: "sequences", sequences: value.Sequences, err: err}
 		},
 	}
-	for _, loader := range loaders {
+	names := []string{"primary keys", "foreign keys", "indexes", "views", "routines", "triggers", "sequences"}
+	for index, loader := range loaders {
 		go func() {
 			limit <- struct{}{}
 			defer func() { <-limit }()
+			// A driver panic in one optional catalog read becomes that
+			// object kind's warning instead of stopping Rowset.
+			defer func() {
+				if recovered := recover(); recovered != nil {
+					slog.Error("schema metadata read panicked", "kind", names[index], "panic", recovered, "stack", string(debug.Stack()))
+					output <- schemaEnrichment{name: names[index], err: fmt.Errorf("internal error: %v", recovered)}
+				}
+			}()
 			output <- loader()
 		}()
 	}
@@ -496,6 +507,28 @@ func loadRoutines(ctx context.Context, db *sql.DB, engine string, schema *Schema
 	for rows.Next() {
 		var item Routine
 		if err := rows.Scan(&item.Schema, &item.Name, &item.Kind); err != nil {
+			return err
+		}
+		schema.Routines = append(schema.Routines, item)
+	}
+	if err := rows.Err(); err != nil || engine != "mysql" && engine != "mariadb" {
+		return err
+	}
+	return loadEvents(ctx, db, schema)
+}
+
+// loadEvents lists MySQL and MariaDB scheduled events as routines of kind
+// "event", the way Workbench and DBeaver list them beside procedures. A user
+// without the EVENT privilege sees none, which is not an error.
+func loadEvents(ctx context.Context, db *sql.DB, schema *Schema) error {
+	rows, err := db.QueryContext(ctx, "SELECT CAST(event_schema AS CHAR),CAST(event_name AS CHAR) FROM information_schema.events WHERE event_schema=DATABASE() ORDER BY event_name")
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		item := Routine{Kind: "event"}
+		if err := rows.Scan(&item.Schema, &item.Name); err != nil {
 			return err
 		}
 		schema.Routines = append(schema.Routines, item)

@@ -83,8 +83,9 @@ below for exact limits.
   UPDATE statements and apply them like any query.
 - **CSV import** — import a CSV file into a table in one transaction, with a
   preview and column mapping.
-- **Schema browser** — schemas, tables, views, routines, triggers, columns
-  and indexes, with quick actions to open a table or copy names.
+- **Schema browser** — schemas, tables, views, routines, triggers, MySQL and
+  MariaDB events, columns and indexes, with quick actions to open a table,
+  show an object's definition or copy names.
 - **Notebooks** — Markdown notes and SQL cells together, encrypted and saved
   automatically. Export as Markdown or as a SQL script. **Save** in the
   editor adds the current query to a notebook; a cell opens in a new editor

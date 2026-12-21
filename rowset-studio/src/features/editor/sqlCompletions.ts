@@ -109,7 +109,8 @@ export function buildSqlCompletions(schema?: SchemaInfo, databases: string[] = [
         (foreignKeys[target] ??= []).push({ column: targetColumn, table: qualifiedKey, toColumn: column.name });
       }
     }
-    routines.push(...(schemaNode.routines ?? []));
+    // An event is not callable, so it is no completion.
+    routines.push(...(schemaNode.routines ?? []).filter(routine => routine.kind !== "event"));
   }
   for (const [key, table] of unqualified) {
     if (!table) continue;
