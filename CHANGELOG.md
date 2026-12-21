@@ -17,6 +17,9 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
   its result sets were discarded.
 - MySQL and MariaDB scheduled events appear in the schema browser under
   Events, with their `SHOW CREATE EVENT` definition.
+- ClickHouse data skipping indexes (`ALTER TABLE … ADD INDEX`) appear with
+  the table's indexes, with their type (bloom_filter, minmax, …); only the
+  sorting key was listed.
 - A panic while reading optional schema metadata (indexes, routines,
   triggers…) now becomes a metadata warning instead of stopping Rowset.
 

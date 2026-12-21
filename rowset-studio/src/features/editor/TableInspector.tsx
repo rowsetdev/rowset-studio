@@ -123,10 +123,11 @@ export default function TableInspector({ engine, schemaName, table, connectionId
     {section === "Indexes" && <div className="space-y-3">
       {canManage && <button className={secondary} onClick={() => { setCreating(value => !value); setPreview(""); }}>{creating ? "Close index builder" : "Create index SQL…"}</button>}
       {loading && <p className="text-xs text-slate-500">Loading indexes…</p>}
-      {!mongo && (table.indexes ?? []).filter(index => `${index.name} ${index.columns?.join(" ") ?? ""} ${index.includedColumns?.join(" ") ?? ""} ${index.filter ?? ""}`.toLowerCase().includes(search)).map(index => <div key={index.name} className={box}>
+      {!mongo && (table.indexes ?? []).filter(index => `${index.name} ${index.columns?.join(" ") ?? ""} ${index.includedColumns?.join(" ") ?? ""} ${index.filter ?? ""} ${index.method ?? ""}`.toLowerCase().includes(search)).map(index => <div key={index.name} className={box}>
         <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-mono text-[13px] font-medium">{index.name}</h3><span className="text-xs text-slate-500">{index.primary ? "PRIMARY KEY" : index.unique ? "UNIQUE" : "INDEX"}</span></div>
         <p className="mt-2 whitespace-pre-wrap font-mono text-xs">({index.columns?.join(", ") || "Key columns not reported"})</p>
         {!!index.includedColumns?.length && <p className="mt-2 font-mono text-xs">INCLUDE ({index.includedColumns.join(", ")})</p>}
+        {index.method && <p className="mt-2 font-mono text-xs">TYPE {index.method}</p>}
         {index.filter && <p className="mt-2 whitespace-pre-wrap font-mono text-xs">WHERE {index.filter}</p>}
         {canManage && !index.primary && (engine !== "sqlite" || !index.name.startsWith("sqlite_autoindex_")) && <button onClick={() => { setCreating(false); setPreview(dropIndexSQL(engine, schemaName, table.name, index.name)); }} className="mt-3 text-xs text-slate-500 underline hover:text-rose-600">Preview DROP INDEX SQL…</button>}
       </div>)}

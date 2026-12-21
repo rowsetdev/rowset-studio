@@ -185,7 +185,8 @@ func runFeatureTour(t *testing.T, engine tourEngine) {
 		}
 		found := false
 		for _, index := range table.Indexes {
-			found = found || index.Name == "tour_items_name"
+			// A ClickHouse data skipping index reports its type.
+			found = found || index.Name == "tour_items_name" && (engine.name != "clickhouse" || index.Method == "bloom_filter")
 		}
 		if !found {
 			t.Errorf("index not in the schema: %+v", table.Indexes)
@@ -260,7 +261,8 @@ type tourTable struct {
 		PK   bool   `json:"pk"`
 	} `json:"columns"`
 	Indexes []struct {
-		Name string `json:"name"`
+		Name   string `json:"name"`
+		Method string `json:"method"`
 	} `json:"indexes"`
 }
 

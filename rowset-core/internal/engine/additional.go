@@ -123,6 +123,9 @@ func additionalSchema(ctx context.Context, db *sql.DB, connection Connection) (S
 		if err := loadClickHouseKeys(ctx, db, &result); err != nil {
 			result.Warnings = append(result.Warnings, metadataWarning("primary-key", err))
 		}
+		if err := loadClickHouseSkippingIndexes(ctx, db, &result); err != nil {
+			result.Warnings = append(result.Warnings, metadataWarning("data skipping index", err))
+		}
 	}
 	return result, nil
 }
@@ -277,6 +280,27 @@ func loadClickHouseKeys(ctx context.Context, db *sql.DB, result *Schema) error {
 		result.Indexes[key] = append(result.Indexes[key], Index{Name: "primary key", Columns: columns, Unique: true, Primary: true})
 	}
 	return keyRows.Err()
+}
+
+// loadClickHouseSkippingIndexes adds a table's data skipping indexes (ALTER
+// TABLE ... ADD INDEX), which ClickHouse keeps apart from the sorting key.
+// The expression stands in the column list, as it does for an expression
+// index elsewhere, and the index type is its method.
+func loadClickHouseSkippingIndexes(ctx context.Context, db *sql.DB, result *Schema) error {
+	rows, err := db.QueryContext(ctx, `SELECT database,table,name,expr,type_full FROM system.data_skipping_indices WHERE database=currentDatabase() ORDER BY database,table,name`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var schemaName, table, name, expression, kind string
+		if err := rows.Scan(&schemaName, &table, &name, &expression, &kind); err != nil {
+			return err
+		}
+		key := tableKey(schemaName, table)
+		result.Indexes[key] = append(result.Indexes[key], Index{Name: name, Columns: []string{expression}, Method: kind})
+	}
+	return rows.Err()
 }
 
 func sqliteSchema(ctx context.Context, db *sql.DB, result Schema) (Schema, error) {

@@ -47,6 +47,7 @@ export interface IndexInfo {
   columns: string[];
   includedColumns?: string[];
   filter?: string;
+  method?: string; // index type other than the default, e.g. ClickHouse bloom_filter
   unique?: boolean;
   primary?: boolean;
 }

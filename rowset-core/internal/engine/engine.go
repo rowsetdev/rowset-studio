@@ -148,8 +148,11 @@ type Index struct {
 	Columns         []string `json:"columns"`
 	IncludedColumns []string `json:"includedColumns,omitempty"`
 	Filter          string   `json:"filter,omitempty"`
-	Unique          bool     `json:"unique"`
-	Primary         bool     `json:"primary"`
+	// Method names an index type other than the engine's default, such as
+	// a ClickHouse data skipping index's bloom_filter or minmax.
+	Method  string `json:"method,omitempty"`
+	Unique  bool   `json:"unique"`
+	Primary bool   `json:"primary"`
 }
 type Routine struct{ Schema, Name, Kind string }
 type Sequence struct{ Schema, Name string }
