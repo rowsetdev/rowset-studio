@@ -75,7 +75,7 @@ func TestLiveMSSQLCompositeFKAndCoveringIndexDDL(t *testing.T) {
 			index = item
 		}
 	}
-	if index == nil || !reflect.DeepEqual(index.Columns, []string{"a", "b"}) || !reflect.DeepEqual(index.IncludedColumns, []string{"payload"}) || !strings.Contains(strings.ToLower(index.Filter), "flag") {
+	if index == nil || !reflect.DeepEqual(index.Columns, []string{"a DESC", "b"}) || !reflect.DeepEqual(index.IncludedColumns, []string{"payload"}) || !strings.Contains(strings.ToLower(index.Filter), "flag") {
 		t.Fatalf("index metadata: %#v", index)
 	}
 	ddl, err := m.ObjectDDL(ctx, c, "table", "dbo", "rowset_meta_child")
