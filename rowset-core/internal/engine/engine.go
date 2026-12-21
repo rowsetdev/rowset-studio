@@ -947,7 +947,10 @@ func ReturnsRows(query string) bool {
 		return false
 	}
 	switch strings.ToUpper(fields[0]) {
-	case "SELECT", "WITH", "SHOW", "EXPLAIN", "DESCRIBE", "DESC", "PRAGMA", "EXEC", "EXECUTE", "VALUES":
+	// CALL runs a procedure whose SELECTs (MySQL, MariaDB) or INOUT
+	// parameters (PostgreSQL) come back as results; run as a command, they
+	// were read and thrown away.
+	case "SELECT", "WITH", "SHOW", "EXPLAIN", "DESCRIBE", "DESC", "PRAGMA", "EXEC", "EXECUTE", "VALUES", "CALL":
 		return true
 	default:
 		return strings.Contains(strings.ToUpper(query), " RETURNING ") || strings.HasSuffix(strings.ToUpper(query), " RETURNING")

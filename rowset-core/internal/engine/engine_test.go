@@ -23,7 +23,7 @@ func TestConnectionStringsDoNotLoseCredentials(t *testing.T) {
 }
 
 func TestStatementResultClassification(t *testing.T) {
-	for _, query := range []string{"SELECT 1", "with x as (select 1) select * from x", "SHOW TABLES", "UPDATE x SET y=1 RETURNING y"} {
+	for _, query := range []string{"SELECT 1", "with x as (select 1) select * from x", "SHOW TABLES", "UPDATE x SET y=1 RETURNING y", "CALL report_totals()", "call shop.p(1)"} {
 		if !returnsRows(query) {
 			t.Fatalf("should return rows: %s", query)
 		}

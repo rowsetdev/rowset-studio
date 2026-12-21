@@ -12,6 +12,9 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
   result. On PostgreSQL a script with two SELECTs failed with "cannot insert
   multiple commands into a prepared statement", and on other engines only the
   first result of a batch was shown.
+- `CALL` shows a procedure's results in Studio and the shell (MySQL and
+  MariaDB SELECTs, PostgreSQL INOUT parameters). It ran as a command and
+  its result sets were discarded.
 - MySQL and MariaDB scheduled events appear in the schema browser under
   Events, with their `SHOW CREATE EVENT` definition.
 - A panic while reading optional schema metadata (indexes, routines,

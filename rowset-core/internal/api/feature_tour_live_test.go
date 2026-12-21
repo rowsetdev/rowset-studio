@@ -221,7 +221,7 @@ func runFeatureTour(t *testing.T, engine tourEngine) {
 		})
 	}
 	if engine.name == "mysql" || engine.name == "mariadb" {
-		t.Run("events", func(t *testing.T) {
+		t.Run("procedures and events", func(t *testing.T) {
 			c.do(t, "POST", "/api/connections/"+id+"/query", map[string]any{"sql": "DROP EVENT IF EXISTS tour_cleanup", "database": queryDB})
 			run(t, "CREATE EVENT tour_cleanup ON SCHEDULE EVERY 1 DAY DISABLE DO DELETE FROM tour_items WHERE qty < 0")
 			t.Cleanup(func() {
@@ -231,6 +231,15 @@ func runFeatureTour(t *testing.T, engine tourEngine) {
 			code, _, raw := c.do(t, "GET", "/api/connections/"+id+"/schema?"+query.Encode(), nil)
 			if code != http.StatusOK || !strings.Contains(string(raw), `{"kind":"event","name":"tour_cleanup"}`) {
 				t.Fatalf("event not in the schema: %d %.600s", code, raw)
+			}
+			// A procedure's SELECTs come back as results, both of them.
+			c.do(t, "POST", "/api/connections/"+id+"/query", map[string]any{"sql": "DROP PROCEDURE IF EXISTS tour_report", "database": queryDB})
+			run(t, "CREATE PROCEDURE tour_report() BEGIN SELECT COUNT(*) AS n FROM tour_items; SELECT MAX(id) AS top FROM tour_items; END")
+			t.Cleanup(func() {
+				c.do(t, "POST", "/api/connections/"+id+"/query", map[string]any{"sql": "DROP PROCEDURE IF EXISTS tour_report", "database": queryDB})
+			})
+			if code, rows, complete := c.stream(t, id, map[string]any{"sql": "CALL tour_report()", "database": queryDB}); code != http.StatusOK || rows != 2 || complete["error"] != nil {
+				t.Fatalf("CALL results: %d, %d rows, %v", code, rows, complete)
 			}
 			ddl := url.Values{"kind": {"event"}, "name": {"tour_cleanup"}, "database": {queryDB}}
 			code, _, raw = c.do(t, "GET", "/api/connections/"+id+"/ddl?"+ddl.Encode(), nil)
