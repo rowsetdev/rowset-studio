@@ -68,6 +68,9 @@ func cassandraSession(ctx context.Context, connection Connection, keyspace strin
 		cluster.Dialer = cassandraSSHDialer{client: tunnel}
 	}
 	session, err := cluster.CreateSession()
+	if err != nil && cluster.Keyspace != "" && errors.Is(err, gocql.ErrNoConnectionsStarted) {
+		err = cassandraMissingKeyspace(cluster, err)
+	}
 	if err != nil {
 		if tunnel != nil {
 			_ = tunnel.Close()
@@ -81,6 +84,27 @@ func cassandraSession(ctx context.Context, connection Connection, keyspace strin
 		}
 	}
 	return session, cleanup, nil
+}
+
+// cassandraMissingKeyspace names a keyspace that does not exist: gocql only
+// says "no connections were made when creating the session", which reads
+// like a network problem.
+func cassandraMissingKeyspace(cluster *gocql.ClusterConfig, original error) error {
+	keyspace := cluster.Keyspace
+	cluster.Keyspace = ""
+	defer func() { cluster.Keyspace = keyspace }()
+	session, err := cluster.CreateSession()
+	if err != nil {
+		return original
+	}
+	defer session.Close()
+	var name string
+	switch err := session.Query("SELECT keyspace_name FROM system_schema.keyspaces WHERE keyspace_name = ?", keyspace).Scan(&name); {
+	case errors.Is(err, gocql.ErrNotFound):
+		return fmt.Errorf("keyspace %q does not exist: create it, or pick another keyspace", keyspace)
+	default:
+		return original
+	}
 }
 
 func cassandraTest(ctx context.Context, connection Connection) error {

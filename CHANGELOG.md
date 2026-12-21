@@ -22,7 +22,8 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
   column selected twice and tuple columns no longer come back empty. CSV
   exports write collections as JSON and NULL as an empty cell. The table
   definition keeps frozen<…> types and STATIC columns and lists the table's
-  secondary indexes; regular columns show as nullable.
+  secondary indexes; regular columns show as nullable. A connection whose
+  keyspace does not exist says so instead of "no connections were made".
 - Redis and Valkey: a TLS connection to a server without TLS now fails in
   20s with "set the connection's TLS mode to disable" instead of hanging for
   the query timeout with "context deadline exceeded"; doubles such as

@@ -113,3 +113,21 @@ func TestLiveCassandraDefinitionKeepsFrozenStaticAndIndexes(t *testing.T) {
 	}
 	_, _ = manager.CassandraQuery(ctx, c, CassandraQueryInput{Keyspace: "rowset_probe", Query: "DROP TABLE rowset_probe.ddl_shape_copy", Limit: 1})
 }
+
+func TestLiveCassandraNamesAMissingKeyspace(t *testing.T) {
+	host := os.Getenv("ROWSET_TEST_CASSANDRA_HOST")
+	if host == "" {
+		t.Skip("cassandra test server not configured")
+	}
+	port, err := parsePort(os.Getenv("ROWSET_TEST_CASSANDRA_PORT"))
+	if err != nil {
+		port = 9042
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	c := Connection{ID: "cassandra", Engine: "cassandra", Host: host, Port: port, TLS: TLSSettings{Mode: TLSDisable}}
+	_, err = NewManager().CassandraQuery(ctx, c, CassandraQueryInput{Keyspace: "rowset_no_such_keyspace", Query: "SELECT now() FROM system.local", Limit: 1})
+	if err == nil || !strings.Contains(err.Error(), `keyspace "rowset_no_such_keyspace" does not exist`) {
+		t.Fatalf("error = %v", err)
+	}
+}
