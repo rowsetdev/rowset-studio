@@ -10,6 +10,7 @@
     "test:e2e": "node e2e/desktop.mjs",
     "test:e2e:data-compare": "node e2e/data-compare.mjs",
     "test:e2e:script-results": "node e2e/script-results.mjs",
+    "test:e2e:plan-sqlserver": "node e2e/plan-sqlserver.mjs",
     "test:e2e:idle": "node e2e/idle.mjs",
     "test:e2e:postgres": "node e2e/postgres.mjs",
     "test:e2e:mysql": "node e2e/mysql.mjs",

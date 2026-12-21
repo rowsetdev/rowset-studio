@@ -6,6 +6,14 @@
    ============================================================ */
 import { attr, numAttr, child, childrenOf, scoped, childRelOps, esc, fmtNum, fmtInt, opCategory } from '../util.js';
 
+/* ShowPlanXML writes names as T-SQL delimited identifiers: [name], with a
+   literal ] doubled. Read the name back, and quote it again for SQL. */
+function unbracket(name){
+  const s = name==null ? '' : String(name);
+  return s.length>=2 && s[0]==='[' && s[s.length-1]===']' ? s.slice(1,-1).replace(/\]\]/g,']') : s;
+}
+function bracket(name){ return '[' + String(name).replace(/\]/g,']]') + ']'; }
+
 /* ---------- build node model from a RelOp ---------- */
 function buildNode(relop){
   const phys = attr(relop,'PhysicalOp');
@@ -44,9 +52,9 @@ function buildNode(relop){
   // object (table / index)
   const obj = scoped(relop,'Object')[0];
   if(obj){
-    node.objTable = (attr(obj,'Table')||'').replace(/[\[\]]/g,'');
-    node.objIndex = (attr(obj,'Index')||'').replace(/[\[\]]/g,'');
-    node.objSchema = (attr(obj,'Schema')||'').replace(/[\[\]]/g,'');
+    node.objTable = unbracket(attr(obj,'Table'));
+    node.objIndex = unbracket(attr(obj,'Index'));
+    node.objSchema = unbracket(attr(obj,'Schema'));
   }
   return node;
 }
@@ -73,12 +81,12 @@ function detectWarnings(root, stmtFindings){
     if(w){
       for(const c of w.children){
         const ln = c.localName;
-        if(ln==='SpillToTempDb'){ n.warnings.push('crit'); stmtFindings.push({sev:'crit',node:n,title:'Spill to tempdb',msg:(n.phys||'Operator')+' spilled to tempdb (level '+(attr(c,'SpillLevel')||'?')+') — memory grant too small.'}); }
-        else if(ln==='SortSpillDetails'||ln==='HashSpillDetails'){ n.warnings.push('crit'); stmtFindings.push({sev:'crit',node:n,title:'Operator spill',msg:(n.phys||'Operator')+' spilled working data to disk.'}); }
-        else if(ln==='ColumnsWithNoStatistics'){ n.warnings.push('warn'); stmtFindings.push({sev:'warn',node:n,title:'Columns with no statistics',msg:'Optimizer is guessing — missing column statistics on '+(n.objTable||'a table')+'.'}); }
+        if(ln==='SpillToTempDb'){ n.warnings.push('crit'); stmtFindings.push({sev:'crit',node:n,title:'Spill to tempdb',msg:esc(n.phys||'Operator')+' spilled to tempdb (level '+esc(attr(c,'SpillLevel')||'?')+') — memory grant too small.'}); }
+        else if(ln==='SortSpillDetails'||ln==='HashSpillDetails'){ n.warnings.push('crit'); stmtFindings.push({sev:'crit',node:n,title:'Operator spill',msg:esc(n.phys||'Operator')+' spilled working data to disk.'}); }
+        else if(ln==='ColumnsWithNoStatistics'){ n.warnings.push('warn'); stmtFindings.push({sev:'warn',node:n,title:'Columns with no statistics',msg:'Optimizer is guessing — missing column statistics on '+esc(n.objTable||'a table')+'.'}); }
         else if(ln==='NoJoinPredicate'){ n.warnings.push('crit'); stmtFindings.push({sev:'crit',node:n,title:'No join predicate',msg:'Cartesian product — join has no predicate.'}); }
         else if(ln==='PlanAffectingConvert'){ n.warnings.push('warn'); stmtFindings.push({sev:'warn',node:n,title:'Plan-affecting conversion',msg:esc(attr(c,'Expression')||'Implicit conversion may prevent index seeks.')}); }
-        else { n.warnings.push('warn'); stmtFindings.push({sev:'warn',node:n,title:ln,msg:'Operator warning: '+ln}); }
+        else { n.warnings.push('warn'); stmtFindings.push({sev:'warn',node:n,title:ln,msg:'Operator warning: '+esc(ln)}); }
       }
     }
 
@@ -92,7 +100,7 @@ function detectWarnings(root, stmtFindings){
           n.warnings.push('warn');
           stmtFindings.push({sev: (ratio>=100||ratio<=0.01)?'crit':'warn', node:n,
             title:'Cardinality misestimate',
-            msg:(n.phys||'Operator')+' on '+(n.objTable||'?')+': estimated '+fmtNum(est)+' rows/exec, actual '+fmtNum(actPer)+' ('+(ratio>=1?ratio.toFixed(0)+'× high':(1/ratio).toFixed(0)+'× low')+').'});
+            msg:esc(n.phys||'Operator')+' on '+esc(n.objTable||'?')+': estimated '+fmtNum(est)+' rows/exec, actual '+fmtNum(actPer)+' ('+(ratio>=1?ratio.toFixed(0)+'× high':(1/ratio).toFixed(0)+'× low')+').'});
         }
       }
     }
@@ -101,47 +109,47 @@ function detectWarnings(root, stmtFindings){
     if(n.estRowsRead!=null && n.estRows!=null && n.estRowsRead > n.estRows*10 && n.estRowsRead>1000){
       n.warnings.push('warn');
       stmtFindings.push({sev:'warn',node:n,title:'Residual / read amplification',
-        msg:(n.phys||'Operator')+' on '+(n.objTable||'?')+' reads ~'+fmtNum(n.estRowsRead)+' rows but returns ~'+fmtNum(n.estRows)+' — predicate not fully covered by the index.'});
+        msg:esc(n.phys||'Operator')+' on '+esc(n.objTable||'?')+' reads ~'+fmtNum(n.estRowsRead)+' rows but returns ~'+fmtNum(n.estRows)+' — predicate not fully covered by the index.'});
     }
     if(n.actRowsRead!=null && n.actRows!=null && n.actRowsRead > n.actRows*10 && n.actRowsRead>10000){
       if(!n.warnings.length) n.warnings.push('warn');
       stmtFindings.push({sev:'warn',node:n,title:'Read amplification (actual)',
-        msg:(n.phys||'Operator')+' on '+(n.objTable||'?')+' actually read '+fmtNum(n.actRowsRead)+' rows to return '+fmtNum(n.actRows)+'.'});
+        msg:esc(n.phys||'Operator')+' on '+esc(n.objTable||'?')+' actually read '+fmtNum(n.actRowsRead)+' rows to return '+fmtNum(n.actRows)+'.'});
     }
 
     // heavy I/O
     if(n.actReads!=null && n.actReads > 100000){
       n.warnings.push(n.actReads>1000000?'crit':'warn');
       stmtFindings.push({sev:n.actReads>1000000?'crit':'warn',node:n,title:'Expensive I/O',
-        msg:(n.phys||'Operator')+' on '+(n.objTable||'?')+' did '+fmtInt(n.actReads)+' logical reads'+(n.actExec>1?' across '+fmtInt(n.actExec)+' executions':'')+'.'});
+        msg:esc(n.phys||'Operator')+' on '+esc(n.objTable||'?')+' did '+fmtInt(n.actReads)+' logical reads'+(n.actExec>1?' across '+fmtInt(n.actExec)+' executions':'')+'.'});
     }
 
     // key/RID lookup
     if(opCategory(n.phys)==='lookup'){
       n.warnings.push('warn');
-      stmtFindings.push({sev:'warn',node:n,title:'Key / RID lookup',msg:'Lookup on '+(n.objTable||'?')+' — a covering index could remove it.'});
+      stmtFindings.push({sev:'warn',node:n,title:'Key / RID lookup',msg:'Lookup on '+esc(n.objTable||'?')+' — a covering index could remove it.'});
     }
   });
 
   // estimated-vs-actual join type switch (adaptive)
   eachNode(root, n=>{
     if(n.actJoinType && n.phys && n.phys.includes('Adaptive')){
-      stmtFindings.push({sev:'info',node:n,title:'Adaptive join resolved to '+n.actJoinType,msg:'Optimizer chose '+n.actJoinType+' at runtime.'});
+      stmtFindings.push({sev:'info',node:n,title:'Adaptive join resolved to '+n.actJoinType,msg:'Optimizer chose '+esc(n.actJoinType)+' at runtime.'});
     }
   });
 }
 
 /* ---------- missing-index CREATE script (ix_dbaops_ prefix) ---------- */
 function missingIndexSql(idx){
-  const schema = (idx.getAttribute('Schema')||'[dbo]').replace(/[\[\]]/g,'');
-  const table  = (idx.getAttribute('Table')||'').replace(/[\[\]]/g,'');
+  const schema = unbracket(idx.getAttribute('Schema')||'[dbo]');
+  const table  = unbracket(idx.getAttribute('Table'));
   const eq=[], ineq=[], inc=[];
   [...idx.getElementsByTagName('*')].forEach(grp=>{
     if(grp.localName!=='ColumnGroup') return;
     const usage = grp.getAttribute('Usage');
     [...grp.getElementsByTagName('*')].forEach(c=>{
       if(c.localName!=='Column') return;
-      const n = (c.getAttribute('Name')||'').replace(/[\[\]]/g,'');
+      const n = unbracket(c.getAttribute('Name'));
       if(!n) return;
       if(usage==='EQUALITY') eq.push(n);
       else if(usage==='INEQUALITY') ineq.push(n);
@@ -151,9 +159,9 @@ function missingIndexSql(idx){
   const keys = [...eq, ...ineq];
   if(!table || !keys.length) return null;
   const name = 'ix_dbaops_' + table + '_' + keys.join('_');
-  let sql = 'CREATE NONCLUSTERED INDEX [' + name + ']\n'
-          + '    ON [' + schema + '].[' + table + '] (' + keys.map(k=>'['+k+']').join(', ') + ')';
-  if(inc.length) sql += '\n    INCLUDE (' + inc.map(k=>'['+k+']').join(', ') + ')';
+  let sql = 'CREATE NONCLUSTERED INDEX ' + bracket(name) + '\n'
+          + '    ON ' + bracket(schema) + '.' + bracket(table) + ' (' + keys.map(bracket).join(', ') + ')';
+  if(inc.length) sql += '\n    INCLUDE (' + inc.map(bracket).join(', ') + ')';
   sql += ';';
   return sql;
 }
@@ -193,7 +201,7 @@ export function parsePlan(text){
         const idx = [...g.getElementsByTagName('*')].find(e=>e.localName==='MissingIndex');
         if(!idx) return;
         const sql = missingIndexSql(idx);
-        const tbl = (idx.getAttribute('Table')||'').replace(/[\[\]]/g,'');
+        const tbl = unbracket(idx.getAttribute('Table'));
         findings.unshift({ sev:'crit', node:null,
           title:'Missing index ('+impact+'% estimated improvement)',
           msg:'SQL Server suggests a new nonclustered index on '+esc(tbl)+'. Review selectivity before creating it in production:',
