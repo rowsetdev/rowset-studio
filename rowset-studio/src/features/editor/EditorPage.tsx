@@ -576,7 +576,7 @@ function EditorWorkspace({ snapshot, initial }: { snapshot: WorkspaceSnapshot; i
           endedAt: Date.now(),
           message,
           messageError: false,
-          ...(sets ? { results: sets.map(set => ({ sql, status: "success" as const, data: set, message })), activeResult: 0 } : {}),
+          ...(sets && !script ? { results: sets.map(set => ({ sql, status: "success" as const, data: set, message })), activeResult: 0 } : {}),
         });
         lastOutcome.current[tabId] = { status: "success", data: res, message };
         if (tx) setPendingStatements(current => ({ ...current, [tabId]: (current[tabId] ?? 0) + 1 }));
@@ -779,6 +779,7 @@ function EditorWorkspace({ snapshot, initial }: { snapshot: WorkspaceSnapshot; i
     catch (error) { setActiveMessage((error as Error).message, true); setBottomTab("messages"); return; }
     scripts.current[tabId] = true;
     const results: StatementResult[] = [];
+    let succeeded = 0, completed = 0;
     patchRun(tabId, { results: [], activeResult: 0 });
     try {
       for (const statement of statements) {
@@ -787,15 +788,20 @@ function EditorWorkspace({ snapshot, initial }: { snapshot: WorkspaceSnapshot; i
         const ok = await execute(statement.sql, true);
         const outcome = lastOutcome.current[tabId];
         if (!outcome || !mounted.current) break;
-        results.push({ sql: statement.sql, ...outcome });
+        completed++;
+        if (outcome.status === "success") succeeded++;
+        // One T-SQL batch may produce several result sets. Keep them all
+        // when collecting the results of several GO-separated batches too.
+        if (outcome.status === "success" && outcome.data?.more?.length) {
+          results.push(...[outcome.data, ...outcome.data.more].map(data => ({ sql: statement.sql, ...outcome, data })));
+        } else results.push({ sql: statement.sql, ...outcome });
         patchRun(tabId, { results: [...results], activeResult: results.length - 1 });
         if (!ok) break;
       }
     } finally { delete scripts.current[tabId]; }
     if (!mounted.current || results.length === 0) return;
-    const succeeded = results.filter(result => result.status === "success").length;
     const last = results[results.length - 1];
-    const summary = `${succeeded} of ${statements.length} statement(s) succeeded${results.length < statements.length ? `; stopped at statement ${results.length}` : ""}.`;
+    const summary = `${succeeded} of ${statements.length} statement(s) succeeded${completed < statements.length ? `; stopped at statement ${completed}` : ""}.`;
     patchRun(tabId, { message: last.status === "success" ? summary : `${summary}\n${last.message}`, messageError: last.status === "error" });
   }
 
