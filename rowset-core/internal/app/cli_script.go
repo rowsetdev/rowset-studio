@@ -75,14 +75,20 @@ func (sets *cliResultSets) readFrom(contentType string, body io.Reader) error {
 	return scanner.Err()
 }
 
-// runSQLScript runs a script the way Studio's editor does: statement by
+// runScript runs a script the way Studio's editor does: statement by
 // statement (T-SQL batch by batch), stopping at the first that fails. One
 // request with the whole script failed on PostgreSQL as soon as two
 // statements returned rows, and showed only the first result elsewhere.
 // The first result comes back with the others in More; on an error, the
 // results of the statements before it come back with it.
-func (s *cliSession) runSQLScript(ctx context.Context, path, engine, database, sql string, maxRows int) (cliResult, error) {
-	statements, err := sqlguard.SplitScript(sqlguard.DialectForEngine(engine), sql)
+func (s *cliSession) runScript(ctx context.Context, path, engine, database, sql string, maxRows int) (cliResult, error) {
+	var statements []string
+	var err error
+	if engine == "cassandra" {
+		statements, err = sqlguard.SplitCQLScript(sql)
+	} else {
+		statements, err = sqlguard.SplitScript(sqlguard.DialectForEngine(engine), sql)
+	}
 	if err != nil || len(statements) == 0 {
 		// The service reports what it cannot read better than a guess here.
 		statements = []string{sql}
@@ -90,10 +96,18 @@ func (s *cliSession) runSQLScript(ctx context.Context, path, engine, database, s
 	var all cliResultSets
 	for index, statement := range statements {
 		var sets cliResultSets
-		err = s.postCLIQuery(ctx, path, map[string]any{"sql": statement, "database": database, "maxRows": maxRows}, &sets)
-		for _, set := range sets {
+		body := map[string]any{"sql": statement, "database": database, "maxRows": maxRows}
+		if engine == "cassandra" {
+			body = map[string]any{"query": statement, "keyspace": database, "limit": maxRows}
+		}
+		err = s.postCLIQuery(ctx, path, body, &sets)
+		for index := range sets {
+			set := &sets[index]
 			if err == nil && set.Error != "" {
 				err = errors.New(set.Error)
+			}
+			if engine == "cassandra" {
+				set.RowCount = max(int64(len(set.Rows)), set.RowsAffected)
 			}
 		}
 		all = append(all, sets...)

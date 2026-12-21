@@ -24,6 +24,9 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
   definition keeps frozen<…> types and STATIC columns and lists the table's
   secondary indexes; regular columns show as nullable. A connection whose
   keyspace does not exist says so instead of "no connections were made".
+  `rowset query` and the shell run a CQL script statement by statement,
+  keeping BEGIN BATCH … APPLY BATCH whole; they refused more than one
+  statement.
 - Redis and Valkey: a TLS connection to a server without TLS now fails in
   20s with "set the connection's TLS mode to disable" instead of hanging for
   the query timeout with "context deadline exceeded"; doubles such as

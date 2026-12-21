@@ -284,7 +284,8 @@ browser or terminal.
 | `rowset --version` | print the version |
 
 A script of several statements runs the way Studio's Run all does: statement
-by statement (on SQL Server, batch by batch between `GO` lines), stopping at
+by statement (on SQL Server, batch by batch between `GO` lines; on Cassandra a
+BEGIN BATCH … APPLY BATCH stays one statement), stopping at
 the first one that fails. Every result is printed, including each result of
 a batch that returns several; `--format json` puts the results after the first
 in `more`. The results of the statements before a failure are printed before

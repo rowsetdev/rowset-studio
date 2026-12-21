@@ -335,25 +335,14 @@ func (s *cliSession) query(ctx context.Context, connection cliConnection, databa
 	if (connection.Engine == "redis" || connection.Engine == "valkey") && !strings.HasPrefix(strings.TrimSpace(sql), "{") {
 		return s.redisShell(ctx, path, database, sql, maxRows)
 	}
-	var input any
 	switch connection.Engine {
 	case "cassandra":
-		path += "/cassandra/query"
-		input = map[string]any{"query": sql, "keyspace": database, "limit": maxRows}
+		return s.runScript(ctx, path+"/cassandra/query", connection.Engine, database, sql, maxRows)
 	case "mongodb", "redis", "valkey", "elasticsearch":
 		return s.queryDocuments(ctx, path, connection.Engine, database, sql, maxRows)
 	default:
-		return s.runSQLScript(ctx, path+"/query", connection.Engine, database, sql, maxRows)
+		return s.runScript(ctx, path+"/query", connection.Engine, database, sql, maxRows)
 	}
-	var result cliResult
-	err := s.postCLIQuery(ctx, path, input, &result)
-	if err == nil && result.Error != "" {
-		err = errors.New(result.Error)
-	}
-	if connection.Engine == "cassandra" {
-		result.RowCount = max(int64(len(result.Rows)), result.RowsAffected)
-	}
-	return result, err
 }
 
 func (s *cliSession) postCLIQuery(ctx context.Context, path string, input, output any) error {

@@ -1,6 +1,9 @@
 package sqlguard
 
-import "strings"
+import (
+	"regexp"
+	"strings"
+)
 
 // SplitScript cuts a script into what a client runs one at a time, the way
 // Studio's editor does: T-SQL into the batches between GO lines, every other
@@ -54,3 +57,39 @@ func splitBatches(sql string) ([]string, error) {
 	add(len(sql))
 	return result, nil
 }
+
+// SplitCQLScript cuts a CQL script into its statements, keeping each
+// BEGIN [UNLOGGED|COUNTER] BATCH … APPLY BATCH whole, as Studio's editor does.
+func SplitCQLScript(cql string) ([]string, error) {
+	pieces, err := splitStatements(DialectGeneric, cql)
+	if err != nil {
+		return nil, err
+	}
+	var result []string
+	batch := ""
+	for _, piece := range pieces {
+		if batch == "" && !cqlBatchStart.MatchString(piece) {
+			result = append(result, piece)
+			continue
+		}
+		if batch != "" {
+			batch += " "
+		}
+		batch += strings.TrimSpace(piece)
+		if !strings.HasSuffix(batch, ";") {
+			batch += ";"
+		}
+		if cqlBatchEnd.MatchString(batch) {
+			result, batch = append(result, batch), ""
+		}
+	}
+	if batch != "" {
+		result = append(result, batch) // unterminated: the service says why
+	}
+	return result, nil
+}
+
+var (
+	cqlBatchStart = regexp.MustCompile(`(?i)^\s*BEGIN\s+(?:(?:UNLOGGED|COUNTER)\s+)?BATCH\b`)
+	cqlBatchEnd   = regexp.MustCompile(`(?i)\bAPPLY\s+BATCH\s*;?\s*$`)
+)
