@@ -5,6 +5,14 @@ and `scripts/package-macos.sh` stamp it into Studio (sidebar), the `rowset`
 executable and the macOS app. Every change set bumps the patch version and adds
 an entry here; after x.y.99 the next version is x.(y+1).0.
 
+## Unreleased
+
+- `rowset query` and `rowsetsh` run a script statement by statement (SQL
+  Server: batch by batch between `GO` lines), as Studio does, and show every
+  result. On PostgreSQL a script with two SELECTs failed with "cannot insert
+  multiple commands into a prepared statement", and on other engines only the
+  first result of a batch was shown.
+
 ## 0.1.16 — 2026-12-22
 
 - Security: SQL Server execution plans now show object names as text. A table

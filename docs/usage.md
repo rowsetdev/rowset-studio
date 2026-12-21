@@ -281,6 +281,13 @@ browser or terminal.
 | `rowset restart` | restart Core without opening Studio |
 | `rowset --version` | print the version |
 
+A script of several statements runs the way Studio's Run all does: statement
+by statement (on SQL Server, batch by batch between `GO` lines), stopping at
+the first one that fails. Every result is printed, including each result of
+a batch that returns several; `--format json` puts the results after the first
+in `more`. The results of the statements before a failure are printed before
+the error.
+
 **Shutdown Rowset** at the bottom of the sidebar stops the server. On macOS
 the menu-bar icon also offers **Open Rowset** and **Quit**; quitting asks to
 roll back open transactions.

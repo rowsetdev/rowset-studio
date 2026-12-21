@@ -746,21 +746,44 @@ func (s *shellWorkspace) startQuery(tab *shellTab) tea.Cmd {
 			return shellQueryFinished{tab: tab, summary: "Cancelled", marker: "stop"}
 		}
 		var output strings.Builder
-		if err == nil && s.format == "table" && result.displayText != "" {
-			text := result.displayText
-			if connection.Engine == "mongodb" {
-				text = shellHighlightEditorColors(text, text, 0, shellSyntaxColorsFor("mongodb", text))
+		ran := err == nil || len(result.Columns) > 0 || len(result.More) > 0
+		if ran && s.format == "json" {
+			if encodeErr := json.NewEncoder(&output).Encode(result); err == nil {
+				err = encodeErr
 			}
-			output.WriteString(text)
-		} else if err == nil && s.format == "json" {
-			err = json.NewEncoder(&output).Encode(result)
-		} else if err == nil {
-			err = printCLIRows(&output, result.Columns, result.Rows, s.format)
+		} else if ran {
+			// A script shows every result it produced, each with its own
+			// summary line, the way Studio lists one result per statement.
+			sets := result.results()
+			for index, set := range sets {
+				if index > 0 {
+					output.WriteString("\n")
+				}
+				if s.format == "table" && set.displayText != "" {
+					text := set.displayText
+					if connection.Engine == "mongodb" {
+						text = shellHighlightEditorColors(text, text, 0, shellSyntaxColorsFor("mongodb", text))
+					}
+					output.WriteString(text)
+				} else if printErr := printCLIRows(&output, set.Columns, set.Rows, s.format); printErr != nil && err == nil {
+					err = printErr
+				}
+				if len(sets) > 1 {
+					output.WriteString(cliResultSummary(connection.Engine, set) + "\n")
+				}
+			}
 		}
 		if err != nil {
-			return shellQueryFinished{tab: tab, content: terminalCell(err.Error()), summary: "Query failed", marker: "err"}
+			content := terminalCell(err.Error())
+			if output.Len() > 0 {
+				content = strings.TrimSuffix(output.String(), "\n") + "\n" + content
+			}
+			return shellQueryFinished{tab: tab, content: content, summary: "Query failed", marker: "err"}
 		}
 		summary := cliResultSummary(connection.Engine, result)
+		if more := len(result.More); more > 0 {
+			summary = fmt.Sprintf("%d results", more+1)
+		}
 		if result.PolicyNotice != "" {
 			summary += " · " + terminalCell(result.PolicyNotice)
 		} else if result.Truncated {

@@ -55,6 +55,9 @@ type cliResult struct {
 	Truncated            bool     `json:"truncated"`
 	PolicyNotice         string   `json:"policyNotice,omitempty"`
 	Error                string   `json:"error,omitempty"`
+	// More holds the results after the first, from a script of several
+	// statements or a batch that returned several results.
+	More []cliResult `json:"more,omitempty"`
 }
 
 func runCLI(command string, args []string) error {
@@ -289,6 +292,10 @@ func (s *cliSession) request(ctx context.Context, method, path string, input any
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
+	sets, wantsSets := output.(*cliResultSets)
+	if wantsSets {
+		req.Header.Set("Accept", "application/x-ndjson")
+	}
 	res, err := s.client.Do(req)
 	if err != nil {
 		return 0, err
@@ -304,6 +311,9 @@ func (s *cliSession) request(ctx context.Context, method, path string, input any
 	}
 	if output == nil {
 		return res.StatusCode, nil
+	}
+	if wantsSets {
+		return res.StatusCode, sets.readFrom(res.Header.Get("Content-Type"), res.Body)
 	}
 	if writer, ok := output.(io.Writer); ok {
 		if res.Header.Get("X-Rowset-Truncated") == "true" {
@@ -333,8 +343,7 @@ func (s *cliSession) query(ctx context.Context, connection cliConnection, databa
 	case "mongodb", "redis", "valkey", "elasticsearch":
 		return s.queryDocuments(ctx, path, connection.Engine, database, sql, maxRows)
 	default:
-		path += "/query"
-		input = map[string]any{"sql": sql, "database": database, "maxRows": maxRows}
+		return s.runSQLScript(ctx, path+"/query", connection.Engine, database, sql, maxRows)
 	}
 	var result cliResult
 	err := s.postCLIQuery(ctx, path, input, &result)
@@ -575,24 +584,34 @@ func executeCLI(session *cliSession, connection cliConnection, database, source,
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()
 	result, err := session.query(ctx, connection, database, source, maxRows)
-	if err != nil {
+	if err != nil && len(result.Columns) == 0 && len(result.More) == 0 {
 		return err
 	}
+	// The results of the statements that ran are printed before the error
+	// that stopped the script.
 	if format == "json" {
-		return json.NewEncoder(os.Stdout).Encode(result)
-	}
-	if format == "table" && connection.Engine == "mongodb" && result.displayText != "" {
-		fmt.Fprint(os.Stdout, result.displayText)
-	} else if err := printCLIRows(os.Stdout, result.Columns, result.Rows, format); err != nil {
+		if encodeErr := json.NewEncoder(os.Stdout).Encode(result); encodeErr != nil {
+			return encodeErr
+		}
 		return err
 	}
-	fmt.Fprintln(os.Stderr, cliResultSummary(connection.Engine, result))
-	if result.PolicyNotice != "" {
-		fmt.Fprintln(os.Stderr, terminalCell(result.PolicyNotice))
-	} else if result.Truncated {
-		fmt.Fprintln(os.Stderr, "Result was truncated.")
+	for index, set := range result.results() {
+		if index > 0 && format == "table" {
+			fmt.Fprintln(os.Stdout)
+		}
+		if format == "table" && connection.Engine == "mongodb" && set.displayText != "" {
+			fmt.Fprint(os.Stdout, set.displayText)
+		} else if printErr := printCLIRows(os.Stdout, set.Columns, set.Rows, format); printErr != nil {
+			return printErr
+		}
+		fmt.Fprintln(os.Stderr, cliResultSummary(connection.Engine, set))
+		if set.PolicyNotice != "" {
+			fmt.Fprintln(os.Stderr, terminalCell(set.PolicyNotice))
+		} else if set.Truncated {
+			fmt.Fprintln(os.Stderr, "Result was truncated.")
+		}
 	}
-	return nil
+	return err
 }
 
 func exportCLIParquet(session *cliSession, connection cliConnection, database, source, outputPath string) error {
