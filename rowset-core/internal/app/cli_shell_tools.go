@@ -171,12 +171,15 @@ func (tab *shellTab) appendShellText(text string) {
 	// Bound display output; durable query history stays in Core.
 	if len(tab.transcript) > shellScrollbackBytes {
 		cut := len(tab.transcript) - shellScrollbackBytes
-		if newline := strings.IndexByte(tab.transcript[cut:], '\n'); newline >= 0 {
+		newline := strings.IndexByte(tab.transcript[cut:], '\n')
+		if newline >= 0 && strings.TrimSpace(tab.transcript[cut+newline+1:]) != "" {
 			// Copy the retained lines so a large result's backing string can
 			// be released even when only its small tail remains on screen.
 			tab.transcript = strings.Clone(tab.transcript[cut+newline+1:])
 		} else {
 			// Keep whole lines and UTF-8/terminal escape boundaries intact.
+			// The last line alone exceeds the limit (with or without its
+			// trailing newline): say so instead of showing an empty screen.
 			tab.transcript = "Output line exceeds the 2 MiB scrollback limit. Use \\export to save results.\n"
 		}
 	}

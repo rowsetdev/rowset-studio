@@ -325,6 +325,12 @@ func TestShellScrollbackHandlesOversizedLinesAndRetainsRecentUTF8(t *testing.T) 
 	if len(tab.transcript) > shellScrollbackBytes || !strings.Contains(tab.transcript, "scrollback limit") {
 		t.Fatal("an oversized line escaped the display bound")
 	}
+	// A result line is normally followed by blank lines; that must not
+	// leave an empty screen without the notice.
+	tab.appendShellMessage(strings.Repeat("y", shellScrollbackBytes+1))
+	if !strings.Contains(tab.transcript, "scrollback limit") {
+		t.Fatalf("an oversized line ending in a newline vanished without the notice: %q", tab.transcript)
+	}
 	tab.appendShellText(strings.Repeat("older row\n", shellScrollbackBytes/10+1) + "İstanbul · 東京\n")
 	if len(tab.transcript) > shellScrollbackBytes || !strings.HasSuffix(tab.transcript, "İstanbul · 東京\n") {
 		t.Fatal("trimming lost the recent Unicode row")
