@@ -751,7 +751,11 @@ func (s *shellWorkspace) startQuery(tab *shellTab) tea.Cmd {
 		}
 		var output strings.Builder
 		if err == nil && s.format == "table" && result.displayText != "" {
-			output.WriteString(result.displayText)
+			text := result.displayText
+			if connection.Engine == "mongodb" {
+				text = shellHighlightEditorColors(text, text, 0, shellSyntaxColorsFor("mongodb", text))
+			}
+			output.WriteString(text)
 		} else if err == nil && s.format == "json" {
 			err = json.NewEncoder(&output).Encode(result)
 		} else if err == nil {
@@ -760,7 +764,7 @@ func (s *shellWorkspace) startQuery(tab *shellTab) tea.Cmd {
 		if err != nil {
 			return shellQueryFinished{tab: tab, content: terminalCell(err.Error()), summary: "Query failed", marker: "err"}
 		}
-		summary := fmt.Sprintf("%d rows · %d ms", result.RowCount, result.DurationMS)
+		summary := cliResultSummary(connection.Engine, result)
 		if result.PolicyNotice != "" {
 			summary += " · " + terminalCell(result.PolicyNotice)
 		} else if result.Truncated {
@@ -1001,15 +1005,40 @@ func (s *shellWorkspace) pickerView(height int) []string {
 	return lines
 }
 
-func shellPrompt(tab *shellTab) string {
-	database := shellDatabaseLabel(tab.connection.Engine, tab.database)
-	if database == "" {
-		database = tab.connection.Name
+func shellPrompt(tab *shellTab) string { return shellPromptWidth(tab, 0) }
+
+func shellPromptWidth(tab *shellTab, width int) string {
+	name := terminalCell(tab.connection.Name)
+	engine := terminalCell(tab.connection.Engine)
+	database := terminalCell(shellDatabaseLabel(tab.connection.Engine, tab.database))
+	identity := database
+	if tab.connection.Username != "" {
+		identity = terminalCell(tab.connection.Username)
+		if database != "" {
+			identity += "@" + database
+		}
 	}
-	if database == "" {
-		database = tab.connection.Engine
+	context := engine
+	if identity != "" {
+		if context != "" {
+			context += " · "
+		}
+		context += identity
 	}
-	return terminalCell(database) + "> "
+	suffix := "[" + context + "]> "
+	if width > 0 && name != "" {
+		available := width - ansi.StringWidth(suffix) - 1
+		if available > 0 {
+			name = ansi.Truncate(name, available, "…")
+		}
+	}
+	if name != "" {
+		suffix = name + " " + suffix
+	}
+	if width > 0 {
+		suffix = ansi.Truncate(suffix, width, "…> ")
+	}
+	return suffix
 }
 
 // Keep unfinished strings and brackets in the input, as database shells do.
@@ -1050,7 +1079,7 @@ func shellConnectionStyle(connection cliConnection) lipgloss.Style {
 func (s *shellWorkspace) tabView(height int) []string {
 	tab := s.tabs[s.active]
 	menu := s.completionView(height)
-	prompt := shellPrompt(tab)
+	prompt := shellPromptWidth(tab, max(2, s.width-16))
 	if tab.connection.Environment == "prod" || tab.connection.Environment == "production" {
 		prompt = "[PROD] " + prompt
 	}

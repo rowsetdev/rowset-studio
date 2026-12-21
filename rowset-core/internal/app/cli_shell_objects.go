@@ -174,10 +174,16 @@ func (s *cliSession) shellObjectMetadata(ctx context.Context, connection cliConn
 
 func (s *cliSession) mongoShellIndexes(ctx context.Context, connectionID, database, collection string) (cliResult, error) {
 	params := url.Values{"database": {database}, "collection": {collection}}
-	var response struct{ Indexes []map[string]any }
+	var response struct{ Indexes []json.RawMessage }
 	err := s.sessionRequest(ctx, http.MethodGet, "/connections/"+url.PathEscape(connectionID)+"/documents/indexes?"+params.Encode(), nil, &response)
 	result := cliResult{Columns: []string{"name", "key", "options"}}
-	for _, index := range response.Indexes {
+	for _, raw := range response.Indexes {
+		var index map[string]any
+		decoder := json.NewDecoder(strings.NewReader(string(raw)))
+		decoder.UseNumber()
+		if decodeErr := decoder.Decode(&index); decodeErr != nil {
+			return result, decodeErr
+		}
 		name, key := index["name"], index["key"]
 		delete(index, "name")
 		delete(index, "key")
@@ -186,5 +192,8 @@ func (s *cliSession) mongoShellIndexes(ctx context.Context, connectionID, databa
 		result.Rows = append(result.Rows, []any{name, key, index})
 	}
 	result.RowCount = int64(len(result.Rows))
+	if err == nil {
+		result.displayText, err = mongoDisplayDocuments(response.Indexes, false)
+	}
 	return result, err
 }

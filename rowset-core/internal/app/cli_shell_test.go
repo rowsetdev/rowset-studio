@@ -187,10 +187,10 @@ func TestShellEnterRunsAndLeavesNextPromptReady(t *testing.T) {
 		t.Fatal("Enter should submit and clear input")
 	}
 	shell.Update(cmd())
-	if !strings.Contains(tab.transcript, "app> SELECT 1;") || !strings.Contains(tab.transcript, "1 rows") {
+	if !strings.Contains(tab.transcript, "Production [postgres · app]> SELECT 1;") || !strings.Contains(tab.transcript, "1 rows") {
 		t.Fatal(tab.transcript)
 	}
-	if !strings.Contains(shell.View(), "app>") {
+	if !strings.Contains(shell.View(), "Production [postgres · app]>") {
 		t.Fatal("connection prompt missing")
 	}
 	tab.editor.SetValue("SELECT 2;")

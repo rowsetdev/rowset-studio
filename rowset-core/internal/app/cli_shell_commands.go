@@ -40,12 +40,16 @@ func (s *cliSession) shellMetadata(ctx context.Context, connection cliConnection
 			result.Rows = append(result.Rows, []any{name})
 		}
 		result.RowCount = int64(len(result.Rows))
+		if connection.Engine == "mongodb" && err == nil {
+			mongoMetadataDisplay(command, &result)
+		}
 		return result, true, err
 	case "db", "db.getname()":
 		if connection.Engine != "mongodb" {
 			return result, false, nil
 		}
 		result.Columns, result.Rows, result.RowCount = []string{"database"}, [][]any{{database}}, 1
+		mongoMetadataDisplay(command, &result)
 		return result, true, nil
 	case "show tables", "show collections", "db.getcollectionnames()", "\\dt", "\\d", "\\describe", ".tables", "describe tables":
 		var response struct{ Schemas []shellSchema }
@@ -60,6 +64,9 @@ func (s *cliSession) shellMetadata(ctx context.Context, connection cliConnection
 			}
 		}
 		result.RowCount = int64(len(result.Rows))
+		if connection.Engine == "mongodb" && err == nil {
+			mongoMetadataDisplay(command, &result)
+		}
 		return result, true, err
 	}
 	return result, false, nil

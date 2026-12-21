@@ -165,3 +165,23 @@ geçti. Yeni binary kuruldu ve imzası doğrulandı; çalışan Core yeniden ba�
   transcript satırları terminal genişliğine boşlukla doldurulmaz.
 - README mevcut özellikleri kısa maddelerle anlatacak şekilde 86 satıra indirildi.
   Ayrıntılı kullanım, platform ve motor sınırları docs/usage.md içine taşındı.
+
+## Bağlantı kimliği ve native MongoDB çıktısı
+
+- Prompt bağlantı adı, motor, kayıtlı bağlantı kullanıcısı ve o anki database'i
+  gösterir: PostgreSQL Lite [postgres · rowset@rowset_demo]>. Kullanıcı bilgisi
+  yoksa uydurulmaz; database değişimi aynı satıra yansır. Dar terminalde önce
+  bağlantı adı kısaltılarak kullanıcı/database bağlamı korunur.
+- MongoDB find/aggregate sonuçları BSON belge dizisi, findOne tek belge/null,
+  yazmalar acknowledged/insertedId/matchedCount gibi sonuç nesneleri gösterir.
+  SQL tablo çerçevesi kullanılmaz. Show collections ve getIndexes native şekle
+  göre çizilir. JSON/CSV satırları ve büyük sayı hassasiyeti korunur.
+- BSON alan sırası, ObjectId, ISODate, Long, Decimal128, binary/regex/timestamp
+  gibi türler display katmanında korunur. JavaScript çalıştırılmaz; terminal
+  kontrol karakterleri escape edilir.
+- Go test paketi ve app race kontrolleri geçti. PostgreSQL canlı terminalinde
+  kullanıcı ve database değişimi; MongoDB canlı terminalinde sorgu/autocomplete
+  ve geçici database'de BSON türleri, findOne/null, index/collection şekilleri
+  ve JSON precision doğrulandı.
+- Referans: https://www.mongodb.com/docs/mongodb-shell/reference/data-types/
+- Kullanıcının isteğiyle güncelleme PR açılmadan doğrudan main'e gönderilecek.

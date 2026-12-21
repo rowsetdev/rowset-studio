@@ -25,7 +25,7 @@ func shellSyntaxColorsFor(engineName, source string) []string {
 	words := shellSQLWords
 	if engineName == "mongodb" {
 		pattern = shellMongoPaintToken
-		words = append(append([]string{"DB", "TRUE", "FALSE", "NULL", "OBJECTID", "ISODATE", "NUMBERLONG"}, shellMongoMethods...), shellMongoChains...)
+		words = append(append([]string{"DB", "TRUE", "FALSE", "NULL", "OBJECTID", "ISODATE", "NUMBERLONG", "LONG", "DECIMAL128", "BINARY", "BSONREGEXP", "TIMESTAMP", "MINKEY", "MAXKEY"}, shellMongoMethods...), shellMongoChains...)
 	}
 	colors := make([]string, len(source))
 	dollarEnd := 0

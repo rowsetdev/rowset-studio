@@ -294,7 +294,7 @@ They reopen with `rowsetsh`. Executed queries remain in Rowset's query history.
 Enter runs the query and returns to a fresh prompt. Unclosed quotes or
 parentheses continue on the next line. Shift+Enter adds a line on terminals
 with extended keyboard support, including Ghostty. Alt+Enter also adds a line.
-The header shows the connection and engine; the prompt shows the database. Each tab keeps a
+The header shows the connection and engine; the prompt shows the connection, engine, configured database user and current database. Each tab keeps a
 scrollable transcript, and queries can run while you work in another tab.
 Readable engine badges identify the active connection; production connections keep
 their red color and a ▲ marker. The footer checks the active saved connection
@@ -558,6 +558,14 @@ included. Existing rows and constraints may require additional SQL. DuckDB adds 
 covers `ALTER … DROP COLUMN/CONSTRAINT/DEFAULT`; previews do not bypass it.
 
 ### Native commands in rowsetsh
+
+MongoDB defaults to mongosh-style BSON documents and acknowledgement objects,
+not SQL tables. `find()` / aggregation show arrays; `findOne()` shows one document
+or `null`. ObjectId, dates, Long and Decimal128 values keep their type notation.
+`--format json` and CSV remain explicit machine-readable formats.
+
+See [mongosh data types](https://www.mongodb.com/docs/mongodb-shell/reference/data-types/).
+
 
 MongoDB accepts shell calls such as:
 

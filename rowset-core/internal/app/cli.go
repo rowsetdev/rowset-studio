@@ -21,10 +21,12 @@ import (
 	"time"
 	"unicode"
 
+	"go.mongodb.org/mongo-driver/v2/bson"
 	"golang.org/x/term"
 )
 
 type cliConnection struct {
+	Username    string `json:"connectionUsername"`
 	ReadOnly    bool   `json:"readOnly"`
 	ID          string `json:"id"`
 	Name        string `json:"name"`
@@ -437,7 +439,7 @@ func (s *cliSession) queryDocuments(ctx context.Context, path, engine, database,
 		}
 	}
 	var response struct {
-		Documents []any
+		Documents []json.RawMessage
 		Entries   []struct {
 			Key, Type string
 			TTL       int64
@@ -469,6 +471,25 @@ func (s *cliSession) queryDocuments(ctx context.Context, path, engine, database,
 		case strings.HasSuffix(path, "/delete"):
 			result.Columns, result.Rows = []string{"deletedCount"}, [][]any{{response.DeletedCount}}
 		}
+		if engine == "mongodb" {
+			ack := bson.D{{Key: "acknowledged", Value: true}}
+			for i, column := range result.Columns {
+				value := result.Rows[0][i]
+				if column == "insertedIds" {
+					ids := bson.D{}
+					for j, id := range response.IDs {
+						ids = append(ids, bson.E{Key: strconv.Itoa(j), Value: mongoDisplayScalar(id)})
+					}
+					value = ids
+				} else if column == "insertedId" {
+					value = mongoDisplayScalar(value)
+				} else if count, ok := value.(int64); ok {
+					value = int(count)
+				}
+				ack = append(ack, bson.E{Key: column, Value: value})
+			}
+			result.displayText = mongoDisplayValue(ack, 0) + "\n"
+		}
 		result.RowCount = int64(len(result.Rows))
 		return result, nil
 	}
@@ -486,15 +507,28 @@ func (s *cliSession) queryDocuments(ctx context.Context, path, engine, database,
 		if response.Aggregations != nil || response.SearchAfter != nil {
 			result.Rows = append(result.Rows, []any{map[string]any{"_aggregations": response.Aggregations, "_searchAfter": response.SearchAfter}})
 		}
-		for _, document := range response.Documents {
+		for _, raw := range response.Documents {
+			var document any
+			decoder := json.NewDecoder(strings.NewReader(string(raw)))
+			decoder.UseNumber()
+			if err := decoder.Decode(&document); err != nil {
+				return cliResult{}, err
+			}
 			result.Rows = append(result.Rows, []any{document})
+		}
+		if engine == "mongodb" {
+			text, err := mongoDisplayDocuments(response.Documents, mongoNativeMethod(source) == "findOne")
+			if err != nil {
+				return cliResult{}, err
+			}
+			result.displayText = text
 		}
 	}
 	if engine == "mongodb" && strings.HasSuffix(path, "/documents/find") {
 		_ = json.Unmarshal(input["collection"], &result.completionCollection)
 		seen := map[string]bool{}
-		for _, document := range response.Documents {
-			if fields, ok := document.(map[string]any); ok {
+		for _, row := range result.Rows {
+			if fields, ok := row[0].(map[string]any); ok {
 				for name := range fields {
 					if !seen[name] {
 						seen[name] = true
@@ -547,10 +581,12 @@ func executeCLI(session *cliSession, connection cliConnection, database, source,
 	if format == "json" {
 		return json.NewEncoder(os.Stdout).Encode(result)
 	}
-	if err := printCLIRows(os.Stdout, result.Columns, result.Rows, format); err != nil {
+	if format == "table" && connection.Engine == "mongodb" && result.displayText != "" {
+		fmt.Fprint(os.Stdout, result.displayText)
+	} else if err := printCLIRows(os.Stdout, result.Columns, result.Rows, format); err != nil {
 		return err
 	}
-	fmt.Fprintf(os.Stderr, "%d rows · %d ms\n", result.RowCount, result.DurationMS)
+	fmt.Fprintln(os.Stderr, cliResultSummary(connection.Engine, result))
 	if result.PolicyNotice != "" {
 		fmt.Fprintln(os.Stderr, terminalCell(result.PolicyNotice))
 	} else if result.Truncated {
@@ -631,4 +667,18 @@ func cliCellText(cell any) string {
 		}
 	}
 	return fmt.Sprint(cell)
+}
+
+func cliResultSummary(engine string, result cliResult) string {
+	unit := "rows"
+	if engine == "mongodb" {
+		unit = "results"
+		if len(result.Columns) == 1 && result.Columns[0] == "document" {
+			unit = "documents"
+		}
+		if result.RowCount == 1 {
+			unit = strings.TrimSuffix(unit, "s")
+		}
+	}
+	return fmt.Sprintf("%d %s · %d ms", result.RowCount, unit, result.DurationMS)
 }

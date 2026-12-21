@@ -9,7 +9,7 @@ A local-first database workspace: **Studio in your browser + `rowsetsh` in your 
 - **Browser Studio:** opens in your default browser; application shortcuts on macOS, Windows and Linux.
 - **Interactive shell:** saved connections, multiple tabs, background queries and cancellation.
 - **SQL input:** syntax colors, table/column and alias autocomplete, native `CREATE` / `ALTER` commands.
-- **MongoDB shell:** `db.collection.find()`, supported native methods and collection/field suggestions.
+- **MongoDB shell:** `db.collection.find()`, supported native methods, BSON-style output and collection/field suggestions.
 - **Persistent workspace:** restored tabs, selected connections/databases and query drafts.
 - **History & saved queries:** search by connection and reuse named queries in Studio or shell.
 - **Schema explorer:** databases, schemas, tables/views, columns, indexes, references and DDL.
@@ -64,6 +64,7 @@ rowset stop                                      # stop Core; roll back open tra
 ```
 
 - Core starts on demand and keeps running after you close Studio or shell.
+- Prompt: `PostgreSQL Lite [postgres · rowset@rowset_demo]>`; updates when you switch databases.
 - In `rowsetsh`: **Enter** runs, **Tab** completes, **Shift+Enter** adds a line; **Alt+Enter** works on older terminals.
 - **F1** help · **F4** schema · **F7** history · **F9** saved queries · **Ctrl+T** new tab · **F6** switch tab.
 - Use native database commands in shell; use Studio's forms for visual schema changes.

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"encoding/json"
 	"io"
 	"os"
 	"strings"
@@ -43,17 +44,17 @@ func TestShellPromptAndInputShareOneLine(t *testing.T) {
 	tab := shell.tabs[0]
 	tab.editor.SetValue("SELECT 1;")
 	view := ansi.Strip(shell.View())
-	if !strings.Contains(view, "rowset_demo> SELECT 1;") {
+	if !strings.Contains(view, "PostgreSQL Lite [postgres · rowset_demo]> SELECT 1;") {
 		t.Fatal(view)
 	}
 	if strings.Contains(view, "Enter SQL and") {
 		t.Fatal("placeholder leaked into prompt")
 	}
-	if strings.Index(view, "rowset_demo>") > 120 {
+	if strings.Index(view, "PostgreSQL Lite [postgres · rowset_demo]> SELECT") > 160 {
 		t.Fatal("empty transcript should start at the top")
 	}
 	tab.editor.Reset()
-	if !strings.Contains(ansi.Strip(shell.View()), "rowset_demo>") {
+	if !strings.Contains(ansi.Strip(shell.View()), "PostgreSQL Lite [postgres · rowset_demo]>") {
 		t.Fatal("empty prompt disappeared")
 	}
 	tab.editor.SetValue("SELECT 2")
@@ -172,11 +173,35 @@ func TestEmptyEnterKeepsPromptsAdjacentWithoutViewportPadding(t *testing.T) {
 		t.Fatal("connection context missing", lines[:2])
 	}
 	for i := 2; i < 5; i++ {
-		if lines[i] != "rowset_demo>" {
+		if lines[i] != "PostgreSQL Lite [postgres · rowset_demo]>" {
 			t.Fatalf("padded or separated prompt at line %d: %q", i, lines[i])
 		}
 	}
-	if !strings.HasPrefix(lines[5], "rowset_demo> ") {
+	if !strings.HasPrefix(lines[5], "PostgreSQL Lite [postgres · rowset_demo]> ") {
 		t.Fatal("live prompt did not follow entered prompts", lines[5])
+	}
+}
+
+func TestPromptUsesSavedLoginAndCurrentDatabase(t *testing.T) {
+	var connection cliConnection
+	if err := json.Unmarshal([]byte(`{"name":"PostgreSQL Lite","engine":"postgres","database":"initial","connectionUsername":"rowset"}`), &connection); err != nil {
+		t.Fatal(err)
+	}
+	tab := &shellTab{connection: connection, database: "reporting"}
+	if got := shellPrompt(tab); got != "PostgreSQL Lite [postgres · rowset@reporting]> " {
+		t.Fatal(got)
+	}
+	tab.database = "analytics"
+	if !strings.Contains(shellPrompt(tab), "rowset@analytics") {
+		t.Fatal("database switch not reflected")
+	}
+	tab.connection.Name = strings.Repeat("very long connection ", 8)
+	if got := shellPromptWidth(tab, 64); !strings.Contains(got, "rowset@analytics") || ansi.StringWidth(got) > 64 {
+		t.Fatal("truncated away the current user/database", got)
+	}
+	tab.connection = cliConnection{Name: "Local", Engine: "sqlite"}
+	tab.database = "/tmp/local.sqlite"
+	if got := shellPrompt(tab); got != "Local [sqlite · local.sqlite]> " {
+		t.Fatal("file engine must not invent a login", got)
 	}
 }
