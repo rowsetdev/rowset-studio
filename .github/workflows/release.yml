@@ -3,6 +3,9 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  # A manual run builds and verifies every asset without publishing, to check
+  # the release toolchain before a tag is pushed.
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -79,7 +82,17 @@ jobs:
         with:
           msystem: UCRT64
           path-type: inherit
-          install: mingw-w64-ucrt-x86_64-gcc zip
+          install: zip
+      # The prebuilt DuckDB library links only with MSYS2's gcc up to
+      # 16.2.0-4 (the toolchain of v0.1.9); later builds fail with undefined
+      # __emutls symbols. Pin it until duckdb-go-bindings is rebuilt.
+      - name: Install the pinned MinGW gcc
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
+        run: |
+          base=https://repo.msys2.org/mingw/ucrt64
+          pacman --noconfirm -U "$base/mingw-w64-ucrt-x86_64-cc-libs-16.2.0-4-any.pkg.tar.zst" "$base/mingw-w64-ucrt-x86_64-gcc-16.2.0-4-any.pkg.tar.zst"
+          gcc --version
       - name: Build and test DuckDB on Linux
         if: runner.os == 'Linux'
         run: |
@@ -209,6 +222,7 @@ jobs:
 
   publish:
     needs: [verify-windows, verify-linux]
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
