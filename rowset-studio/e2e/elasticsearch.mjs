@@ -18,6 +18,8 @@ const chrome = process.env.CHROME_BIN || "/Applications/Google Chrome.app/Conten
 const directory = await mkdtemp(join(tmpdir(), "rowset-elasticsearch-browser-"));
 const name = `rowset-browser-elasticsearch-${process.pid}`;
 let desktop;
+let elastic;
+const index = `e2e-shop-${process.pid}`;
 let browser;
 function docker(...args) { return execFileSync("docker", args, { encoding: "utf8", timeout: 30000 }).trim(); }
 async function waitFor(predicate, label, attempts = 120) {
@@ -40,9 +42,8 @@ try {
     port = await freePort();
     docker("run", "-d", "--name", name, "--memory=1500m", "-e", "discovery.type=single-node", "-e", "xpack.security.enabled=false", "-e", "ES_JAVA_OPTS=-Xms512m -Xmx512m", "-p", `127.0.0.1:${port}:9200`, image);
   }
-  const elastic = async (path, init) => (await fetch(`http://127.0.0.1:${port}${path}`, init)).json();
+  elastic = async (path, init) => (await fetch(`http://127.0.0.1:${port}${path}`, init)).json();
   await waitFor(() => elastic("/").then(info => info.version), "Elasticsearch", 480);
-  const index = `e2e-shop-${process.pid}`;
   desktop = spawn(binary, ["desktop"], { env: { ...process.env, ROWSET_DESKTOP_DIR: directory, ROWSET_DESKTOP_NO_BROWSER: "1", ROWSET_DETACHED: "1" }, stdio: "ignore" });
   const state = await waitFor(async () => JSON.parse(await readFile(join(directory, "instance.json"), "utf8")), "desktop");
   const base = `http://127.0.0.1:${state.port}`;
@@ -84,10 +85,10 @@ try {
   assert.equal((await elastic(`/${index}/_count`)).count, 2, "a refused _delete_by_query removed documents");
   await run('PUT /_cluster/settings\n{"persistent":{}}');
   await page.getByText(/cluster administration/).first().waitFor();
-  await elastic(`/${index}`, { method: "DELETE" });
   console.log("Elasticsearch browser E2E passed: PUT index, _bulk, search rows, match_all _delete_by_query refused, cluster administration refused");
 } finally {
   await browser?.close();
+  await elastic?.(`/${index}`, { method: "DELETE" }).catch(() => {});
   if (desktop && desktop.exitCode === null) desktop.kill("SIGTERM");
   if (!process.env.ROWSET_E2E_ELASTICSEARCH_PORT) { try { docker("rm", "-fv", name); } catch { /* never started */ } }
   await rm(directory, { recursive: true, force: true });
