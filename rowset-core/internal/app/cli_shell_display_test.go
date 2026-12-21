@@ -64,6 +64,20 @@ func TestShellPromptAndInputShareOneLine(t *testing.T) {
 	}
 }
 
+func BenchmarkShellTabViewLargeTranscript(b *testing.B) {
+	shell := newShellWorkspace(b.Context(), nil, nil, "table", 100)
+	shell.addTab(cliConnection{Engine: "postgres", Name: "benchmark"}, "app")
+	shell.width, shell.height = 120, 40
+	shell.tabs[0].appendShellText(strings.Repeat("customer | Istanbul | 1234567890 | notes about this row\n", 30000))
+	shell.tabs[0].editor.SetValue("SELECT * FROM customers;")
+	shell.tabView(34)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		shell.tabView(34)
+	}
+}
+
 func TestExtendedKeyboardPreservesCommonShellShortcuts(t *testing.T) {
 	for _, test := range []struct{ input, expected string }{
 		{"\x1b[13;2u", "\x1b\r"}, {"\x1b[27;2;13~", "\x1b\r"},

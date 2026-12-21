@@ -723,17 +723,13 @@ func (s *shellWorkspace) startQuery(tab *shellTab) tea.Cmd {
 		}
 		tab.database = database
 		tab.editor.Reset()
-		tab.transcript += shellPrompt(tab) + source + "\nSwitched database\n\n"
-		tab.result.SetContent(strings.TrimRight(tab.transcript, "\n"))
-		tab.result.GotoBottom()
+		tab.appendShellText(shellPrompt(tab) + source + "\nSwitched database\n\n")
 		s.workspaceDirty = true
 		return nil
 	}
 	ctx, cancel := context.WithCancel(s.ctx)
 	tab.cancel, tab.summary, tab.marker = cancel, "Running…", "run"
-	tab.transcript += shellTranscriptCommand(tab, source)
-	tab.result.SetContent(strings.TrimRight(tab.transcript, "\n"))
-	tab.result.GotoBottom()
+	tab.appendShellText(shellTranscriptCommand(tab, source))
 	tab.editor.Reset()
 	s.workspaceDirty = true
 	if len(tab.history) == 0 || tab.history[len(tab.history)-1] != source {
@@ -1101,7 +1097,9 @@ func (s *shellWorkspace) tabView(height int) []string {
 	tab.editor.SetHeight(editorHeight)
 	outputSpace := max(1, height-editorHeight-len(menu))
 	tab.result.Width = s.width
-	tab.result.Height = min(outputSpace, max(1, strings.Count(strings.TrimRight(tab.transcript, "\n"), "\n")+1))
+	// SetContent already split the transcript. Redrawing the cursor or typing
+	// must not rescan megabytes of output just to count its lines.
+	tab.result.Height = min(outputSpace, max(1, tab.result.TotalLineCount()))
 	var lines []string
 	if tab.transcript != "" {
 		if !tab.resultFocus {

@@ -293,6 +293,48 @@ func TestShellClearOnlyRemovesActiveOutputAndKeepsDraftAndResult(t *testing.T) {
 	}
 }
 
+func TestShellScrollbackBoundsCommandsAndKeepsLastResult(t *testing.T) {
+	for _, source := range []string{"SELECT 1;", "use next_database"} {
+		t.Run(source, func(t *testing.T) {
+			shell := newShellWorkspace(t.Context(), nil, nil, "table", 100)
+			shell.addTab(cliConnection{Engine: "postgres", Name: "db"}, "app")
+			tab := shell.tabs[0]
+			previous := &cliResult{Columns: []string{"answer"}, Rows: [][]any{{42}}}
+			tab.lastResult = previous
+			tab.appendShellText(strings.Repeat("old output\n", shellScrollbackBytes/11))
+			tab.editor.SetValue(source)
+			shell.startQuery(tab)
+			if tab.cancel != nil {
+				defer tab.cancel()
+			}
+			if len(tab.transcript) > shellScrollbackBytes || !strings.Contains(tab.transcript, source) || tab.lastResult != previous {
+				t.Fatal("command bypassed scrollback limit or lost the last result")
+			}
+			if got := tab.result.TotalLineCount(); got != strings.Count(strings.TrimRight(tab.transcript, "\n"), "\n")+1 {
+				t.Fatal("viewport and transcript line counts differ", got)
+			}
+		})
+	}
+}
+
+func TestShellScrollbackHandlesOversizedLinesAndRetainsRecentUTF8(t *testing.T) {
+	shell := newShellWorkspace(t.Context(), nil, nil, "table", 100)
+	shell.addTab(cliConnection{Engine: "postgres"}, "")
+	tab := shell.tabs[0]
+	tab.appendShellText(strings.Repeat("x", shellScrollbackBytes+1))
+	if len(tab.transcript) > shellScrollbackBytes || !strings.Contains(tab.transcript, "scrollback limit") {
+		t.Fatal("an oversized line escaped the display bound")
+	}
+	tab.appendShellText(strings.Repeat("older row\n", shellScrollbackBytes/10+1) + "İstanbul · 東京\n")
+	if len(tab.transcript) > shellScrollbackBytes || !strings.HasSuffix(tab.transcript, "İstanbul · 東京\n") {
+		t.Fatal("trimming lost the recent Unicode row")
+	}
+	shell.clearShellOutput(tab)
+	if len(tab.transcript) != 0 || tab.result.TotalLineCount() != 1 {
+		t.Fatal("clear retained output")
+	}
+}
+
 func TestShellFooterUsesBracketedKeyCaps(t *testing.T) {
 	shell := newShellWorkspace(t.Context(), nil, nil, "table", 100)
 	shell.addTab(cliConnection{Engine: "postgres"}, "")
