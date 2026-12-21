@@ -1,5 +1,5 @@
 import { lazy } from "react";
-import { createBrowserRouter, Navigate, type RouteObject } from "react-router";
+import { createBrowserRouter, createMemoryRouter, Navigate, type RouteObject } from "react-router";
 import AdminOnly from "../components/AdminOnly";
 import AppErrorBoundary from "../components/AppErrorBoundary";
 import ProtectedLayout from "../components/Layout";
@@ -34,9 +34,9 @@ const ErDiagramPage = lazy(() => import("../features/diagram/ErDiagramPage"));
 
 // Public auth routes plus the signed-in app shell; extensions add their pages
 // under the same shell.
-export function createRouter() {
+export function createRouter(initialEntries?: string[]) {
   const extensionRoutes: RouteObject[] = extensions.flatMap((item) => item.routes ?? []);
-  return createBrowserRouter([
+  const routes: RouteObject[] = [
   { path: "/login", element: <Login />, errorElement: <AppErrorBoundary /> },
   {
     element: <ProtectedLayout />,
@@ -65,5 +65,6 @@ export function createRouter() {
       ...extensionRoutes,
     ],
   },
-]);
+];
+  return initialEntries ? createMemoryRouter(routes, { initialEntries }) : createBrowserRouter(routes);
 }

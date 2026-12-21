@@ -5,9 +5,34 @@ final class RowsetApp: NSObject, NSApplicationDelegate {
     var stopping = false
     var executable: URL { Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/rowset") }
 
+    // Draw the Rowset mark as a template so macOS handles light/dark menu bars
+    // and selection highlighting. Vector drawing stays sharp on Retina screens.
+    private func menuBarIcon() -> NSImage {
+        let image = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { _ in
+            NSColor.black.setFill()
+            for rect in [
+                NSRect(x: 1, y: 13, width: 16, height: 3),
+                NSRect(x: 1, y: 7.5, width: 10, height: 3),
+                NSRect(x: 13, y: 7.5, width: 4, height: 3),
+                NSRect(x: 1, y: 2, width: 16, height: 3),
+            ] {
+                NSBezierPath(roundedRect: rect, xRadius: 1.5, yRadius: 1.5).fill()
+            }
+            return true
+        }
+        image.isTemplate = true
+        image.accessibilityDescription = "Rowset"
+        return image
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
-        status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        status.button?.title = "Rowset"
+        status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        if let button = status.button {
+            button.image = menuBarIcon()
+            button.imagePosition = .imageOnly
+            button.toolTip = "Rowset"
+            button.setAccessibilityLabel("Rowset")
+        }
         let menu = NSMenu()
         let open = menu.addItem(withTitle: "Open Rowset", action: #selector(openRowset), keyEquivalent: "o")
         open.target = self

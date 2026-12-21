@@ -27,6 +27,12 @@ export class ApiError extends Error {
 }
 
 let authToken: string | null = null;
+/** Embedders can supply a local transport without changing Studio's UI. */
+export type ApiTransport = (path: string, init: RequestInit) => Promise<Response>;
+let transport: ApiTransport | undefined;
+export function setApiTransport(value?: ApiTransport) {
+  transport = value;
+}
 const API_BASE = (import.meta.env.VITE_ROWSET_API_BASE ?? "").replace(/\/+$/, "");
 
 export function setAuthToken(token: string | null) {
@@ -58,15 +64,16 @@ function send(path: string, init: RequestInit): Promise<Response> {
   const headers = new Headers(init.headers);
   if (!headers.has("Content-Type")) headers.set("Content-Type", "application/json");
   if (authToken) headers.set("Authorization", `Bearer ${authToken}`);
-  return fetch(`${API_BASE}/api${path}`, {
+  const request = {
     ...init,
     headers,
     // Auth is cookie-backed. Explicitly include credentials even when the
     // embedded studio uses a relative API URL; this keeps refresh behavior
     // consistent behind private-network proxies and alternate hostnames.
-    credentials: "include",
+    credentials: "include" as const,
     cache: path.startsWith("/auth/") ? "no-store" : init.cache,
-  });
+  };
+  return transport ? transport(path, request) : fetch(`${API_BASE}/api${path}`, request);
 }
 
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
-import { api } from "../../lib/api";
+import { ApiError, api } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { useShared } from "../../lib/instance";
 import { Button, Modal, Panel } from "../../components/ui";
@@ -64,6 +64,7 @@ export default function RowBackups({ connections, search }: { connections: Conne
   const byId = new Map(connections.map((connection) => [connection.id, connection]));
   const needle = search.trim().toLowerCase();
   const rows = (backups.data ?? []).filter((item) => !needle || item.statement.toLowerCase().includes(needle) || item.table.toLowerCase().includes(needle));
+  const demoUnavailable = backups.error instanceof ApiError && backups.error.body.code === "DEMO_UNAVAILABLE";
 
   async function openRestore(item: RowBackup) {
     setOpening(item.id);
@@ -84,6 +85,12 @@ export default function RowBackups({ connections, search }: { connections: Conne
       {error && <p role="alert" className="border-b border-rose-200 bg-rose-50 px-3 py-2 text-[12px] text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">{error}</p>}
       {backups.isLoading ? (
         <p className="p-6 text-sm text-slate-500">Loading backups…</p>
+      ) : demoUnavailable ? (
+        <div role="status" className="space-y-2 p-6 text-sm text-slate-600 dark:text-slate-300">
+          <p className="font-medium text-slate-800 dark:text-slate-100">Row backups are not included in this browser demo</p>
+          <p className="max-w-xl">{backups.error?.message}</p>
+          <button type="button" className="underline underline-offset-4" onClick={() => navigate("/editor")}>Back to query editor</button>
+        </div>
       ) : backups.isError ? (
         <p className="p-6 text-sm text-rose-600">Row backups are unavailable. <button className="underline" onClick={() => void backups.refetch()}>Retry</button></p>
       ) : rows.length === 0 ? (
