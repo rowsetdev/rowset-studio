@@ -17,6 +17,12 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
   its result sets were discarded.
 - MySQL and MariaDB scheduled events appear in the schema browser under
   Events, with their `SHOW CREATE EVENT` definition.
+- Cassandra: NULL cells read as NULL; they showed as 0 or an empty string in
+  the grid, the shell and exports, and row backups restored them as 0. A
+  column selected twice and tuple columns no longer come back empty. CSV
+  exports write collections as JSON and NULL as an empty cell. The table
+  definition keeps frozen<…> types and STATIC columns and lists the table's
+  secondary indexes; regular columns show as nullable.
 - Redis and Valkey: a TLS connection to a server without TLS now fails in
   20s with "set the connection's TLS mode to disable" instead of hanging for
   the query timeout with "context deadline exceeded"; doubles such as

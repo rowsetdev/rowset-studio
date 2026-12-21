@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math/big"
 	"net"
+	"reflect"
 	"strconv"
 	"strings"
 	"time"
@@ -124,7 +125,7 @@ func cassandraSchema(ctx context.Context, connection Connection) (Schema, error)
 	var table, column, kind, colKind string
 	for iter.Scan(&table, &column, &kind, &colKind) {
 		key := tableKey(keyspace, table)
-		result.Tables[key] = append(result.Tables[key], Column{Schema: keyspace, Table: table, Name: column, DataType: kind, PrimaryKey: colKind == "partition_key" || colKind == "clustering"})
+		result.Tables[key] = append(result.Tables[key], Column{Schema: keyspace, Table: table, Name: column, DataType: kind, PrimaryKey: colKind == "partition_key" || colKind == "clustering", Nullable: colKind == "regular" || colKind == "static"})
 	}
 	if err := iter.Close(); err != nil {
 		return result, err
@@ -194,14 +195,16 @@ func (m *Manager) CassandraQuery(ctx context.Context, connection Connection, inp
 		names[i] = c.Name
 	}
 	result := Result{Columns: names}
-	row := make(map[string]any)
-	for iter.MapScan(row) {
-		values := make([]any, len(names))
-		for i, name := range names {
-			values[i] = jsonSafe(row[name])
+	scanner := newCassandraRowScanner(iter)
+	for {
+		values, ok := scanner.scan()
+		if !ok {
+			break
+		}
+		for i := range values {
+			values[i] = jsonSafe(values[i])
 		}
 		result.Rows = append(result.Rows, values)
-		row = make(map[string]any)
 		if len(result.Rows) >= input.Limit {
 			result.Truncated = true
 			break
@@ -212,6 +215,77 @@ func (m *Manager) CassandraQuery(ctx context.Context, connection Connection, inp
 		return result, err
 	}
 	return result, nil
+}
+
+// cassandraRowScanner reads rows in column order and keeps NULL apart from
+// zero values. gocql's MapScan turns a NULL int into 0 and a NULL text into
+// "", which showed missing values as data and made row backups restore them
+// as 0; it also keys by name, so a column selected twice or a tuple was lost.
+type cassandraRowScanner struct {
+	iter   *gocql.Iter
+	dests  []any // a **T per scan target, so a NULL leaves the *T nil
+	widths []int // scan targets per column: a tuple takes one per element
+}
+
+func newCassandraRowScanner(iter *gocql.Iter) *cassandraRowScanner {
+	scanner := &cassandraRowScanner{iter: iter}
+	for _, column := range iter.Columns() {
+		if tuple, ok := column.TypeInfo.(gocql.TupleTypeInfo); ok {
+			for _, element := range tuple.Elems {
+				scanner.dests = append(scanner.dests, nullableCassandraDest(element))
+			}
+			scanner.widths = append(scanner.widths, len(tuple.Elems))
+			continue
+		}
+		scanner.dests = append(scanner.dests, nullableCassandraDest(column.TypeInfo))
+		scanner.widths = append(scanner.widths, 1)
+	}
+	return scanner
+}
+
+func nullableCassandraDest(info gocql.TypeInfo) any {
+	zero, err := info.NewWithError()
+	if err != nil || zero == nil {
+		zero = new([]byte) // a type gocql has no Go mapping for: keep the raw bytes
+	}
+	return reflect.New(reflect.TypeOf(zero)).Interface()
+}
+
+func (s *cassandraRowScanner) scan() ([]any, bool) {
+	if !s.iter.Scan(s.dests...) {
+		return nil, false
+	}
+	values := make([]any, 0, len(s.widths))
+	next := 0
+	for _, width := range s.widths {
+		if width == 1 {
+			values = append(values, nullableCassandraValue(s.dests[next]))
+		} else {
+			// gocql scans a NULL tuple as all-NULL elements; show it as NULL.
+			items, null := make([]any, width), true
+			for i := range items {
+				items[i] = nullableCassandraValue(s.dests[next+i])
+				null = null && items[i] == nil
+			}
+			if null {
+				values = append(values, nil)
+			} else {
+				values = append(values, items)
+			}
+		}
+		next += width
+	}
+	return values, true
+}
+
+func nullableCassandraValue(dest any) any {
+	pointer := reflect.ValueOf(dest).Elem()
+	if pointer.IsNil() {
+		return nil
+	}
+	value := pointer.Elem().Interface()
+	pointer.Set(reflect.Zero(pointer.Type())) // the next row must not inherit it
+	return value
 }
 
 // jsonSafe converts Cassandra-specific types (gocql.UUID, []byte, time.Time)
@@ -239,7 +313,7 @@ type CassandraValue struct {
 	Value string
 }
 
-// encodeCassandraValue captures a MapScan'd value in a form a row backup can
+// encodeCassandraValue captures a scanned value in a form a row backup can
 // store as JSON and later turn back into a CQL literal. It only needs to
 // round-trip the types cassandraColumnRoundTrippable allows.
 func encodeCassandraValue(raw any) CassandraValue {
@@ -291,14 +365,17 @@ func (m *Manager) CassandraSelectRaw(ctx context.Context, connection Connection,
 	for i, c := range cols {
 		columns[i] = c.Name
 	}
-	row := make(map[string]any)
-	for iter.MapScan(row) {
-		values := make([]CassandraValue, len(columns))
-		for i, name := range columns {
-			values[i] = encodeCassandraValue(row[name])
+	scanner := newCassandraRowScanner(iter)
+	for {
+		scanned, ok := scanner.scan()
+		if !ok {
+			break
+		}
+		values := make([]CassandraValue, len(scanned))
+		for i, value := range scanned {
+			values[i] = encodeCassandraValue(value)
 		}
 		rows = append(rows, values)
-		row = make(map[string]any)
 		if len(rows) >= limit {
 			truncated = true
 			break
@@ -438,7 +515,18 @@ func cassandraDDL(ctx context.Context, connection Connection, kind, keyspace, na
 	columns := make([]string, 0, len(table.OrderedColumns)+1)
 	for _, columnName := range table.OrderedColumns {
 		column := table.Columns[columnName]
-		columns = append(columns, "  "+quote(column.Name)+" "+cqlTypeName(column.Type))
+		// The schema's own type text keeps frozen<…>, which the parsed
+		// TypeInfo drops (a frozen collection re-created unfrozen changes
+		// how it is written).
+		typeName := column.Validator
+		if typeName == "" || strings.HasPrefix(typeName, "org.apache.") {
+			typeName = cqlTypeName(column.Type)
+		}
+		line := "  " + quote(column.Name) + " " + typeName
+		if column.Kind == gocql.ColumnStatic {
+			line += " STATIC"
+		}
+		columns = append(columns, line)
 	}
 	partition := make([]string, len(table.PartitionKey))
 	for i, column := range table.PartitionKey {
@@ -466,7 +554,33 @@ func cassandraDDL(ctx context.Context, connection Connection, kind, keyspace, na
 	if len(clusteringOrder) > 0 {
 		ddl += "\nWITH CLUSTERING ORDER BY (" + strings.Join(clusteringOrder, ", ") + ")"
 	}
-	return ddl + ";", nil
+	ddl += ";"
+	indexes := session.Query("SELECT index_name, kind, options FROM system_schema.indexes WHERE keyspace_name = ? AND table_name = ?", keyspace, name).WithContext(ctx).Iter()
+	var indexName, indexKind string
+	var options map[string]string
+	for indexes.Scan(&indexName, &indexKind, &options) {
+		ddl += "\n" + cassandraIndexDDL(quote, keyspace, name, indexName, indexKind, options)
+		options = nil
+	}
+	if err := indexes.Close(); err != nil {
+		return "", err
+	}
+	return ddl, nil
+}
+
+// cassandraIndexDDL writes a secondary index as DESCRIBE does. target is the
+// indexed column, or keys(col)/values(col)/entries(col)/full(col) for a
+// collection, already quoted where the column name needs it.
+func cassandraIndexDDL(quote func(string) string, keyspace, table, name, kind string, options map[string]string) string {
+	statement := "CREATE "
+	if kind == "CUSTOM" {
+		statement += "CUSTOM "
+	}
+	statement += "INDEX " + quote(name) + " ON " + quote(keyspace) + "." + quote(table) + " (" + options["target"] + ")"
+	if kind == "CUSTOM" && options["class_name"] != "" {
+		statement += " USING '" + strings.ReplaceAll(options["class_name"], "'", "''") + "'"
+	}
+	return statement + ";"
 }
 
 func cqlTypeName(info gocql.TypeInfo) string {

@@ -1078,7 +1078,9 @@ func openDatabase(connection Connection, tunnel *ssh.Client) (*sql.DB, error) {
 	}
 	switch connection.Engine {
 	case "mongodb", "redis", "valkey", "cassandra", "elasticsearch":
-		return nil, fmt.Errorf("%s does not use a pooled SQL connection", connection.Engine)
+		// Reached through the SQL query, explain and transaction routes, which
+		// these engines do not have; each runs through its own endpoint.
+		return nil, fmt.Errorf("%s has no SQL connection: SQL queries, EXPLAIN and SQL transactions are not available for it", connection.Engine)
 	}
 	config, err := tlsConfig(connection.TLS, connection.Host)
 	if err != nil {

@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"time"
 
@@ -236,12 +237,13 @@ func (s *Server) exportCassandra(w http.ResponseWriter, r *http.Request, connect
 		}
 		_ = json.NewEncoder(&output).Encode(objects)
 	case "csv":
+		output.WriteString("\ufeff") // as every other CSV export, for Excel
 		writer := csv.NewWriter(&output)
 		_ = writer.Write(result.Columns)
 		for _, row := range result.Rows {
 			values := make([]string, len(row))
 			for i, value := range row {
-				values[i] = fmt.Sprint(value)
+				values[i] = cassandraCSVCell(value)
 			}
 			_ = writer.Write(values)
 		}
@@ -260,6 +262,26 @@ func (s *Server) exportCassandra(w http.ResponseWriter, r *http.Request, connect
 		w.Header().Set("X-Rowset-Truncated", "true")
 	}
 	_, _ = w.Write(output.Bytes())
+}
+
+// cassandraCSVCell writes NULL as an empty cell, as the SQL exports do, and
+// collections, tuples and UDTs as JSON rather than Go's "[a b]"/"map[k:v]".
+func cassandraCSVCell(value any) string {
+	switch v := value.(type) {
+	case nil:
+		return ""
+	case string:
+		return v
+	case time.Time:
+		return v.Format(time.RFC3339Nano)
+	}
+	kind := reflect.ValueOf(value).Kind()
+	if kind == reflect.Slice || kind == reflect.Map {
+		if encoded, err := json.Marshal(value); err == nil {
+			return string(encoded)
+		}
+	}
+	return fmt.Sprint(value)
 }
 
 // SELECT JSON produces Cassandra's own type-correct representation, including
