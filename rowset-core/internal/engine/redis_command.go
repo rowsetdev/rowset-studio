@@ -2,9 +2,11 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
-	"sort"
+	"math"
+	"strconv"
 	"strings"
 
 	goredis "github.com/redis/go-redis/v9"
@@ -129,19 +131,27 @@ func redisReplyValue(reply any, limit int, truncated *bool) any {
 		}
 		return items
 	case map[any]any:
-		keys := make([]string, 0, len(value))
-		byName := map[string]any{}
+		object := make(map[string]any, len(value))
 		for key, item := range value {
-			name := fmt.Sprint(key)
-			keys = append(keys, name)
-			byName[name] = redisReplyValue(item, limit, truncated)
-		}
-		sort.Strings(keys)
-		object := make(map[string]any, len(keys))
-		for _, name := range keys {
-			object[name] = byName[name]
+			object[fmt.Sprint(key)] = redisReplyValue(item, limit, truncated)
 		}
 		return object
+	case float64:
+		// RESP3 doubles: JSON has no infinity, and a whole number would read
+		// back as an integer, so keep the decimal point.
+		switch {
+		case math.IsInf(value, 1):
+			return "inf"
+		case math.IsInf(value, -1):
+			return "-inf"
+		case math.IsNaN(value):
+			return "nan"
+		}
+		text := strconv.FormatFloat(value, 'g', -1, 64)
+		if !strings.ContainsAny(text, ".eE") {
+			text += ".0"
+		}
+		return json.Number(text)
 	case map[string]string:
 		object := make(map[string]any, len(value))
 		for key, item := range value {

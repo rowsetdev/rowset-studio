@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -27,7 +28,7 @@ func redisClient(ctx context.Context, connection Connection) (*goredis.Client, f
 		}
 		db = parsed
 	}
-	tls, err := tlsConfig(connection.TLS, connection.Host)
+	tlsCfg, err := tlsConfig(connection.TLS, connection.Host)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -36,20 +37,24 @@ func redisClient(ctx context.Context, connection Connection) (*goredis.Client, f
 		Username:    connection.Username,
 		Password:    connection.Password,
 		DB:          db,
-		TLSConfig:   tls,
-		DialTimeout: 10 * time.Second,
-		ReadTimeout: 24 * time.Hour,
+		DialTimeout: redisDialTimeout,
+		// Two attempts, not go-redis's five: a server that never answers
+		// costs 20s, not 50s, before the user sees why.
+		DialerRetries: 2,
+		ReadTimeout:   24 * time.Hour,
 	}
 	var tunnel *ssh.Client
+	dial := (&net.Dialer{Timeout: redisDialTimeout}).DialContext
 	if connection.SSH.enabled() {
 		tunnel, err = dialSSH(ctx, connection.SSH, nil)
 		if err != nil {
 			return nil, nil, err
 		}
-		opts.Dialer = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		dial = func(ctx context.Context, network, addr string) (net.Conn, error) {
 			return tunnelDial(ctx, tunnel, network, addr)
 		}
 	}
+	opts.Dialer = redisDialer(dial, tlsCfg)
 	client := goredis.NewClient(opts)
 	cleanup := func() {
 		_ = client.Close()
@@ -58,6 +63,32 @@ func redisClient(ctx context.Context, connection Connection) (*goredis.Client, f
 		}
 	}
 	return client, cleanup, nil
+}
+
+const redisDialTimeout = 10 * time.Second
+
+// redisDialer dials and, with TLS, finishes the handshake within the dial
+// timeout. go-redis would otherwise leave the handshake to the first command,
+// which against a server without TLS waits for the query timeout and then
+// fails with a bare "context deadline exceeded".
+func redisDialer(dial func(context.Context, string, string) (net.Conn, error), config *tls.Config) func(context.Context, string, string) (net.Conn, error) {
+	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+		conn, err := dial(ctx, network, addr)
+		if err != nil || config == nil {
+			return conn, err
+		}
+		handshakeCtx, cancel := context.WithTimeout(ctx, redisDialTimeout)
+		defer cancel()
+		secure := tls.Client(conn, config)
+		if err := secure.HandshakeContext(handshakeCtx); err != nil {
+			_ = conn.Close()
+			if errors.Is(err, context.DeadlineExceeded) || errors.Is(handshakeCtx.Err(), context.DeadlineExceeded) {
+				return nil, fmt.Errorf("TLS handshake with %s got no answer within %s; if the server runs without TLS, set the connection's TLS mode to disable", addr, redisDialTimeout)
+			}
+			return nil, fmt.Errorf("TLS handshake with %s: %w", addr, err)
+		}
+		return secure, nil
+	}
 }
 
 func redisTest(ctx context.Context, connection Connection) error {

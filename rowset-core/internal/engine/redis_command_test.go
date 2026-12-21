@@ -1,9 +1,16 @@
 package engine
 
 import (
+	"context"
+	"crypto/tls"
+	"encoding/json"
+	"io"
+	"math"
+	"net"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestClassifyRedisCommand(t *testing.T) {
@@ -49,5 +56,36 @@ func TestRedisReplyValueCutsLongArrays(t *testing.T) {
 	value := redisReplyValue([]any{"a", []any{int64(1), int64(2), int64(3)}, "c"}, 2, &truncated)
 	if !truncated || !reflect.DeepEqual(value, []any{"a", []any{int64(1), int64(2)}}) {
 		t.Fatalf("%v %v", value, truncated)
+	}
+}
+
+func TestRedisDialerNamesATLSHandshakeTheServerNeverAnswers(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	go func() {
+		conn, err := listener.Accept()
+		if err == nil {
+			defer conn.Close()
+			_, _ = io.Copy(io.Discard, conn) // a plaintext server waiting for a newline
+		}
+	}()
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	dial := redisDialer((&net.Dialer{}).DialContext, &tls.Config{InsecureSkipVerify: true})
+	_, err = dial(ctx, "tcp", listener.Addr().String())
+	if err == nil || !strings.Contains(err.Error(), "TLS mode to disable") {
+		t.Fatalf("handshake error = %v", err)
+	}
+}
+
+func TestRedisReplyValueKeepsDoublesEncodable(t *testing.T) {
+	var truncated bool
+	reply := redisReplyValue([]any{1.0, 2.5, math.Inf(1), math.Inf(-1)}, 10, &truncated)
+	data, err := json.Marshal(reply)
+	if err != nil || string(data) != `[1.0,2.5,"inf","-inf"]` {
+		t.Fatalf("doubles = %s, %v", data, err)
 	}
 }
