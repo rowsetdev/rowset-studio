@@ -1,36 +1,51 @@
 # Rowset
 
-A local-first database workspace: **Studio in your browser + `rowsetsh` in your terminal**, powered by one Core.
+**A local database workspace with a browser GUI and a database-native shell.** Query, explore and manage your databases with policies before execution, an audit trail, and a recovery path for supported writes.
 
-[Website](https://rowset.dev) · [Downloads](https://github.com/rowsetdev/rowset-studio/releases) · [Full guide](docs/usage.md)
+[Website](https://rowset.dev) · [Download](https://github.com/rowsetdev/rowset-studio/releases) · [Full guide](docs/usage.md) · [Feature inventory & limits](docs/features.md)
+
+## Policies, recovery and audit
+
+- **Block risky SQL before it runs:** UPDATE/DELETE without an effective WHERE, DROP and TRUNCATE are blocked by default. Enable an optional SELECT-without-WHERE restriction.
+- **Set your own policies:** restrict a table, schema, statement type (including DDL/ALTER), or write hours; cap returned rows and set query timeouts. Apply connection-level read-only mode.
+- **Capture rows before a write:** Studio's internal row backups save eligible UPDATE/DELETE data before execution when enabled; the Studio preference is on by default.
+- **Recover after a mistake:** restore a captured backup from **Activity → Row backups**, or open the generated restore script to review it—even after the original change was committed.
+- **Roll back an open transaction:** Studio also has explicit Commit/Rollback. Transaction rollback and restoring a saved row backup are separate recovery tools.
+- **Keep an internal audit trail:** see who ran which query, when, against which connection; its result/status, returned or affected rows, duration, and policy decision. Policies and activity recording use the same Core for GUI and shell.
+
+Backups cover supported operations, not arbitrary database changes or dropped schemas. SQL captures are bounded to 10,000 rows / 64 MiB; operation, engine and key requirements apply. [Recovery limits](docs/features.md#recovery-and-client-boundaries).
 
 ## Features
 
-- **Browser Studio:** opens in your default browser; application shortcuts on macOS, Windows and Linux.
-- **Interactive shell:** saved connections, multiple tabs, background queries and cancellation.
-- **SQL input:** syntax colors, table/column and alias autocomplete, native `CREATE` / `ALTER` commands.
-- **MongoDB shell:** `db.collection.find()`, supported native methods, BSON-style output and collection/field suggestions.
-- **Persistent workspace:** restored tabs, selected connections/databases and query drafts.
-- **History & saved queries:** search by connection and reuse named queries in Studio or shell.
-- **Schema explorer:** databases, schemas, tables/views, columns, indexes, references and DDL.
-- **Studio management:** table/column/index SQL builders with editable previews before execution.
-- **Query tools:** transactions, query plans, result filtering and supported row editing.
-- **Compare:** schema/data comparison and relationship diagrams.
-- **Files & exports:** CSV import; CSV/JSON/SQL exports; DuckDB CSV/JSON/Parquet datasets and Parquet export.
-- **Shell utilities:** `\help`, `\status`, `\export`, `clear` and keyboard shortcuts.
-- **Notebooks & schedules:** Markdown/SQL notebooks and scheduled read queries while Core runs.
-- **Connection controls:** TLS, SSH tunnels, read-only mode and multi-node routing.
-- **Policies & recovery:** query guardrails, activity records and supported row/document/key backups.
-- **Optional SQL assistant:** configurable provider; disabled until configured.
-- **Local storage:** saved credentials and workspace data encrypted on your computer.
+| Area | Available today |
+| --- | --- |
+| Browser + terminal | Studio opens in the default browser; `rowsetsh` uses the selected database's supported native syntax. macOS, Windows and Linux launchers. |
+| SQL editor | Syntax colors, schema-aware table/column and alias autocomplete, formatting, parameters, statement/selection/script execution, cancellation and multiple results. |
+| Shell workspace | Connection/database switching, tabs, background queries, completion, result export, help/status and a scrollable transcript. Native SQL for schema changes. |
+| Persistent work | Restored tabs and query drafts; per-connection searchable history and named queries shared between Studio and shell. |
+| Execution plans | Estimated plans and supported actual-plan analysis, with Studio visualization where available. |
+| Schema explorer | Databases, schemas, tables/views, routines, triggers, sequences, columns, keys, indexes, references, comments and DDL. |
+| Schema management | Studio table/column/index builders prepare editable SQL before execution. |
+| Comparison | Schema comparison and row-level data comparison with selected comparison keys. |
+| ER diagrams | Explore table relationships and foreign keys visually. |
+| Data editing | Review generated UPDATE statements before applying supported result-grid edits. |
+| Import/export | CSV import with preview/column mapping; CSV, JSON, SQL/CQL and Parquet exports according to engine support. |
+| DuckDB datasets | Query CSV, JSON or Parquet files with SQL; save results as Parquet in a DuckDB-enabled build. |
+| Query watch | Studio auto-refresh at **3, 5, 10 or 30 seconds** for eligible queries—like `watch -n3`. |
+| Query scheduler | Core runs saved read queries on daily/weekly schedules or intervals of **5 minutes or more**, with CSV/JSON result files. |
+| Multi-connection runs | Run statements across selected connections with controlled concurrency and per-target results. |
+| Primary/replica routing | Multiple nodes per connection, role detection and node selection; secondary targets remain read-only. |
+| Notebooks | Markdown and SQL cells, encrypted autosave, query reuse and Markdown/SQL export. |
+| AI assistant | Generate queries from schema, explain/rewrite SQL, suggest indexes and diagnose errors using a configured provider. Off until configured. |
+| Connections & local storage | Connection URLs, TLS/client certificates, SSH tunnels, environment labels; credentials and saved workspace data encrypted locally. |
 
-Support varies by engine; see [capabilities and limits](docs/usage.md#supported-engines).
+Capabilities vary by engine and client. Studio provides visual tools, manual transactions, row-backup controls and query watch; shell emphasizes native commands, policies, audit and keyboard workflows. [Exact client boundaries](docs/features.md#recovery-and-client-boundaries).
 
 ## Databases
 
 - **SQL:** PostgreSQL, MySQL, MariaDB, SQL Server, CockroachDB, SQLite, DuckDB, ClickHouse.
 - **NoSQL:** MongoDB, Redis, Valkey, Cassandra, Elasticsearch.
-- DuckDB requires a DuckDB-enabled build. NoSQL shells expose the commands supported by Core, rather than embedding each vendor's full shell.
+- Shell syntax follows the selected database within Core's supported command set; it does not embed every vendor's complete shell.
 
 ## Install
 
@@ -46,14 +61,13 @@ curl -fsSL https://raw.githubusercontent.com/rowsetdev/rowset-studio/main/instal
 irm https://raw.githubusercontent.com/rowsetdev/rowset-studio/main/install.ps1 | iex
 ```
 
-- Installs the latest release for the current user; verifies the archive checksum.
-- Run the installer again to update. Source changes may be newer than the latest release.
-- [Installation details and uninstall](docs/usage.md#install).
+- Installs the latest release for the current user and verifies the archive checksum. Run again to update.
+- Features describe current source; a published release may be older. [Installation and uninstall](docs/usage.md#install).
 
 ## Use
 
 ```sh
-rowset open                                      # Studio in the default browser
+rowset open                                      # browser GUI
 rowsetsh                                         # choose a saved connection
 rowsetsh --connection "PostgreSQL Lite"           # open a connection directly
 rowset connections                               # list saved connections
@@ -64,10 +78,9 @@ rowset stop                                      # stop Core; roll back open tra
 ```
 
 - Core starts on demand and keeps running after you close Studio or shell.
-- Prompt: `PostgreSQL Lite [postgres · rowset@rowset_demo]>`; updates when you switch databases.
-- In `rowsetsh`: **Enter** runs, **Tab** completes, **Shift+Enter** adds a line; **Alt+Enter** works on older terminals.
+- Prompt: `PostgreSQL Lite [postgres · rowset@rowset_demo]>`.
+- **Enter** runs · **Tab** completes · **Shift+Enter / Alt+Enter** adds a line.
 - **F1** help · **F4** schema · **F7** history · **F9** saved queries · **Ctrl+T** new tab · **F6** switch tab.
-- Use native database commands in shell; use Studio's forms for visual schema changes.
 
 ## Develop
 
@@ -80,8 +93,4 @@ sh scripts/build-local-binary.sh
 
 - Output: `dists/local/rowset` and `rowsetsh`.
 - Requirements: [Go](rowset-core/go.mod), Node.js/npm; native DuckDB builds also need a C/C++ toolchain.
-- [Build, development and extension guide](docs/usage.md#build-from-source).
-
-## License
-
-[PolyForm Noncommercial 1.0.0](LICENSE).
+- [Build and extension guide](docs/usage.md#build-from-source) · [PolyForm Noncommercial license](LICENSE).
