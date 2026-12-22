@@ -506,3 +506,25 @@ func TestUpdateStatisticsIsDDL(t *testing.T) {
 		}
 	}
 }
+
+func TestCommentOnlyPartsAreNotStatements(t *testing.T) {
+	for _, dialect := range []Dialect{DialectGeneric, DialectPostgres, DialectMySQL, DialectMSSQL} {
+		for _, sql := range []string{
+			"SELECT 1;\n-- trailing; comment",
+			"-- header; with a semicolon\nSELECT 1;\n/* ; */",
+			"SELECT 1;\n-- DELETE FROM t;\n-- DROP TABLE t;",
+		} {
+			info, err := ParseDialect(dialect, sql)
+			if err != nil || info.Kind != Select {
+				t.Fatalf("%s %q = %v %v, want select", dialect, sql, info.Kind, err)
+			}
+		}
+		if parts, err := splitStatements(dialect, "SELECT 1;\n-- note;\nSELECT 2; -- end"); err != nil || len(parts) != 2 {
+			t.Fatalf("%s parts = %q %v", dialect, parts, err)
+		}
+		// A real statement after a comment is still judged.
+		if info, _ := ParseDialect(dialect, "SELECT 1;\n-- note\nDELETE FROM t"); info.Kind != Delete {
+			t.Fatalf("%s: DELETE after a comment = %v", dialect, info.Kind)
+		}
+	}
+}

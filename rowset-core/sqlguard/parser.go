@@ -909,7 +909,14 @@ func splitStatements(dialect Dialect, sql string) ([]string, error) {
 	// while END IF, END LOOP and the like close their own statements and
 	// BEGIN TRAN opens no block.
 	routine, depth, first := false, 0, true
+	// seen marks a token since the last separator: a part with none holds
+	// only comments or whitespace (a trailing "-- note" after the last
+	// statement) and is not a statement to classify.
+	seen := false
 	for index, token := range tokens {
+		if token.Text != ";" || token.Depth != 0 {
+			seen = true
+		}
 		if first {
 			routine, first = routineDefinition(tokens[index:]), false
 		}
@@ -928,14 +935,14 @@ func splitStatements(dialect Dialect, sql string) ([]string, error) {
 			}
 		}
 		if token.Text == ";" && token.Depth == 0 && (!routine || depth == 0) {
-			if part := strings.TrimSpace(sql[start:token.Start]); part != "" {
+			if part := strings.TrimSpace(sql[start:token.Start]); part != "" && seen {
 				result = append(result, part)
 			}
 			start = token.End
-			first, depth = true, 0
+			first, depth, seen = true, 0, false
 		}
 	}
-	if part := strings.TrimSpace(sql[start:]); part != "" {
+	if part := strings.TrimSpace(sql[start:]); part != "" && seen {
 		result = append(result, part)
 	}
 	return result, nil

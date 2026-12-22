@@ -7,6 +7,11 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
 
 ## Unreleased
 
+- A script whose last statement was followed by a comment
+  (`SELECT 1;` then `-- note`) was refused as unclassifiable SQL: the
+  comment counted as a statement of its own. On SQL Server, where the
+  editor sends a whole batch, this refused every maintenance script and any
+  batch ending in a commented-out line. Comment-only parts are now ignored.
 - Schema browser: Maintenance script on a table opens the engine's
   maintenance statements in a new tab (PostgreSQL VACUUM/ANALYZE/REINDEX,
   MySQL and MariaDB ANALYZE/CHECK/OPTIMIZE TABLE, SQL Server UPDATE
