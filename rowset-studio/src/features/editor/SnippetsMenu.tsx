@@ -96,7 +96,7 @@ export default function SnippetsMenu({ connectionId, engine, database, sql }: { 
                   <button
                     type="button"
                     title={item.sql}
-                    onClick={() => { action({ connectionId: item.connectionId, database, sql: item.sql, append: true }); setOpen(false); }}
+                    onClick={() => { action({ connectionId: item.connectionId, database, sql: (trimmedSql ? "\n\n" : "") + item.sql, append: true }); setOpen(false); }}
                     className="min-w-0 flex-1 truncate rounded px-2 py-1 text-left text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800"
                   >
                     {item.name}

@@ -7,6 +7,8 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
 
 ## Unreleased
 
+- A saved snippet inserted into a non-empty editor starts on a new line;
+  it was glued to the end of the last statement.
 - Studio's Snippets menu has built-in server diagnostics, as pgAdmin's
   dashboard and MySQL Workbench's client connections offer: sessions and
   running queries, blocked and blocking sessions, largest tables, dead rows
