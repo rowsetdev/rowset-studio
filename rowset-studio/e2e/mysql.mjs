@@ -64,6 +64,15 @@ try {
   await inspector.getByText("(status(12) DESC)", { exact: true }).waitFor();
   assert.deepEqual(otherSchemas, [], "opening one database introspected unrelated databases");
   await page.keyboard.press("Escape");
+  // Table maintenance opens as a script in its own tab; ANALYZE TABLE runs.
+  await page.getByRole("button", { name: "orders", exact: true }).hover();
+  await page.getByRole("button", { name: "More actions for orders", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Maintenance script", exact: true }).click();
+  await page.locator(".monaco-editor .view-lines").filter({ hasText: "ANALYZE TABLE" }).waitFor();
+  const analyzed = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/query"));
+  await page.getByRole("button", { name: /^Run/ }).first().click();
+  assert.ok((await analyzed).ok());
+  await page.getByText("Msg_text", { exact: true }).first().waitFor();
   const editor = page.locator(".monaco-editor .view-lines").first();
   await editor.click(); await page.keyboard.press("ControlOrMeta+A");
   const loaded = page.waitForResponse(response => response.url().includes(`/connections/${connection.id}/schema?`) && new URL(response.url()).searchParams.get("database") === "rowset_other");
@@ -101,7 +110,7 @@ try {
     // Check actual syntax separately within this disposable fixture.
     docker("exec", "-e", `MYSQL_PWD=${password}`, name, "mysql", "-uroot", "-e", sql);
   }
-  console.log("MySQL browser E2E passed: prefix/DESC index metadata, lazy cross-database completion, cached-object search, no unrelated introspection, table/column lifecycle and governed DROP");
+  console.log("MySQL browser E2E passed: prefix/DESC index metadata, ANALYZE TABLE maintenance script, lazy cross-database completion, cached-object search, no unrelated introspection, table/column lifecycle and governed DROP");
 } finally {
   await browser?.close();
   if (desktop && desktop.exitCode === null) {

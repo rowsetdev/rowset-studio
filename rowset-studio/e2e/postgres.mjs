@@ -119,7 +119,7 @@ try {
 
   // Management uses the same metadata and query path as the editor.
   docker("exec", pgName, "psql", "-U", "postgres", "-d", "rowset_e2e", "-v", "ON_ERROR_STOP=1", "-c", "CREATE INDEX browser_probe_idx ON browser_probe(label DESC) INCLUDE(id) WHERE label IS NOT NULL;");
-  async function inspectTable(connectionName) {
+  async function tableMenu(connectionName) {
     const branch = page.getByRole("button", { name: `${connectionName} actions`, exact: true }).locator("..").locator("..");
     await branch.getByRole("button", { name: "rowset_e2e actions", exact: true }).waitFor();
     const databaseRow = branch.getByRole("button", { name: "rowset_e2e actions", exact: true }).locator("..");
@@ -128,9 +128,21 @@ try {
     if (!await branch.getByRole("button", { name: "public.browser_probe", exact: true }).count()) await branch.getByRole("button", { name: /^Tables/ }).click();
     await branch.getByRole("button", { name: "public.browser_probe", exact: true }).hover();
     await branch.getByRole("button", { name: "More actions for public.browser_probe", exact: true }).click();
+  }
+  async function inspectTable(connectionName) {
+    await tableMenu(connectionName);
     await page.getByRole("menuitem", { name: "Inspect structure…", exact: true }).click();
     return page.getByRole("dialog");
   }
+  // The maintenance script opens in its own tab; its VACUUM runs outside a
+  // transaction like any statement with Auto-commit on.
+  await tableMenu("PostgreSQL browser fixture");
+  await page.getByRole("menuitem", { name: "Maintenance script", exact: true }).click();
+  await page.locator(".monaco-editor .view-lines").filter({ hasText: "VACUUM (ANALYZE, VERBOSE)" }).waitFor();
+  const vacuum = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/query"));
+  await page.getByRole("button", { name: /^Run/ }).first().click();
+  assert.ok((await vacuum).ok());
+  await waitFor(() => docker("exec", pgName, "psql", "-U", "postgres", "-d", "rowset_e2e", "-tAc", "SELECT last_vacuum IS NOT NULL AND last_analyze IS NOT NULL FROM pg_stat_user_tables WHERE relname='browser_probe'") === "t", "VACUUM ANALYZE");
   let inspector = await inspectTable("PostgreSQL browser fixture");
   await inspector.getByRole("tab", { name: /Indexes/ }).click();
   await inspector.getByRole("button", { name: "Refresh metadata", exact: true }).click();
@@ -228,7 +240,7 @@ try {
   await search.press("Escape");
   assert.equal(await readonlyBranch.getByRole("button", { name: "public.browser_probe", exact: true }).count(), 0, "clearing search should restore the collapsed database");
   assert.equal(unopenedMetadataRequests, 0, "the explorer connected to an unopened saved connection");
-  console.log("PostgreSQL browser E2E passed: grid edit, cancel/recover, reconnect, index and table/column SQL drafts, read-only controls, collapsed-tree search and no unopened connections");
+  console.log("PostgreSQL browser E2E passed: grid edit, cancel/recover, reconnect, maintenance VACUUM, index and table/column SQL drafts, read-only controls, collapsed-tree search and no unopened connections");
 } finally {
   await browser?.close();
   await stopDesktop();
