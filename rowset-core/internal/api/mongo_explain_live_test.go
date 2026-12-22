@@ -129,6 +129,27 @@ func TestLiveMongoExplain(t *testing.T) {
 	if code, _, body := explain(`"pipeline":[{"$out":"copy"}]`); code != http.StatusBadRequest {
 		t.Fatalf("a writing pipeline was explained: %d %s", code, body)
 	}
+	// Explain does not count as use; a find on item does (Compass's Indexes
+	// tab: usage since, and size).
+	if w := live.send(s.mongoFind, `{"collection":"`+live.collection+`",`+filter+`}`); w.Code != http.StatusOK {
+		t.Fatalf("find: %d %s", w.Code, w.Body.String())
+	}
+	w := live.get(s.mongoIndexes, "collection="+live.collection)
+	var listed struct {
+		Indexes []map[string]any
+		Stats   map[string]struct {
+			Ops   int64
+			Since string
+			Size  *int64
+		}
+		StatsError string
+	}
+	if json.Unmarshal(w.Body.Bytes(), &listed) != nil || len(listed.Indexes) != 2 || listed.StatsError != "" {
+		t.Fatalf("indexes: %d %s", w.Code, w.Body.String())
+	}
+	if item := listed.Stats["item_1"]; item.Ops < 1 || item.Since == "" || item.Size == nil || *item.Size <= 0 || listed.Stats["_id_"].Size == nil {
+		t.Fatalf("index stats: %s", w.Body.String())
+	}
 	// limit_rows caps an analyzed explain the way it caps running the find.
 	live.policy("limit_rows", `{"enabled":true,"value":"100"}`)
 	t.Cleanup(func() { live.policy("limit_rows", `{"enabled":false}`) })

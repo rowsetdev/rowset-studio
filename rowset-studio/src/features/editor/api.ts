@@ -1,7 +1,7 @@
 import { api, apiResponse, ApiError } from "../../lib/api";
 import { readQueryStream, resultAnnotations } from "./queryStream";
 import type { MultiRunEvent } from "./multiRun";
-import type { MongoSchemaAnalysis } from "./mongoSchema";
+import type { MongoIndexStat, MongoSchemaAnalysis } from "./mongoSchema";
 
 export interface QueryResult {
   columns: string[];
@@ -71,7 +71,8 @@ export interface MongoIndexInfo {
 
 export function collectionIndexes(connectionId: string, database: string | undefined, collection: string, signal?: AbortSignal) {
   const query = new URLSearchParams({ database: database ?? "", collection });
-  return api<{ indexes: MongoIndexInfo[] }>(`/connections/${connectionId}/documents/indexes?${query}`, { signal }).then(r => r.indexes);
+  // stats is missing when the user lacks the indexStats privilege; statsError says why.
+  return api<{ indexes: MongoIndexInfo[]; stats?: Record<string, MongoIndexStat>; statsError?: string }>(`/connections/${connectionId}/documents/indexes?${query}`, { signal });
 }
 export function collectionSchema(connectionId: string, database: string | undefined, collection: string, signal?: AbortSignal) {
   const query = new URLSearchParams({ database: database ?? "", collection });

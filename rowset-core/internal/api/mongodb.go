@@ -36,7 +36,15 @@ func (s *Server) mongoIndexes(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 502, "EXEC_ERROR", err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"indexes": indexes})
+	reply := map[string]any{"indexes": indexes}
+	// Usage and sizes need the indexStats/collStats privileges; without
+	// them the definitions are still listed, with the reason.
+	if stats, err := s.engines.MongoIndexStats(ctx, target, collection); err != nil {
+		reply["statsError"] = err.Error()
+	} else {
+		reply["stats"] = stats
+	}
+	writeJSON(w, http.StatusOK, reply)
 }
 
 // mongoAnalyzeSchema samples a collection and reports its fields, types and

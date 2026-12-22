@@ -19,3 +19,25 @@ export function fieldTypes(field: MongoFieldSummary): string {
 export function fieldPresence(field: MongoFieldSummary, sampled: number): string {
   return percent(field.count, sampled);
 }
+
+export interface MongoIndexStat {
+  ops: number;
+  since?: string;
+  size?: number;
+}
+
+// One line under an index, as Compass's Indexes tab shows it: how often it
+// was used since the server or the index started, and its size on disk.
+// "Never used" since a restart is the hint that an index may be dead weight.
+export function indexUsage(stat: MongoIndexStat | undefined): string {
+  if (!stat) return "";
+  const since = stat.since ? ` since ${new Date(stat.since).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}` : "";
+  const usage = stat.ops === 0 ? `Never used${since}` : `Used ${stat.ops.toLocaleString("en-US")} ${stat.ops === 1 ? "time" : "times"}${since}`;
+  return stat.size === undefined ? usage : `${usage} · ${indexSize(stat.size)}`;
+}
+
+function indexSize(bytes: number) {
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  if (bytes < 1024 ** 3) return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
+  return `${(bytes / 1024 ** 3).toFixed(2)} GB`;
+}

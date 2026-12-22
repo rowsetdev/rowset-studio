@@ -97,13 +97,16 @@ try {
   await page.getByText("Fields of 2 randomly sampled documents.").waitFor();
   const schemaRows = await page.locator("tbody tr").allInnerTexts();
   assert.deepEqual(schemaRows.map(row => row.replace(/\s+/g, " ").trim()), ["_id Int32 100%", "item String 100%", "qty Int32 100%", "notes Document 50%", "notes.gift Boolean 50%"]);
+  // Indexes tab: each index with its usage since restart and size (Compass).
+  await page.getByRole("tab", { name: "Indexes (1)" }).click();
+  await page.getByText(/^(Never used|Used [\d,]+ times?) since \d+ \w+ \d{4} · \d+ KB$/).waitFor();
   await page.keyboard.press("Escape");
   await menu();
   const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("menuitem", { name: "Export as CSV", exact: true }).click()]);
   const csv = await readFile(await download.path(), "utf8");
   assert.equal(csv, '\ufeff_id,item,qty,notes\n1,tea,2,\n2,kahve,1,"{""gift"":true}"\n');
 
-  console.log("MongoDB browser E2E passed: editor find, Explain Plan, Schema tab, Export Collection as CSV");
+  console.log("MongoDB browser E2E passed: editor find, Explain Plan, Schema and Indexes tabs, Export Collection as CSV");
 } finally {
   await browser?.close();
   if (reuse && api && connectionId) {

@@ -7,6 +7,11 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
 
 ## Unreleased
 
+- MongoDB Indexes tab: each index shows how often it was used since the
+  server started and its size on disk, as Compass does; "Never used"
+  points at an index that only costs writes. On a sharded cluster the
+  shards' numbers are added up. A user without the indexStats privilege
+  still sees the definitions, with a note why usage is missing.
 - MongoDB Explain Plan, as in Compass: Explain (and Explain with actual
   rows) on a find() or aggregate() draws its stages in the Plan tab, with
   the index used, documents and index keys examined against returned, and

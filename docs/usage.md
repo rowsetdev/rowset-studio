@@ -530,7 +530,10 @@ CHECKTABLE; SQLite ANALYZE/REINDEX/VACUUM; ClickHouse `OPTIMIZE TABLE … FINAL`
 Nothing runs until you press Run, and every statement is DDL for policies.
 
 MongoDB collections show indexes and their original options on demand, including
-compound keys, uniqueness, TTL, sparse/hidden settings and partial filters.
+compound keys, uniqueness, TTL, sparse/hidden settings and partial filters,
+with each index's usage since the server started and its size on disk
+(`$indexStats` and `$collStats`; a user without the indexStats privilege sees
+the definitions only).
 Opening the explorer does not scan indexes for every collection. Index script
 generation is currently for the SQL engines above; MongoDB inspection is read-only.
 Inspect structure on a collection also has a Schema tab: Core samples up to

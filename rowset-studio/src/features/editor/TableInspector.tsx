@@ -10,7 +10,7 @@ import { formatDefinition } from "./ddlFormat";
 import SqlCode from "./SqlCode";
 import SchemaEditor from "./SchemaEditor";
 import type { SchemaOperation } from "./api";
-import { fieldPresence, fieldTypes, type MongoSchemaAnalysis } from "./mongoSchema";
+import { fieldPresence, fieldTypes, indexUsage, type MongoIndexStat, type MongoSchemaAnalysis } from "./mongoSchema";
 
 type Section = "Columns" | "Schema" | "Indexes" | "References" | "DDL";
 type IndexColumn = { name: string; direction: "ASC" | "DESC" };
@@ -48,6 +48,7 @@ export default function TableInspector({ engine, schemaName, table, connectionId
   const [refreshing, setRefreshing] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const [mongoIndexes, setMongoIndexes] = useState<MongoIndexInfo[]>([]);
+  const [mongoIndexStats, setMongoIndexStats] = useState<{ stats?: Record<string, MongoIndexStat>; statsError?: string }>({});
   const [analysis, setAnalysis] = useState<MongoSchemaAnalysis | null>(null);
   const { data: schema, isFetching } = useSchema(connectionId, database);
   const canManage = capabilities.indexScripts && !readOnly && !view && supportsIndexSQL(engine);
@@ -67,7 +68,7 @@ export default function TableInspector({ engine, schemaName, table, connectionId
     setLoading(true); setError("");
     const task = mongo
       ? Promise.all([
-        collectionIndexes(connectionId, database, table.name, controller.signal).then(indexes => { if (alive) setMongoIndexes(indexes); }),
+        collectionIndexes(connectionId, database, table.name, controller.signal).then(({ indexes, stats, statsError }) => { if (alive) { setMongoIndexes(indexes); setMongoIndexStats({ stats, statsError }); } }),
         section === "Schema" ? collectionSchema(connectionId, database, table.name, controller.signal).then(result => { if (alive) setAnalysis(result); }) : undefined,
       ])
       : objectDDL(connectionId, { database, schema: schemaName, kind: view ? "view" : "table", name: table.name }).then(text => { if (alive) setDDL(formatDefinition(text, engine)); });
@@ -147,8 +148,10 @@ export default function TableInspector({ engine, schemaName, table, connectionId
         {index.filter && <p className="mt-2 whitespace-pre-wrap font-mono text-xs">WHERE {index.filter}</p>}
         {canManage && !index.primary && (engine !== "sqlite" || !index.name.startsWith("sqlite_autoindex_")) && <button onClick={() => { setCreating(false); setPreview(dropIndexSQL(engine, schemaName, table.name, index.name)); }} className="mt-3 text-xs text-slate-500 underline hover:text-rose-600">Preview DROP INDEX SQL…</button>}
       </div>)}
+      {mongo && mongoIndexStats.statsError && mongoIndexes.length > 0 && <p className="text-xs text-slate-500" title={mongoIndexStats.statsError}>Usage and sizes are not shown: the server refused $indexStats for this user (it needs the indexStats privilege).</p>}
       {mongo && mongoIndexes.filter(index => `${index.name} ${JSON.stringify(index.key)}`.toLowerCase().includes(search)).map(index => <div key={index.name} className={box}>
         <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-mono text-[13px] font-medium">{index.name}</h3><span className="text-xs text-slate-500">{[index.name === "_id_" ? "PRIMARY" : index.unique && "UNIQUE", index.sparse && "SPARSE", index.hidden && "HIDDEN"].filter(Boolean).join(" · ")}</span></div>
+        {mongoIndexStats.stats?.[index.name] && <p className="mt-1 text-xs text-slate-500">{indexUsage(mongoIndexStats.stats[index.name])}</p>}
         <p className="mt-2 whitespace-pre-wrap font-mono text-xs">({Object.entries(index.key).map(([name, value]) => `${JSON.stringify(name)}: ${bsonScalar(value)}`).join(", ")})</p>
         {index.expireAfterSeconds !== undefined && <p className="mt-2 text-xs">TTL: {bsonScalar(index.expireAfterSeconds)} seconds</p>}
         {index.partialFilterExpression !== undefined && <div className="mt-2 text-xs"><span className="font-medium">Partial filter</span><pre className="mt-1 overflow-x-auto whitespace-pre-wrap break-all">{JSON.stringify(index.partialFilterExpression, null, 2)}</pre></div>}
