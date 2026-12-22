@@ -424,7 +424,11 @@ function TableItem({ engine, schemaName, table, triggers = [], connectionId, dat
             className="h-5 w-5"
             items={[
               { label: "Inspect structure…", onSelect: () => setInspecting("Columns") },
-              ...(engine === "mongodb" ? [{ label: "Find documents", onSelect: () => action({ connectionId, database, sql: tableSelect(engine, schemaName, table.name) }) }] : [
+              ...(engine === "mongodb" ? [
+              { label: "Find documents", onSelect: () => action({ connectionId, database, sql: tableSelect(engine, schemaName, table.name) }) },
+              ...(capabilities.jsonExport ? [{ label: "Export as JSON", onSelect: () => download("json"), disabled: exportState.status === "running" }] : []),
+              ...(capabilities.csvExport ? [{ label: "Export as CSV", onSelect: () => download("csv"), disabled: exportState.status === "running" }] : []),
+              ] : [
               ...(capabilities.ddl ? [{ label: "Show DDL", onSelect: () => setShowingDDL(true) }] : []),
               ...(capabilities.csvExport ? [{ label: "Export as CSV", onSelect: () => download("csv"), disabled: exportState.status === "running" }] : []),
               ...(capabilities.jsonExport ? [{ label: "Export as JSON", onSelect: () => download("json"), disabled: exportState.status === "running" }] : []),

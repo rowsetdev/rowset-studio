@@ -7,6 +7,12 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
 
 ## Unreleased
 
+- MongoDB: Export as JSON or Export as CSV on a collection in the schema
+  browser exports the whole collection (sorted by _id), like Compass's
+  Export Collection, instead of only the rows on screen. JSON is an array
+  of relaxed Extended JSON; CSV has one column per field in first-seen
+  order, ObjectIds as hex, dates as RFC 3339 and nested values as JSON.
+  The limit_rows policy caps it and marks the file as truncated.
 - MongoDB, Cassandra, Redis/Valkey and Elasticsearch: Core keeps one
   driver client (Cassandra: one session per keyspace) per connection
   instead of connecting, negotiating TLS and authenticating (and opening

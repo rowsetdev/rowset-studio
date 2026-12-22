@@ -1107,7 +1107,7 @@ function EditorWorkspace({ snapshot, initial }: { snapshot: WorkspaceSnapshot; i
                   if (truncated) { setActiveMessage(exportTruncatedNote(rows, "Parquet export"), true); setBottomTab("messages"); }
                 })
               : undefined}
-              onExportAllRows={capabilities.csvExport && activeRun.sql && activeConnectionId && !transactionIDs[activeTabId] ? () => exportTable(activeConnectionId, { database: selectedDb || undefined, sql: activeRun.sql!, format: "csv" }).then(({ blob, rows, truncated }) => {
+              onExportAllRows={capabilities.csvExport && !isMongo && activeRun.sql && activeConnectionId && !transactionIDs[activeTabId] ? () => exportTable(activeConnectionId, { database: selectedDb || undefined, sql: activeRun.sql!, format: "csv" }).then(({ blob, rows, truncated }) => {
                 const url = URL.createObjectURL(blob);
                 const link = document.createElement("a");
                 link.href = url;

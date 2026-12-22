@@ -64,6 +64,10 @@ func (s *Server) exportTable(w http.ResponseWriter, r *http.Request) {
 		s.exportCassandra(w, r, connection, role, input)
 		return
 	}
+	if connection.Engine == "mongodb" {
+		s.exportMongo(w, r, connection, input)
+		return
+	}
 	sql, name := input.SQL, "query-result"
 	// INSERT statements need a table to insert into: the exported table, or a
 	// name made from the query's for a query export.
@@ -121,6 +125,66 @@ func (s *Server) exportTable(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s.%s"`, name, input.Format))
+	w.Header().Set("X-Rowset-Rows", fmt.Sprint(rows))
+	if truncated {
+		w.Header().Set("X-Rowset-Truncated", "true")
+	}
+	_, _ = io.Copy(w, file)
+}
+
+// exportMongo downloads a whole collection as JSON or CSV, as Compass's
+// Export Collection does. It is a read of the collection under the same
+// policies as a find; the row limit policy caps it. The file is written to a
+// temporary file first, so a failure part way is an error, not a short file.
+func (s *Server) exportMongo(w http.ResponseWriter, r *http.Request, connection domain.Connection, input exportInput) {
+	if input.Table == "" || input.SQL != "" {
+		writeError(w, http.StatusBadRequest, "BAD_REQUEST", "MongoDB exports a collection: choose Export on a collection in the schema browser")
+		return
+	}
+	database := input.Database
+	if database == "" {
+		database = input.Schema
+	}
+	if database == "" {
+		database = connection.Database
+	}
+	raw, _ := json.Marshal(map[string]any{"export": input.Table, "database": database, "format": input.Format})
+	limit, timeout, allowed := s.nosqlReadGuard(w, r, connection, nosqlStatement(sqlguard.Select, database, input.Table, false), string(raw))
+	if !allowed {
+		return
+	}
+	target, err := s.engineConnection(r, connection, database)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, "EXEC_ERROR", err.Error())
+		return
+	}
+	ctx, cancel := withConnectionTimeout(r, connection, timeout, 30*time.Minute)
+	defer cancel()
+	file, err := os.CreateTemp("", "rowset-export-*")
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL", "the export file could not be created")
+		return
+	}
+	defer func() {
+		_ = file.Close()
+		_ = os.Remove(file.Name())
+	}()
+	started := time.Now()
+	rows, truncated, err := s.engines.MongoExport(ctx, target, engine.MongoExportInput{Collection: input.Table, Format: input.Format, Limit: limit}, file)
+	duration := time.Since(started).Milliseconds()
+	if err != nil {
+		s.recordActivity(r, connection.ID, string(raw), "error", int64(rows), duration, "", "", auditMeta{decision: "allow", errorMessage: err.Error()})
+		writeError(w, http.StatusBadGateway, "EXEC_ERROR", err.Error())
+		return
+	}
+	s.recordActivity(r, connection.ID, string(raw), "success", int64(rows), duration, "", "", auditMeta{decision: "allow"})
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL", "the export file could not be read")
+		return
+	}
+	contentType := map[string]string{"csv": "text/csv; charset=utf-8", "json": "application/json"}[input.Format]
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s.%s"`, fileSlug(input.Table), input.Format))
 	w.Header().Set("X-Rowset-Rows", fmt.Sprint(rows))
 	if truncated {
 		w.Header().Set("X-Rowset-Truncated", "true")

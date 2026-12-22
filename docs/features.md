@@ -40,7 +40,7 @@ This inventory covers the local Rowset distribution. It maps public feature clai
 | Schema and row-level data comparison | Studio; configurable targets and comparison keys | `rowset-studio/src/features/editor/SchemaComparePage.tsx`, `DataComparePage.tsx` |
 | ER diagrams | Studio table relationships / foreign keys | `rowset-studio/src/features/diagram/ErDiagramPage.tsx` |
 | Result-grid row editing | Studio on supported single-table result origins; generated SQL review | `rowset-studio/src/features/editor/ResultsGrid.tsx` |
-| CSV imports and data exports | Studio mapping/preview; shell/CLI result export; formats depend on engine | `rowset-core/internal/api/csvimport.go`, `export.go`, `rowset-core/internal/app/cli_shell_tools.go` |
+| CSV imports and data exports | Studio mapping/preview; shell/CLI result export; MongoDB whole-collection JSON/CSV export; formats depend on engine | `rowset-core/internal/api/csvimport.go`, `export.go`, `rowset-core/internal/engine/mongodb_export.go`, `rowset-core/internal/app/cli_shell_tools.go` |
 | DuckDB file datasets | Studio and CLI CSV/JSON/Parquet import, SQL querying, Parquet export | `rowset-core/internal/api/dataset.go`, `rowset-core/internal/engine/duckdb_dataset.go` |
 | Primary/replica routing | Configured multi-node connections; role detection and read-only secondary targets | `rowset-core/internal/api/query.go`, `rowset-core/internal/engine/` |
 | TLS, SSH and local credentials | Connection controls; encrypted personal store | `rowset-core/internal/api/connections.go`, `rowset-core/internal/store/` |
