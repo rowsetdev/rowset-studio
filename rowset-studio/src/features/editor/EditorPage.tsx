@@ -17,7 +17,7 @@ import PlanPanel, { type PlanState } from "../plan/PlanPanel";
 import ExplorerPanel from "./ExplorerPanel";
 import { explainQuery, exportTable, exportTruncatedNote, getSchema, listDatabases, runOnConnections, runQuery, beginTxn, txnQuery, commitTxn, rollbackTxn, mongoBeginTxn, mongoCommitTxn, mongoRollbackTxn, type QueryResult, type SchemaInfo } from "./api";
 import { changedRowsNote } from "./changedRows";
-import { runCassandra, runElasticsearch, runMongo, runRedis, type NoSqlRun } from "./nosqlRun";
+import { explainMongo, runCassandra, runElasticsearch, runMongo, runRedis, type NoSqlRun } from "./nosqlRun";
 import { buildSqlCompletions, referencedCompletionDatabases } from "./sqlCompletions";
 import { useSchema } from "./useEditor";
 import { changesSchema, formatSql, statementAt, splitStatements } from "./sqlText";
@@ -685,20 +685,24 @@ function EditorWorkspace({ snapshot, initial }: { snapshot: WorkspaceSnapshot; i
   }
 
   async function onExplain(analyze: boolean) {
-    if (isMongo) return;
     const tabId = activeTabId;
     const connectionId = activeConnectionId;
-    let sql = statementUnderCursor();
+    // A Mongo tab holds one query; the selection, if any, is that query.
+    let sql = isMongo ? (selectedSql.trim() || currentSql).trim() : statementUnderCursor();
     if (!connectionId || !sql) return;
-    try { sql = resolveParameters(sql, activeConnection?.engine ?? "", parameters); }
-    catch (error) { setActiveMessage((error as Error).message, true); setBottomTab("messages"); return; }
+    if (!isMongo) {
+      try { sql = resolveParameters(sql, activeConnection?.engine ?? "", parameters); }
+      catch (error) { setActiveMessage((error as Error).message, true); setBottomTab("messages"); return; }
+    }
     planControllers.current[tabId]?.abort();
     const controller = new AbortController();
     planControllers.current[tabId] = controller;
     setBottomTab("plan");
     setPlans((current) => ({ ...current, [tabId]: { status: "loading", sql, analyze } }));
     try {
-      const result = await explainQuery(connectionId, sql, { database: selectedDb || undefined, nodeRole: selectedNodeRole, analyze, signal: controller.signal });
+      const result = isMongo
+        ? await explainMongo(connectionId, sql, selectedDb, analyze, controller.signal)
+        : await explainQuery(connectionId, sql, { database: selectedDb || undefined, nodeRole: selectedNodeRole, analyze, signal: controller.signal });
       if (!mounted.current || closingTabs.current.has(tabId) || planControllers.current[tabId] !== controller) return;
       setPlans((current) => ({ ...current, [tabId]: { status: "ready", sql, analyze, result } }));
     } catch (err) {

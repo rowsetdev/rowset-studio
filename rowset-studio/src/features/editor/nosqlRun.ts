@@ -1,6 +1,6 @@
 import { api } from "../../lib/api";
 import { mongoAggregateRequest, mongoCollectionDDLRequest, mongoDeleteRequest, mongoRequest, mongoUpdateRequest, isMongoAggregateQuery, isMongoCollectionDDL, isMongoDeleteQuery, isMongoUpdateQuery } from "./mongoQuery";
-import { mongoDelete, mongoTxnDelete, mongoTxnUpdate, mongoUpdate, type QueryResult } from "./api";
+import { mongoDelete, mongoTxnDelete, mongoTxnUpdate, mongoUpdate, type PlanResult, type QueryResult } from "./api";
 import { elasticsearchReplyRows, parseElasticsearchRequest } from "./elasticsearchRequest";
 import { isRedisCommand, redisCommandArgs, redisReplyRows } from "./redisCommand";
 
@@ -55,6 +55,17 @@ export async function runMongo({ connectionId, source, database, backup, signal,
   const body = aggregate ? mongoAggregateRequest(source, database) : mongoRequest(source, database);
   const response = await api<{ documents: unknown[]; truncated: boolean; durationMs: number; limit: number }>(`/connections/${connectionId}/documents/${path}`, { method: "POST", signal, body });
   return { columns: ["document"], columnTypes: ["BSON"], rows: response.documents.map(document => [document]), rowCount: response.documents.length, durationMs: response.durationMs, truncated: response.truncated, policyNotice: response.truncated ? `Document limit: ${response.limit}` : undefined };
+}
+
+// The plan of a find() or aggregate(), the way Compass's Explain Plan shows
+// it. analyze runs the query (executionStats) to report actual counts.
+export function explainMongo(connectionId: string, source: string, database: string, analyze: boolean, signal?: AbortSignal) {
+  const aggregate = isMongoAggregateQuery(source);
+  if (!aggregate && (isMongoCollectionDDL(source) || isMongoUpdateQuery(source) || isMongoDeleteQuery(source))) throw new Error("Explain works on find() and aggregate() queries.");
+  // analyze is added to the request text, not reserialized, so large
+  // numbers in the filter keep every digit (as when running it).
+  const request = aggregate ? mongoAggregateRequest(source, database) : mongoRequest(source, database);
+  return api<PlanResult>(`/connections/${connectionId}/documents/explain`, { method: "POST", signal, body: `${request.slice(0, -1)},"analyze":${analyze}}` });
 }
 
 export async function runElasticsearch({ connectionId, source, backup, signal }: NoSqlRun): Promise<QueryResult> {

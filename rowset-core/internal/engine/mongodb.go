@@ -634,38 +634,53 @@ func (m *Manager) MongoFind(ctx context.Context, connection Connection, input Mo
 	return mongoFindWith(ctx, client, connection.Database, input)
 }
 
-func mongoFindWith(ctx context.Context, client *mongo.Client, database string, input MongoFindInput) ([]json.RawMessage, bool, error) {
+// mongoFindSpec is a validated find: filter, sort and projection parsed
+// and checked for server-side JavaScript.
+type mongoFindSpec struct {
+	filter, sort, project bson.D
+}
+
+func parseMongoFind(input MongoFindInput) (mongoFindSpec, error) {
+	var spec mongoFindSpec
 	if strings.TrimSpace(input.Collection) == "" || strings.ContainsRune(input.Collection, 0) {
-		return nil, false, errors.New("collection is required")
+		return spec, errors.New("collection is required")
 	}
-	filter, err := ParseMongoFilter(input.Filter)
-	if err != nil {
-		return nil, false, err
+	var err error
+	if spec.filter, err = ParseMongoFilter(input.Filter); err != nil {
+		return spec, err
 	}
-	var sort bson.D
 	if len(input.Sort) > 0 {
-		if err = bson.UnmarshalExtJSON(input.Sort, false, &sort); err != nil {
-			return nil, false, errors.New("sort must be an object of field names and 1 or -1")
+		if err = bson.UnmarshalExtJSON(input.Sort, false, &spec.sort); err != nil {
+			return spec, errors.New("sort must be an object of field names and 1 or -1")
 		}
 	}
-	for _, e := range sort {
+	for _, e := range spec.sort {
 		if fmt.Sprint(e.Value) != "1" && fmt.Sprint(e.Value) != "-1" {
-			return nil, false, errors.New("sort directions must be 1 or -1")
+			return spec, errors.New("sort directions must be 1 or -1")
 		}
 	}
-	project, err := ParseMongoProjection(input.Project)
-	if err != nil {
-		return nil, false, err
+	if spec.project, err = ParseMongoProjection(input.Project); err != nil {
+		return spec, err
 	}
 	if input.Skip < 0 {
-		return nil, false, errors.New("skip must be zero or a positive integer")
+		return spec, errors.New("skip must be zero or a positive integer")
 	}
 	if input.MaxTimeMs < 0 || input.MaxTimeMs > 600000 {
-		return nil, false, errors.New("maxTimeMs must be between 0 and 600000")
+		return spec, errors.New("maxTimeMs must be between 0 and 600000")
 	}
 	if input.Limit < 1 || input.Limit > 10000 {
-		return nil, false, errors.New("limit must be between 1 and 10000")
+		return spec, errors.New("limit must be between 1 and 10000")
 	}
+	return spec, nil
+}
+
+func mongoFindWith(ctx context.Context, client *mongo.Client, database string, input MongoFindInput) ([]json.RawMessage, bool, error) {
+	spec, err := parseMongoFind(input)
+	if err != nil {
+		return nil, false, err
+	}
+	sort, project := spec.sort, spec.project
+	filter := spec.filter
 	opts := options.Find().SetLimit(int64(input.Limit + 1))
 	if len(sort) > 0 {
 		opts.SetSort(sort)

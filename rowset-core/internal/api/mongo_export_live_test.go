@@ -4,12 +4,9 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
-	"os"
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 )
 
 // TestLiveMongoExportWholeCollection exports every document of a collection
@@ -17,44 +14,8 @@ import (
 // policy cuts it short with the truncated header set. The same collection
 // feeds the schema analysis (Compass's Schema tab).
 func TestLiveMongoExportWholeCollection(t *testing.T) {
-	host := os.Getenv("ROWSET_TEST_MONGODB_HOST")
-	if host == "" {
-		t.Skip("mongodb test server not configured")
-	}
-	port := 57017
-	if v := os.Getenv("ROWSET_MATRIX_MONGODB_PORT"); v != "" {
-		var err error
-		if port, err = strconv.Atoi(v); err != nil {
-			t.Fatal(err)
-		}
-	}
-	s, identity := personalServer(t)
-	settings, _ := json.Marshal(map[string]any{"name": "mongo-export", "engine": "mongodb", "host": host, "port": port, "database": "rowset_test", "tlsMode": "disable"})
-	w := httptest.NewRecorder()
-	s.createConnection(w, personalRequest(identity, string(settings)))
-	var connection struct{ ID string }
-	if w.Code != http.StatusCreated || json.Unmarshal(w.Body.Bytes(), &connection) != nil {
-		t.Fatalf("connection: %d %s", w.Code, w.Body.String())
-	}
-	collection := "rowset_export_probe_" + strconv.FormatInt(time.Now().UnixNano(), 36)
-	send := func(handler func(http.ResponseWriter, *http.Request), payload string) *httptest.ResponseRecorder {
-		t.Helper()
-		w := httptest.NewRecorder()
-		r := personalRequest(identity, payload)
-		r.SetPathValue("id", connection.ID)
-		handler(w, r)
-		return w
-	}
-	policy := func(key, body string) {
-		t.Helper()
-		w := httptest.NewRecorder()
-		r := personalRequest(identity, body)
-		r.SetPathValue("key", key)
-		s.togglePolicy(w, r)
-		if w.Code >= 300 {
-			t.Fatalf("policy %s: %d %s", key, w.Code, w.Body.String())
-		}
-	}
+	live := newLiveMongo(t, "rowset_export_probe")
+	s, collection, send, policy := live.server, live.collection, live.send, live.policy
 	documents := make([]string, 0, 12001)
 	for index := range 12001 {
 		documents = append(documents, `{"_id":`+strconv.Itoa(index)+`,"name":"row `+strconv.Itoa(index)+`"}`)
@@ -66,10 +27,6 @@ func TestLiveMongoExportWholeCollection(t *testing.T) {
 			t.Fatalf("insertMany: %d %s", w.Code, w.Body.String())
 		}
 	}
-	t.Cleanup(func() {
-		policy("deny_drop", `{"enabled":false}`)
-		send(s.mongoCollectionDDL, `{"collection":"`+collection+`","operation":"drop"}`)
-	})
 	policy("limit_rows", `{"enabled":false}`)
 	jsonExport := send(s.exportTable, `{"table":"`+collection+`","format":"json"}`)
 	if jsonExport.Code != http.StatusOK || jsonExport.Header().Get("X-Rowset-Rows") != "12001" || jsonExport.Header().Get("X-Rowset-Truncated") != "" {
@@ -97,11 +54,7 @@ func TestLiveMongoExportWholeCollection(t *testing.T) {
 	}
 	analyze := func(query string) (int, map[string]any) {
 		t.Helper()
-		w := httptest.NewRecorder()
-		r := personalRequest(identity, "")
-		r.URL.RawQuery = query
-		r.SetPathValue("id", connection.ID)
-		s.mongoAnalyzeSchema(w, r)
+		w := live.get(s.mongoAnalyzeSchema, query)
 		var body map[string]any
 		_ = json.Unmarshal(w.Body.Bytes(), &body)
 		return w.Code, body

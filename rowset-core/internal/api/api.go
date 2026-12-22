@@ -250,6 +250,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/connections/{id}/documents/find", s.authenticated(http.HandlerFunc(s.mongoFind)))
 	mux.Handle("GET /api/connections/{id}/documents/schema", s.authenticated(http.HandlerFunc(s.mongoAnalyzeSchema)))
 	mux.Handle("POST /api/connections/{id}/documents/aggregate", s.authenticated(http.HandlerFunc(s.mongoAggregate)))
+	mux.Handle("POST /api/connections/{id}/documents/explain", s.authenticated(http.HandlerFunc(s.mongoExplain)))
 	mux.Handle("POST /api/connections/{id}/documents/insert", s.authenticated(http.HandlerFunc(s.mongoInsert)))
 	mux.Handle("POST /api/connections/{id}/documents/insertMany", s.authenticated(http.HandlerFunc(s.mongoInsertMany)))
 	mux.Handle("POST /api/connections/{id}/documents/update", s.authenticated(http.HandlerFunc(s.mongoUpdate)))

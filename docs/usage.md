@@ -86,7 +86,12 @@ below for exact limits.
 - **Execution plans** — Explain draws the plan of a statement as a diagram
   with cost heat and warnings; actual rows and timings on request for
   PostgreSQL, MySQL, MariaDB, SQL Server and CockroachDB. ClickHouse gets a
-  text plan only (no actual-rows mode).
+  text plan only (no actual-rows mode). On MongoDB, Explain draws a find()
+  or aggregate() as Compass's Explain Plan does: stages, index used,
+  documents and keys examined against returned, and warnings for a
+  collection scan, many documents read per result and a sort in memory or
+  spilled to disk; actual counts run the query under the same read
+  policies.
 - **Edit rows** — change cells of a one-table result, review the generated
   UPDATE statements and apply them like any query.
 - **CSV import** — import a CSV file into a table in one transaction, with a

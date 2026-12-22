@@ -7,6 +7,13 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
 
 ## Unreleased
 
+- MongoDB Explain Plan, as in Compass: Explain (and Explain with actual
+  rows) on a find() or aggregate() draws its stages in the Plan tab, with
+  the index used, documents and index keys examined against returned, and
+  findings for a collection scan, many documents read per result and an
+  in-memory or spilled sort. Both the classic and the slot-based (SBE)
+  plan formats of MongoDB 7 and 8 are read. Actual counts run the query,
+  so they pass the same read policies and row limit as running it.
 - Redis/Valkey key browser: each SCAN batch reads types, TTLs and value
   previews in two pipelined round trips instead of three or more per key;
   1,000 keys went from 430 ms to 5 ms locally, and far more over a network.

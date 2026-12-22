@@ -47,7 +47,7 @@ func EngineCapabilities(name string) Capabilities {
 		// Transactions require a replica set or mongos; a standalone
 		// mongod rejects the first write inside one with a clear driver
 		// error, surfaced as-is rather than hidden behind this flag.
-		return Capabilities{Transactions: true, DocumentWrite: true, CSVExport: true, JSONExport: true, SSH: true}
+		return Capabilities{Transactions: true, Explain: true, ExplainAnalyze: true, DocumentWrite: true, CSVExport: true, JSONExport: true, SSH: true}
 	case "elasticsearch":
 		return Capabilities{DocumentWrite: true, DDL: true, SSH: true}
 	case "redis", "valkey":

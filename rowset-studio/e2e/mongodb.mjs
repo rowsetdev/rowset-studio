@@ -7,7 +7,7 @@ import { createServer } from "node:net";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright-core";
 
-// MongoDB in Studio: a find typed in the editor, the collection's Schema tab
+// MongoDB in Studio: a find typed in the editor and its Explain Plan, the collection's Schema tab
 // (sampled fields and types) and Export Collection from the schema browser. ROWSET_E2E_MONGODB_PORT reuses a running server on 127.0.0.1.
 const root = resolve(import.meta.dirname, "../..");
 const image = JSON.parse(await readFile(join(root, "scripts/audit/images.lock.json"), "utf8")).mongodb;
@@ -71,9 +71,15 @@ try {
     await page.keyboard.type(command);
     await page.getByRole("button", { name: /^Run/ }).first().click();
   }
-  await run('db.orders.find({ item: "kahve" })');
-  try { await page.getByText("kahve").first().waitFor({ timeout: 10000 }); }
+  await run('db.orders.find({ "item": "kahve" })');
+  try { await page.getByText("1 rows").first().waitFor({ timeout: 10000 }); }
   catch (error) { console.log("diagnostics:", (await page.locator("body").innerText()).slice(-1400)); throw error; }
+
+  // Explain Plan: the same find, drawn in the Plan tab with its findings.
+  await page.getByRole("button", { name: "Explain", exact: true }).click();
+  try { await page.locator(".ef").getByText("Collection scan").first().waitFor({ timeout: 10000 }); }
+  catch (error) { console.log("diagnostics:", (await page.locator("body").innerText()).slice(-1400)); throw error; }
+  assert.match(await page.locator(".ef").innerText(), /COLLSCAN/);
 
   const branch = page.getByRole("button", { name: "MongoDB browser fixture actions", exact: true }).locator("..").locator("..");
   const databaseRow = branch.getByRole("button", { name: `${database} actions`, exact: true }).locator("..");
@@ -97,7 +103,7 @@ try {
   const csv = await readFile(await download.path(), "utf8");
   assert.equal(csv, '\ufeff_id,item,qty,notes\n1,tea,2,\n2,kahve,1,"{""gift"":true}"\n');
 
-  console.log("MongoDB browser E2E passed: editor find, Schema tab, Export Collection as CSV");
+  console.log("MongoDB browser E2E passed: editor find, Explain Plan, Schema tab, Export Collection as CSV");
 } finally {
   await browser?.close();
   if (reuse && api && connectionId) {

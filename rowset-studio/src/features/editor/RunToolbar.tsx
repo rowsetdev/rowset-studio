@@ -247,7 +247,7 @@ export default function RunToolbar({
         <MoreMenu items={[
           { label: isDocumentEngine ? "Run query" : "Run all statements", hint: "⇧⌘↵ · stops at the first error", onSelect: onRunAll, disabled: !connectionId || running || transactionBusy },
           ...(onRunOnConnections ? [{ label: "Run on several connections…", hint: "Same SQL on each, results side by side", onSelect: onRunOnConnections, disabled: running || transactionBusy }] : []),
-          ...(capabilities.explainAnalyze ? [{ label: "Explain with actual rows", hint: "Runs the SELECT to measure it", onSelect: () => onExplain(true), disabled: !connectionId || running || transactionBusy } ] : []),
+          ...(capabilities.explainAnalyze ? [{ label: "Explain with actual rows", hint: "Runs the query to measure it", onSelect: () => onExplain(true), disabled: !connectionId || running || transactionBusy } ] : []),
           ...(onSchedule ? [{ label: "Schedule this query…", hint: "Save its result to a file on a schedule", onSelect: onSchedule, disabled: !connectionId }] : []),
           { label: `Open .${fileExtension} file…`, onSelect: onOpenFile },
           { label: `Download as .${fileExtension}`, onSelect: onSaveFile },
