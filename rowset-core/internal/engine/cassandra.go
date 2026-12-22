@@ -25,7 +25,18 @@ func (d cassandraSSHDialer) DialContext(ctx context.Context, network, addr strin
 	return tunnelDial(ctx, d.client, network, addr)
 }
 
+// cassandraSession returns the shared session for a connection and keyspace
+// (see sharedClients) and the release every caller must defer. Building a
+// session discovers the ring and opens a connection to every node, which
+// is far too slow to repeat for each request.
 func cassandraSession(ctx context.Context, connection Connection, keyspace string) (*gocql.Session, func(), error) {
+	key := fmt.Sprintf("%s|%s|%s|%d|%s", poolKey(connection), strings.Join(connection.ContactPoints, ","), connection.CassandraConsistency, connection.CassandraPageSize, keyspace)
+	return cassandraClients.checkout(key, func() (*gocql.Session, *ssh.Client, error) {
+		return openCassandraSession(ctx, connection, keyspace)
+	})
+}
+
+func openCassandraSession(ctx context.Context, connection Connection, keyspace string) (*gocql.Session, *ssh.Client, error) {
 	hosts := connection.ContactPoints
 	if len(hosts) == 0 {
 		hosts = []string{connection.Host}
@@ -77,13 +88,7 @@ func cassandraSession(ctx context.Context, connection Connection, keyspace strin
 		}
 		return nil, nil, err
 	}
-	cleanup := func() {
-		session.Close()
-		if tunnel != nil {
-			_ = tunnel.Close()
-		}
-	}
-	return session, cleanup, nil
+	return session, tunnel, nil
 }
 
 // cassandraMissingKeyspace names a keyspace that does not exist: gocql only

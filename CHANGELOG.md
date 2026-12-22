@@ -7,12 +7,14 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
 
 ## Unreleased
 
-- MongoDB: Core keeps one driver client per connection instead of
-  connecting, negotiating TLS and authenticating (and opening an SSH
-  tunnel) for every request. A find on a local server with authentication
-  went from 5.7 ms to 0.9 ms; over a network the saving is several round
-  trips per request. An edited or deleted connection's client is closed,
-  and an idle one after five minutes.
+- MongoDB and Cassandra: Core keeps one driver client (Cassandra: one
+  session per keyspace) per connection instead of connecting, negotiating
+  TLS and authenticating (and opening an SSH tunnel) for every request.
+  Locally a MongoDB find with authentication went from 5.7 ms to 0.9 ms
+  and a Cassandra request saves the 23 ms of building a session; over a
+  network the saving is several round trips per request. An edited or
+  deleted connection's client is closed, and an idle one after five
+  minutes.
 - MongoDB: a connection with TLS on (the default) to a server without TLS
   failed after 10 seconds with only "server selection error … Last error:
   EOF"; the error now says the server closed the TLS handshake and to set

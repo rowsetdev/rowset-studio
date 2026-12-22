@@ -21,7 +21,7 @@ func lazyMongo(t *testing.T) *mongo.Client {
 }
 
 func TestMongoClientsAreSharedPerConnectionSetting(t *testing.T) {
-	cache := &mongoClientCache{entries: map[string]*mongoClientEntry{}}
+	cache := newSharedClients(closeMongo)
 	opened := 0
 	open := func() (*mongo.Client, *ssh.Client, error) { opened++; return lazyMongo(t), nil, nil }
 	base := Connection{ID: "c1", Engine: "mongodb", Host: "db", Port: 27017, Username: "app", Password: "one"}
@@ -52,14 +52,14 @@ func TestMongoClientsAreSharedPerConnectionSetting(t *testing.T) {
 }
 
 func TestMongoClientsCloseWhenIdleOrInvalidatedButNotInUse(t *testing.T) {
-	cache := &mongoClientCache{entries: map[string]*mongoClientEntry{}}
+	cache := newSharedClients(closeMongo)
 	open := func() (*mongo.Client, *ssh.Client, error) { return lazyMongo(t), nil, nil }
 	idle := Connection{ID: "idle", Engine: "mongodb", Host: "db", Port: 27017}
 	busy := Connection{ID: "busy", Engine: "mongodb", Host: "db", Port: 27017}
 	_, releaseIdle, _ := cache.checkout(poolKey(idle), open)
 	releaseIdle()
 	busyClient, releaseBusy, _ := cache.checkout(poolKey(busy), open)
-	cache.reapIdle(time.Now().Add(2 * mongoClientIdle))
+	cache.reapIdle(time.Now().Add(2 * sharedClientIdle))
 	cache.mu.Lock()
 	_, idleKept := cache.entries[poolKey(idle)]
 	busyEntry := cache.entries[poolKey(busy)]
@@ -82,7 +82,7 @@ func TestMongoClientsCloseWhenIdleOrInvalidatedButNotInUse(t *testing.T) {
 }
 
 func TestMongoClientsOpenOnceUnderConcurrentFirstUse(t *testing.T) {
-	cache := &mongoClientCache{entries: map[string]*mongoClientEntry{}}
+	cache := newSharedClients(closeMongo)
 	key := poolKey(Connection{ID: "race", Engine: "mongodb", Host: "db", Port: 27017})
 	var wait sync.WaitGroup
 	clients := make([]*mongo.Client, 20)
