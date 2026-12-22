@@ -121,6 +121,17 @@ jobs:
           merge-multiple: true
       - run: sha256sum rowset-studio-* install.sh install.ps1 > SHA256SUMS
         working-directory: release
+      # github.com/rowsetdev/homebrew-tap rebuilds its formula from this
+      # script and the published SHA256SUMS within the hour; a script that
+      # cannot render this release's formula fails the release here.
+      - uses: actions/checkout@v4
+        with:
+          path: source
+      - name: Homebrew formula renders
+        run: |
+          version=$(jq -r .version source/rowset-studio/package.json)
+          sh source/scripts/homebrew-formula.sh "$version" release/SHA256SUMS > rowset.rb
+          ruby -c rowset.rb
       - uses: actions/upload-artifact@v4
         with:
           name: release

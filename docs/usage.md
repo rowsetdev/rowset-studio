@@ -277,6 +277,24 @@ Set `ROWSET_DESKTOP_NO_BROWSER=1` in unattended installs to skip opening Studio.
 | Linux | `rowset` / `rowsetsh` in `~/.local/bin` and an applications-menu entry |
 | Windows | `rowset` / `rowsetsh` on the user `PATH` and a Studio Start menu entry |
 
+**Homebrew** (macOS and Linux)
+
+```sh
+brew install rowsetdev/tap/rowset
+rowset open
+```
+
+The [rowsetdev/tap](https://github.com/rowsetdev/homebrew-tap) formula installs
+the `rowset` and `rowsetsh` commands from the same release archives, checked
+against the release's SHA256SUMS; the tap picks up a new release within the
+hour. Update with `brew upgrade rowset` and remove with `brew uninstall
+rowset`; your connections, notebooks and keys stay in the data directory. The
+formula installs the commands only, not `Rowset Studio.app`. Use one install
+method at a time: the installer's `~/.local/bin/rowset` and Homebrew's
+`rowset` are separate copies, and whichever comes first on your `PATH` runs.
+On Linux without a recent system GCC, Homebrew may install its own GCC the
+first time.
+
 Run the same command again to update. `ROWSET_VERSION=0.0.13` installs a
 specific release. To uninstall, run `sh -s -- --uninstall` instead of `sh` on
 macOS/Linux, or set `$env:ROWSET_UNINSTALL = 1` before the PowerShell

@@ -55,13 +55,19 @@ Capabilities vary by engine and client. Studio provides visual tools, manual tra
 curl -fsSL https://raw.githubusercontent.com/rowsetdev/rowset-studio/main/install.sh | sh
 ```
 
+**Homebrew (macOS / Linux)**
+
+```sh
+brew install rowsetdev/tap/rowset
+```
+
 **Windows · PowerShell**
 
 ```powershell
 irm https://raw.githubusercontent.com/rowsetdev/rowset-studio/main/install.ps1 | iex
 ```
 
-- Installs the latest release for the current user and verifies the archive checksum. Run again to update.
+- Installs the latest release for the current user and verifies the archive checksum. Run again to update; with Homebrew, `brew upgrade rowset`.
 - Features describe current source; a published release may be older. [Installation and uninstall](docs/usage.md#install).
 
 ## Use

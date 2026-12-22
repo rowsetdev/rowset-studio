@@ -5,6 +5,12 @@ and `scripts/package-macos.sh` stamp it into Studio (sidebar), the `rowset`
 executable and the macOS app. Every change set bumps the patch version and adds
 an entry here; after x.y.99 the next version is x.(y+1).0.
 
+## Unreleased
+
+- Homebrew: `brew install rowsetdev/tap/rowset` on macOS and Linux. The
+  release workflow checks that `scripts/homebrew-formula.sh` renders the
+  formula; the tap rebuilds and tests it from each new release.
+
 ## 0.1.17 — 2026-12-22
 
 First published release since 0.1.9; it carries the fixes of 0.1.16, whose
