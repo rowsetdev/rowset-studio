@@ -168,13 +168,25 @@ func schemaColumnsQuery(engine string) (string, error) {
 	orderBy := " ORDER BY table_schema,table_name,ordinal_position"
 	switch engine {
 	case "postgres":
-		query = `SELECT cols.table_schema,cols.table_name,cols.column_name,pg_catalog.format_type(a.atttypid,a.atttypmod),cols.is_nullable,cols.column_default,CASE WHEN cols.is_identity='YES' THEN 'identity '||cols.identity_generation WHEN cols.is_generated='ALWAYS' THEN 'generated: '||COALESCE(cols.generation_expression,'') ELSE '' END,pg_catalog.col_description(c.oid,a.attnum)
+		// PostgreSQL's information_schema.columns leaves materialized views
+		// out (CockroachDB's lists them), so the columns of one it left out
+		// come from pg_attribute and join the rest by position.
+		query = `SELECT table_schema,table_name,column_name,data_type,is_nullable,column_default,generated,comment FROM (
+		SELECT cols.table_schema,cols.table_name,cols.column_name,pg_catalog.format_type(a.atttypid,a.atttypmod) AS data_type,cols.is_nullable::text AS is_nullable,cols.column_default::text AS column_default,CASE WHEN cols.is_identity='YES' THEN 'identity '||cols.identity_generation WHEN cols.is_generated='ALWAYS' THEN 'generated: '||COALESCE(cols.generation_expression,'') ELSE '' END AS generated,pg_catalog.col_description(c.oid,a.attnum) AS comment,cols.ordinal_position::int AS position
 		FROM information_schema.columns cols
 		JOIN pg_catalog.pg_namespace n ON n.nspname=cols.table_schema
 		JOIN pg_catalog.pg_class c ON c.relnamespace=n.oid AND c.relname=cols.table_name
 		JOIN pg_catalog.pg_attribute a ON a.attrelid=c.oid AND a.attname=cols.column_name
-		WHERE cols.table_schema NOT IN ('pg_catalog','information_schema','crdb_internal','pg_extension')`
-		orderBy = " ORDER BY cols.table_schema,cols.table_name,cols.ordinal_position"
+		WHERE cols.table_schema NOT IN ('pg_catalog','information_schema','crdb_internal','pg_extension')
+		UNION ALL
+		SELECT n.nspname::text,c.relname::text,a.attname::text,pg_catalog.format_type(a.atttypid,a.atttypmod),CASE WHEN a.attnotnull THEN 'NO' ELSE 'YES' END,NULL,'',pg_catalog.col_description(c.oid,a.attnum),a.attnum::int
+		FROM pg_catalog.pg_class c
+		JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+		JOIN pg_catalog.pg_attribute a ON a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped
+		WHERE c.relkind='m' AND n.nspname NOT IN ('pg_catalog','information_schema','crdb_internal','pg_extension')
+		AND NOT EXISTS (SELECT 1 FROM information_schema.columns listed WHERE listed.table_schema=n.nspname AND listed.table_name=c.relname)
+		) columns_and_matviews`
+		orderBy = " ORDER BY table_schema,table_name,position"
 	case "mysql", "mariadb":
 		query = `SELECT CAST(table_schema AS CHAR),CAST(table_name AS CHAR),CAST(column_name AS CHAR),CAST(column_type AS CHAR),CAST(is_nullable AS CHAR),CAST(column_default AS CHAR),CAST(extra AS CHAR),CAST(column_comment AS CHAR) FROM information_schema.columns WHERE table_schema=DATABASE()`
 	case "mssql", "sqlserver":
@@ -493,7 +505,11 @@ func loadRoutines(ctx context.Context, db *sql.DB, engine string, schema *Schema
 	} else {
 		query = "SELECT routine_schema,routine_name,LOWER(routine_type) FROM information_schema.routines"
 		if engine == "postgres" {
-			query += " WHERE routine_schema NOT IN ('pg_catalog','information_schema','crdb_internal','pg_extension')"
+			// Functions an extension installed (pgcrypto's forty) belong to
+			// the extension; pgAdmin leaves them out of a schema too.
+			query += ` WHERE routine_schema NOT IN ('pg_catalog','information_schema','crdb_internal','pg_extension')
+			AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_depend d JOIN pg_catalog.pg_proc p ON p.oid=d.objid JOIN pg_catalog.pg_namespace pn ON pn.oid=p.pronamespace
+				WHERE d.classid='pg_catalog.pg_proc'::regclass AND d.deptype='e' AND pn.nspname=routine_schema AND p.proname=routine_name)`
 		} else {
 			query += " WHERE routine_schema=DATABASE()"
 		}

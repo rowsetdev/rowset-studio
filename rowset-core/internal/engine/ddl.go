@@ -146,8 +146,10 @@ func postgresDDL(ctx context.Context, db *sql.DB, kind, schemaName, name string)
 	target := literal(qualified("postgres", schemaName, name))
 	switch kind {
 	case "view":
+		// A materialized view is recreated as one, with its indexes: CREATE
+		// OR REPLACE VIEW would turn it into a plain view.
 		var definition string
-		query := "SELECT 'CREATE OR REPLACE VIEW ' || " + target + " || E' AS\\n' || pg_get_viewdef(" + target + "::regclass, true)"
+		query := "SELECT CASE WHEN c.relkind = 'm' THEN 'CREATE MATERIALIZED VIEW ' || " + target + " || E' AS\\n' || rtrim(pg_get_viewdef(c.oid, true), E';\\n ') || E'\\nWITH DATA;' || COALESCE((SELECT string_agg(E'\\n\\n' || pg_get_indexdef(i.indexrelid) || ';', '' ORDER BY i.indexrelid) FROM pg_index i WHERE i.indrelid = c.oid AND NOT i.indisprimary), '') ELSE 'CREATE OR REPLACE VIEW ' || " + target + " || E' AS\\n' || pg_get_viewdef(c.oid, true) END FROM pg_class c WHERE c.oid = " + target + "::regclass"
 		if err := db.QueryRowContext(ctx, query).Scan(&definition); err != nil {
 			return "", err
 		}

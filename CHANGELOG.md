@@ -7,6 +7,13 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
 
 ## Unreleased
 
+- PostgreSQL materialized views were missing from the schema browser and
+  completion (information_schema has no columns for them), and Show DDL
+  gave CREATE OR REPLACE VIEW, which would recreate one as a plain view.
+  They are listed with their columns, and the definition is CREATE
+  MATERIALIZED VIEW … WITH DATA plus its indexes.
+- PostgreSQL routines installed by an extension (pgcrypto's forty
+  functions) are no longer listed among a schema's own routines.
 - MongoDB: aggregation refused `$out`, `$lookup`, `$function` and the other
   write, JavaScript and cross-collection stages only as top-level stages,
   so `$function` inside `$addFields`, `$where` inside `$match` and
