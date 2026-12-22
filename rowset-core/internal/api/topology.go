@@ -214,6 +214,10 @@ func (s *Server) refreshConnectionTopology(ctx context.Context, connectionID str
 	if err != nil {
 		return
 	}
+	probe := s.probeTopologyNode
+	if s.probeNode != nil {
+		probe = s.probeNode
+	}
 	var wait sync.WaitGroup
 	limit := make(chan struct{}, 4)
 	for _, item := range nodes {
@@ -238,7 +242,7 @@ func (s *Server) refreshConnectionTopology(ctx context.Context, connectionID str
 			}
 			probeCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 			defer cancel()
-			role, readOnly, probeErr := s.probeTopologyNode(probeCtx, connection, node)
+			role, readOnly, probeErr := probe(probeCtx, connection, node)
 			if probeErr != nil {
 				message := probeReason(probeErr)
 				_ = s.store.UpdateConnectionNodeStatus(context.WithoutCancel(ctx), node.ID, "unknown", "unreachable", true, &message)

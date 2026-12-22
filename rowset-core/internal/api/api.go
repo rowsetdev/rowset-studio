@@ -43,24 +43,26 @@ type Server struct {
 	mongoTxns            map[string]*mongoTxnEntry
 	stopTransactions     context.CancelFunc
 	topologyMu           sync.Mutex
-	topologyLocks        map[string]*sync.Mutex
-	stopTopology         context.CancelFunc
-	rateMu               sync.Mutex
-	rateClients          map[string]*rateWindow
-	statementHooks       []statementHook
-	resultHooks          []resultHook
-	routeRegistrars      []RouteRegistrar
-	escalation           Escalation
-	access               Access
-	webUI                http.Handler
-	connectionDetails    []func(context.Context, domain.Connection, map[string]any)
-	connectionSaveHooks  []ConnectionSaveHook
-	connectionFields     map[string]bool
-	scheduleMu           sync.Mutex
-	scheduleRunning      map[string]bool
-	scheduleContext      context.Context
-	stopSchedules        context.CancelFunc
-	scheduleRuns         sync.WaitGroup
+	// probeNode replaces probeTopologyNode in tests.
+	probeNode           func(context.Context, domain.Connection, domain.ConnectionNode) (string, bool, error)
+	topologyLocks       map[string]*sync.Mutex
+	stopTopology        context.CancelFunc
+	rateMu              sync.Mutex
+	rateClients         map[string]*rateWindow
+	statementHooks      []statementHook
+	resultHooks         []resultHook
+	routeRegistrars     []RouteRegistrar
+	escalation          Escalation
+	access              Access
+	webUI               http.Handler
+	connectionDetails   []func(context.Context, domain.Connection, map[string]any)
+	connectionSaveHooks []ConnectionSaveHook
+	connectionFields    map[string]bool
+	scheduleMu          sync.Mutex
+	scheduleRunning     map[string]bool
+	scheduleContext     context.Context
+	stopSchedules       context.CancelFunc
+	scheduleRuns        sync.WaitGroup
 	// notifications counts the notification goroutines a request leaves
 	// behind, so shutdown waits for them instead of letting one read the
 	// store after it closes.

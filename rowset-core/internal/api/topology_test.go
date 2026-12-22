@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -8,6 +9,7 @@ import (
 
 	"github.com/rowsetdev/rowset-studio/rowset-core/internal/config"
 	"github.com/rowsetdev/rowset-studio/rowset-core/internal/domain"
+	"github.com/rowsetdev/rowset-studio/rowset-core/internal/store"
 )
 
 func TestEffectiveNodeRoleEnforcesRolePolicy(t *testing.T) {
@@ -120,5 +122,45 @@ func TestAProbeWithNoWordsStillSaysSomething(t *testing.T) {
 	long := probeReason(errors.New(strings.Repeat("x", 900)))
 	if len(long) > 520 || !strings.HasSuffix(long, "...") {
 		t.Fatalf("a long refusal was not cut back: %d bytes", len(long))
+	}
+}
+
+// A driver that panics during a background health check marks that node
+// unreachable and leaves the Core and the other nodes' checks running.
+func TestTopologyHealthCheckSurvivesAPanickingProbe(t *testing.T) {
+	s, identity := personalServer(t)
+	ctx := context.Background()
+	connection := domain.Connection{ID: "cluster", OrgID: identity.OrgID, Name: "Cluster", Engine: "postgres", Host: "db1", Port: 5432, Database: "app", CreatedAt: store.NowString()}
+	if err := s.store.CreateConnection(ctx, connection); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.store.ReplaceConnectionNodes(ctx, connection.ID, []domain.ConnectionNode{
+		{ID: "n1", Name: "db1", Host: "db1", Port: 5432, DetectedRole: "unknown", Health: "unknown", CreatedAt: store.NowString()},
+		{ID: "n2", Name: "db2", Host: "db2", Port: 5432, DetectedRole: "unknown", Health: "unknown", CreatedAt: store.NowString()},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	s.probeNode = func(_ context.Context, _ domain.Connection, node domain.ConnectionNode) (string, bool, error) {
+		if node.Name == "db1" {
+			panic("driver bug")
+		}
+		return "primary", false, nil
+	}
+	s.refreshConnectionTopology(ctx, connection.ID)
+	nodes, err := s.store.ListConnectionNodes(ctx, connection.ID)
+	if err != nil || len(nodes) != 2 {
+		t.Fatalf("nodes=%v err=%v", nodes, err)
+	}
+	for _, node := range nodes {
+		switch node.Name {
+		case "db1":
+			if node.Health != "unreachable" || node.LastError == nil || !strings.Contains(*node.LastError, "internal error") {
+				t.Fatalf("panicking node: %+v", node)
+			}
+		case "db2":
+			if node.Health != "healthy" || node.DetectedRole != "primary" {
+				t.Fatalf("healthy node: %+v", node)
+			}
+		}
 	}
 }
