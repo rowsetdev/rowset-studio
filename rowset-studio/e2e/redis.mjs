@@ -72,7 +72,23 @@ try {
   assert.equal(docker("exec", name, "redis-cli", "EXISTS", "user:1"), "1", "a refused FLUSHDB removed keys");
   await run("CONFIG GET maxmemory");
   await page.getByText(/CONFIG is not one of the data commands/).first().waitFor();
-  console.log("Redis browser E2E passed: multi-field HSET, HGETALL rows, FLUSHDB refused, administration commands refused");
+  // Server diagnostics: the slow log opens in a tab of its own and runs; the
+  // subcommand that clears it stays refused.
+  docker("exec", name, "redis-cli", "CONFIG", "SET", "slowlog-log-slower-than", "0");
+  docker("exec", name, "redis-cli", "HGET", "user:1", "age");
+  await page.getByRole("button", { name: "Snippets", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Slow log", exact: true }).click();
+  await page.locator(".monaco-editor .view-lines").filter({ hasText: "SLOWLOG GET 50" }).waitFor();
+  await page.getByRole("button", { name: /^Run/ }).first().click();
+  try { await page.getByText("HGET user:1 age", { exact: true }).first().waitFor({ timeout: 10000 }); }
+  catch (error) { console.log("diagnostics:", (await page.locator("body").innerText()).slice(-1400)); throw error; }
+  await page.getByText("duration_us", { exact: true }).first().waitFor();
+  // INFO reads as section, field and value rows.
+  await run("INFO server");
+  await page.getByText("redis_version", { exact: true }).first().waitFor();
+  await run("SLOWLOG RESET");
+  await page.getByText(/read-only subcommands GET, LEN/).first().waitFor();
+  console.log("Redis browser E2E passed: multi-field HSET, HGETALL rows, FLUSHDB refused, administration commands refused, slow log and INFO as tables");
 } finally {
   await browser?.close();
   if (desktop && desktop.exitCode === null) desktop.kill("SIGTERM");

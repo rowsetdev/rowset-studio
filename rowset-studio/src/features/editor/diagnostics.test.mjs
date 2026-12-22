@@ -3,6 +3,7 @@ import test from "node:test";
 import { diagnosticSnippets } from "./diagnostics.ts";
 import { parameterNames } from "./queryParameters.ts";
 import { parseElasticsearchRequest } from "./elasticsearchRequest.ts";
+import { isRedisCommand } from "./redisCommand.ts";
 
 test("Each SQL server engine has sessions, blocking and table-size queries", () => {
   for (const engine of ["postgres", "mysql", "mariadb", "sqlserver", "mssql"]) {
@@ -65,4 +66,15 @@ test("SQL server engines show their slowest statements and sizes, without duplic
   // MariaDB keeps global_status in performance_schema only when that is on.
   const status = diagnosticSnippets("mariadb").find((snippet) => snippet.name === "Connections, threads and buffer pool");
   assert.match(status.sql, /information_schema\.GLOBAL_STATUS/);
+});
+
+test("Redis and Valkey diagnostics are read-only commands", () => {
+  for (const engine of ["redis", "valkey"]) {
+    const snippets = diagnosticSnippets(engine);
+    assert.ok(snippets.length >= 5, engine);
+    for (const snippet of snippets) {
+      assert.ok(isRedisCommand(snippet.sql), snippet.name);
+      assert.match(snippet.sql, /^(INFO|MEMORY STATS|SLOWLOG GET|CLIENT LIST|LATENCY LATEST)\b/, snippet.name);
+    }
+  }
 });

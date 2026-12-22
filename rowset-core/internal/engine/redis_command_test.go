@@ -36,6 +36,18 @@ func TestClassifyRedisCommand(t *testing.T) {
 		{"BLPOP q 0", "", nil, "BLPOP is not one"},
 		{"GET", "", nil, "needs a key"},
 		{"MSET a", "", nil, "key value pairs"},
+		{"SLOWLOG GET 50", RedisRead, nil, ""},
+		{"slowlog len", RedisRead, nil, ""},
+		{"MEMORY STATS", RedisRead, nil, ""},
+		{"MEMORY USAGE user:1 SAMPLES 0", RedisRead, []string{"user:1"}, ""},
+		{"CLIENT LIST", RedisRead, nil, ""},
+		{"LATENCY LATEST", RedisRead, nil, ""},
+		{"SLOWLOG RESET", "", nil, "read-only subcommands GET, LEN"},
+		{"CLIENT KILL ID 7", "", nil, "read-only subcommands INFO, LIST"},
+		{"MEMORY PURGE", "", nil, "read-only"},
+		{"MEMORY USAGE", "", nil, "needs a key"},
+		{"SLOWLOG", "", nil, "read-only"},
+		{"CONFIG GET requirepass", "", nil, "CONFIG is not one"},
 	}
 	for _, test := range tests {
 		class, keys, err := ClassifyRedisCommand(strings.Fields(test.args))

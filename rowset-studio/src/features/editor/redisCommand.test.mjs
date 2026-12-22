@@ -17,3 +17,20 @@ test("A list reply shows one item per row", () => {
   assert.deepEqual(redisReplyRows({ age: "36", name: "Ada" }), { columns: ["field", "value"], rows: [["age", "36"], ["name", "Ada"]] });
   assert.deepEqual(redisReplyRows(null), { columns: ["result"], rows: [[null]] });
 });
+
+test("INFO, CLIENT LIST and SLOWLOG GET read as tables", () => {
+  assert.deepEqual(redisReplyRows("# Server\r\nredis_version:7.4.1\r\nos:Linux 6.1:x86\r\n\r\n# Keyspace\r\ndb0:keys=2,expires=0\r\n", ["info"]), {
+    columns: ["section", "field", "value"],
+    rows: [["Server", "redis_version", "7.4.1"], ["Server", "os", "Linux 6.1:x86"], ["Keyspace", "db0", "keys=2,expires=0"]],
+  });
+  assert.deepEqual(redisReplyRows("id=3 addr=127.0.0.1:5 name= cmd=client|list\nid=4 addr=127.0.0.1:6 cmd=get\n", ["CLIENT", "list"]), {
+    columns: ["id", "addr", "name", "cmd"],
+    rows: [["3", "127.0.0.1:5", "", "client|list"], ["4", "127.0.0.1:6", null, "get"]],
+  });
+  assert.deepEqual(redisReplyRows([[1, 1797905529, 6, ["HGET", "user:1", "age"], "127.0.0.1:32890", ""]], ["SLOWLOG", "GET", "50"]), {
+    columns: ["id", "started", "duration_us", "command", "client", "client_name"],
+    rows: [[1, "2026-12-22T02:12:09.000Z", 6, "HGET user:1 age", "127.0.0.1:32890", null]],
+  });
+  // Other commands keep the generic shapes; a string INFO reply is the only one parsed.
+  assert.deepEqual(redisReplyRows("hello", ["GET", "k"]), { columns: ["result"], rows: [["hello"]] });
+});

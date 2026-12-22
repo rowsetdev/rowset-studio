@@ -94,9 +94,10 @@ export async function runElasticsearch({ connectionId, source, backup, signal }:
 
 export async function runRedis({ connectionId, source, database, backup, signal }: NoSqlRun): Promise<QueryResult> {
   if (isRedisCommand(source)) {
-    const body = JSON.stringify({ database, args: redisCommandArgs(source), backup });
+    const args = redisCommandArgs(source);
+    const body = JSON.stringify({ database, args, backup });
     const response = await api<{ result: unknown; truncated: boolean; durationMs: number } & BackupFields>(`/connections/${connectionId}/redis/command`, { method: "POST", signal, body });
-    const { columns, rows } = redisReplyRows(response.result);
+    const { columns, rows } = redisReplyRows(response.result, args);
     return { columns, rows, rowCount: rows.length, durationMs: response.durationMs, truncated: response.truncated, policyNotice: backupNotice(response) ?? (response.truncated ? "Long lists are cut to the row limit." : undefined) };
   }
   const input = JSON.parse(source) as { pattern?: string; type?: string; limit?: number };

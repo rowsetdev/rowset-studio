@@ -28,7 +28,7 @@ This inventory covers the local Rowset distribution. It maps public feature clai
 | Query watch every 3/5/10/30 seconds | Studio active-tab auto-refresh for eligible queries; stops overlapping runs | `rowset-studio/src/features/editor/RunToolbar.tsx`, `EditorPage.tsx` |
 | Scheduled query exports | Core while running: daily, weekly or 5-minute–7-day intervals; CSV/JSON output | `rowset-core/internal/api/schedule.go`, `scheduler.go` |
 | Multi-connection execution | Studio; controlled concurrency, policies per target | `rowset-core/internal/api/multirun.go` |
-| Notebooks and saved snippets | Studio Markdown/SQL notebooks; named queries available in shell too; built-in server diagnostics (sessions, blocking, table sizes, slowest statements, database sizes, roles and privileges, cancel/end a session) for PostgreSQL, MySQL, MariaDB, SQL Server, ClickHouse, Elasticsearch | `rowset-studio/src/features/notebooks/`, `rowset-studio/src/features/editor/diagnostics.ts`, `rowset-core/internal/app/cli_shell_history.go` |
+| Notebooks and saved snippets | Studio Markdown/SQL notebooks; named queries available in shell too; built-in server diagnostics (sessions, blocking, table sizes, slowest statements, database sizes, roles and privileges, cancel/end a session) for PostgreSQL, MySQL, MariaDB, SQL Server, ClickHouse, Elasticsearch, Redis/Valkey | `rowset-studio/src/features/notebooks/`, `rowset-studio/src/features/editor/diagnostics.ts`, `rowset-core/internal/app/cli_shell_history.go` |
 | Optional AI assistant | Studio; query generation, explanation/rewriting, index suggestions and error diagnosis | `rowset-studio/src/features/ai/` |
 
 ## Databases and data tools

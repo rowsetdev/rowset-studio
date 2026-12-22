@@ -40,8 +40,46 @@ export function redisCommandArgs(source: string): string[] {
 
 // A reply that is a list shows one item per row, a hash (HGETALL, CONFIG-
 // style maps) one field per row; anything else is one value.
-export function redisReplyRows(result: unknown): { columns: string[]; rows: unknown[][] } {
+// args is the command that produced result. INFO, CLIENT LIST and SLOWLOG
+// GET reply in shapes made for reading in a terminal; they become tables, as
+// Redis Insight shows them.
+export function redisReplyRows(result: unknown, args: string[] = []): { columns: string[]; rows: unknown[][] } {
+  const command = args.slice(0, 2).map(arg => arg.toUpperCase());
+  if (command[0] === "INFO" && typeof result === "string") return infoRows(result);
+  if (command[0] === "CLIENT" && command[1] === "LIST" && typeof result === "string") return clientRows(result);
+  if (command[0] === "SLOWLOG" && command[1] === "GET" && Array.isArray(result)) return slowlogRows(result);
   if (Array.isArray(result)) return { columns: ["#", "value"], rows: result.map((item, position) => [position + 1, item]) };
   if (result && typeof result === "object") return { columns: ["field", "value"], rows: Object.entries(result) };
   return { columns: ["result"], rows: [[result]] };
+}
+
+// "# Server\r\nredis_version:7.4.1\r\n..." as section, field, value.
+function infoRows(text: string) {
+  const rows: unknown[][] = [];
+  let section = "";
+  for (const line of text.split(/\r?\n/)) {
+    if (line.startsWith("#")) section = line.slice(1).trim();
+    else if (line.includes(":")) rows.push([section, line.slice(0, line.indexOf(":")), line.slice(line.indexOf(":") + 1)]);
+  }
+  return { columns: ["section", "field", "value"], rows };
+}
+
+// One "id=7 addr=127.0.0.1:5000 ... cmd=client|list" line per client.
+function clientRows(text: string) {
+  const clients = text.split(/\r?\n/).filter(Boolean).map(line => Object.fromEntries(line.split(" ").map(pair => [pair.slice(0, pair.indexOf("=")), pair.slice(pair.indexOf("=") + 1)])));
+  const columns = [...new Set(clients.flatMap(client => Object.keys(client)))];
+  return { columns, rows: clients.map(client => columns.map(column => client[column] ?? null)) };
+}
+
+// [id, unix seconds, microseconds, [command, args...], client, client name].
+function slowlogRows(entries: unknown[]) {
+  const rows = entries.filter(Array.isArray).map(([id, at, micros, command, client, name]) => [
+    id,
+    typeof at === "number" ? new Date(at * 1000).toISOString() : at,
+    micros,
+    Array.isArray(command) ? command.join(" ") : command,
+    client ?? null,
+    name || null,
+  ]);
+  return { columns: ["id", "started", "duration_us", "command", "client", "client_name"], rows };
 }

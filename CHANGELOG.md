@@ -7,6 +7,14 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
 
 ## Unreleased
 
+- Redis/Valkey diagnostics, as in Redis Insight: SLOWLOG GET/LEN, MEMORY
+  USAGE/STATS/DOCTOR, CLIENT LIST/INFO and LATENCY LATEST/DOCTOR/HISTORY
+  run as reads, in the editor, the shell and Studio's Server diagnostics.
+  Their subcommands that change server state (SLOWLOG RESET, CLIENT KILL,
+  MEMORY PURGE) stay refused, and so does CONFIG, whose GET returns the
+  password. In Studio, INFO reads as section/field/value rows, CLIENT LIST
+  as one row per client and the slow log as id, time, duration, command
+  and client, instead of one block of text or nested arrays.
 - API: a `/query` call without `Accept: application/x-ndjson` answers with
   one result. When a batch produced more (two SELECTs in one SQL Server
   batch, a procedure returning several), the reply said nothing, and when

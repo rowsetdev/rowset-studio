@@ -87,7 +87,8 @@ below for exact limits.
   pool counters, SQL Server missing index suggestions and wait statistics,
   and ClickHouse merges and disk usage.
   Elasticsearch: cluster health, index sizes, shards,
-  running searches and nodes. They run under the connection's policies;
+  running searches and nodes. Redis and Valkey: server info, keys per
+  database, memory, slow log, connected clients and latency spikes. They run under the connection's policies;
   cancelling or ending a session is governed as DDL.
 - **Execution plans** — Explain draws the plan of a statement as a diagram
   with cost heat and warnings; actual rows and timings on request for
@@ -672,8 +673,12 @@ strings, hashes, lists, sets, sorted sets, streams, TTLs, `SCAN`, `DBSIZE`
 and `INFO`. Reads count as reads; a write names its key and, with row
 backups on, a single-key write or `DEL` is backed up first; `FLUSHDB` and
 `FLUSHALL` are deletes without a WHERE, refused unless that policy is off.
-Administration and scripting commands (`CONFIG`, `ACL`, `CLIENT`, `EVAL`,
-`SHUTDOWN`), blocking reads and pub/sub are not run. `KEYS pattern` and
+The read-only diagnostics run too, as reads: `SLOWLOG GET|LEN`,
+`MEMORY USAGE|STATS|DOCTOR`, `CLIENT LIST|INFO` and `LATENCY
+LATEST|DOCTOR|HISTORY`, also in Studio's Server diagnostics. Administration
+and scripting commands (`CONFIG`, which can return the password, `ACL`,
+`CLIENT KILL`, `SLOWLOG RESET`, `EVAL`, `SHUTDOWN`), blocking reads and
+pub/sub are not run. `KEYS pattern` and
 `SCAN 0 MATCH pattern` list keys as a table, and `SELECT database` switches
 the database.
 

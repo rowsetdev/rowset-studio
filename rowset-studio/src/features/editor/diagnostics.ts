@@ -384,8 +384,19 @@ const elasticsearch: DiagnosticSnippet[] = [
   { name: "Nodes: heap, CPU, disk", sql: "GET /_cat/nodes?v&h=name,node.role,heap.percent,ram.percent,cpu,load_1m,disk.used_percent" },
 ];
 
+// Redis Insight's and redis-cli's basics, as commands the editor runs: Core
+// allows only their read-only subcommands.
+const redis: DiagnosticSnippet[] = [
+  { name: "Server info", sql: "INFO" },
+  { name: "Keys per database", sql: "INFO keyspace" },
+  { name: "Memory", sql: "MEMORY STATS" },
+  { name: "Slow log", sql: "SLOWLOG GET 50" },
+  { name: "Connected clients", sql: "CLIENT LIST" },
+  { name: "Latency spikes", sql: "LATENCY LATEST" },
+];
+
 // Core names SQL Server "mssql"; connection URLs say "sqlserver".
-const byEngine: Record<string, DiagnosticSnippet[]> = { postgres, mysql, mariadb, sqlserver, mssql: sqlserver, clickhouse, elasticsearch };
+const byEngine: Record<string, DiagnosticSnippet[]> = { postgres, mysql, mariadb, sqlserver, mssql: sqlserver, clickhouse, elasticsearch, redis, valkey: redis };
 
 export function diagnosticSnippets(engine: string | undefined): DiagnosticSnippet[] {
   return byEngine[engine ?? ""] ?? [];

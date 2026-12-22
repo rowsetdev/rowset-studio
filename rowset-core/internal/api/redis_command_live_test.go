@@ -98,4 +98,29 @@ func TestLiveRedisCommandRunsDataCommandsUnderTheGuardrails(t *testing.T) {
 	if got := command(false, "EXISTS", hash)["result"]; got != float64(1) {
 		t.Fatal("a refused FLUSHDB removed keys")
 	}
+	// Read-only diagnostics, as Redis Insight shows them; the subcommands
+	// that change server state stay refused.
+	command(false, "HGET", hash, "name")
+	if got, _ := command(false, "SLOWLOG", "LEN")["result"].(float64); got < 0 {
+		t.Fatalf("SLOWLOG LEN: %v", got)
+	}
+	if _, ok := command(false, "SLOWLOG", "GET", "5")["result"].([]any); !ok {
+		t.Fatal("SLOWLOG GET returned no list")
+	}
+	if got, _ := command(false, "MEMORY", "USAGE", hash)["result"].(float64); got <= 0 {
+		t.Fatalf("MEMORY USAGE: %v", got)
+	}
+	if got := command(false, "MEMORY", "STATS")["result"]; got == nil {
+		t.Fatal("MEMORY STATS returned nothing")
+	}
+	if got, _ := command(false, "CLIENT", "LIST")["result"].(string); !strings.Contains(got, "cmd=client") {
+		t.Fatalf("CLIENT LIST: %q", got)
+	}
+	command(false, "LATENCY", "LATEST")
+	for _, refused := range [][]string{{"SLOWLOG", "RESET"}, {"CLIENT", "KILL", "ID", "1"}, {"CONFIG", "GET", "requirepass"}} {
+		encoded, _ := json.Marshal(map[string]any{"args": refused})
+		if code, response := send(s.redisCommand, connection.ID, string(encoded)); code == http.StatusOK {
+			t.Fatalf("%v ran: %v", refused, response)
+		}
+	}
 }

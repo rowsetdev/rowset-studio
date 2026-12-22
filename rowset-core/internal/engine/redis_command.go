@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -47,6 +49,18 @@ var redisCommands = func() map[string]RedisCommandClass {
 	return classes
 }()
 
+// redisDiagnostics are the read-only subcommands of server commands that
+// Redis Insight's and redis-cli's diagnostics use. The rest of these
+// commands (SLOWLOG RESET, CLIENT KILL, MEMORY PURGE, LATENCY RESET) change
+// server state and stay refused, and so does CONFIG: CONFIG GET returns
+// secrets such as requirepass. MEMORY USAGE names a key; the others none.
+var redisDiagnostics = map[string]map[string]bool{
+	"SLOWLOG": {"GET": true, "LEN": true},
+	"MEMORY":  {"USAGE": true, "STATS": true, "DOCTOR": true},
+	"CLIENT":  {"LIST": true, "INFO": true},
+	"LATENCY": {"LATEST": true, "DOCTOR": true, "HISTORY": true},
+}
+
 // ClassifyRedisCommand reports what args would do and the keys it names.
 // Commands outside Rowset's data commands are an error naming them.
 func ClassifyRedisCommand(args []string) (RedisCommandClass, []string, error) {
@@ -54,6 +68,18 @@ func ClassifyRedisCommand(args []string) (RedisCommandClass, []string, error) {
 		return "", nil, errors.New("enter a Redis command")
 	}
 	verb := strings.ToUpper(args[0])
+	if subcommands, ok := redisDiagnostics[verb]; ok {
+		if len(args) < 2 || !subcommands[strings.ToUpper(args[1])] {
+			return "", nil, fmt.Errorf("%s: Rowset runs only the read-only subcommands %s", verb, strings.Join(slices.Sorted(maps.Keys(subcommands)), ", "))
+		}
+		if strings.EqualFold(args[1], "USAGE") {
+			if len(args) < 3 {
+				return "", nil, errors.New("MEMORY USAGE needs a key")
+			}
+			return RedisRead, []string{args[2]}, nil
+		}
+		return RedisRead, nil, nil
+	}
 	class, ok := redisCommands[verb]
 	if !ok {
 		if verb == "KEYS" {
