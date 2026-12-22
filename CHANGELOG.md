@@ -11,7 +11,9 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
   dashboard and MySQL Workbench's client connections offer: sessions and
   running queries, blocked and blocking sessions, largest tables, dead rows
   and unused indexes, and cancel or end a session, for PostgreSQL, MySQL,
-  MariaDB, SQL Server and ClickHouse.
+  MariaDB, SQL Server and ClickHouse; cluster health, index sizes, shards,
+  running searches and nodes for Elasticsearch. Each opens in a tab of its
+  own.
 - Query parameters on SQL Server connections are written as N'…' text and
   1/0 booleans again; Core names the engine "mssql" and the parameters only
   recognised "sqlserver", so a boolean parameter failed with a syntax error.

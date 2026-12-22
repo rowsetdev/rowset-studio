@@ -2,7 +2,7 @@ import { mongoQuery } from "./mongoQuery";
 import { quoteIdentifier } from "./rowEdits.ts";
 import { createContext } from "react";
 
-export interface SchemaAction { sql: string; connectionId: string; database?: string; append?: boolean }
+export interface SchemaAction { sql: string; connectionId: string; database?: string; append?: boolean; title?: string }
 export const SchemaActions = createContext<(action: SchemaAction) => void>(() => undefined);
 
 export function tableSelect(engine: string, schema: string, name: string, columns: string[] = []): string {

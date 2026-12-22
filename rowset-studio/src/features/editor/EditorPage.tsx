@@ -910,7 +910,7 @@ function EditorWorkspace({ snapshot, initial }: { snapshot: WorkspaceSnapshot; i
         updateActiveSql(currentSql + action.sql);
       } else {
         const id = crypto.randomUUID();
-        setTabs(docs => [...docs, { id, title: "Table query", sql: action.sql, connectionId: action.connectionId, database: action.database }]);
+        setTabs(docs => [...docs, { id, title: action.title ?? "Table query", sql: action.sql, connectionId: action.connectionId, database: action.database }]);
         setActiveTabId(id);
       }
     }}>

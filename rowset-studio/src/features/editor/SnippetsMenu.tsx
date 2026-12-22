@@ -123,7 +123,7 @@ export default function SnippetsMenu({ connectionId, engine, database, sql }: { 
                   type="button"
                   role="menuitem"
                   title={item.sql}
-                  onClick={() => { if (connectionId) action({ connectionId, database, sql: item.sql, append: true }); setOpen(false); }}
+                  onClick={() => { if (connectionId) action({ connectionId, database, sql: item.sql, title: item.name }); setOpen(false); }}
                   className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800"
                 >
                   <Icon name="activity" size={13} className="shrink-0 text-slate-400" />

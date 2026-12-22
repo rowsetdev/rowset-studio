@@ -108,6 +108,15 @@ try {
   try { await page.getByText("browser-edited").waitFor({ timeout: 8000 }); }
   catch (error) { console.log("reconnect diagnostics:", (await page.locator("body").innerText()).slice(-1400)); throw error; }
 
+  // Server diagnostics open in a tab of their own and run like any query.
+  await page.getByRole("button", { name: "Snippets", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Largest tables", exact: true }).click();
+  await page.locator(".monaco-editor .view-lines").filter({ hasText: "pg_total_relation_size" }).waitFor();
+  const diagnostics = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/query"));
+  await page.getByRole("button", { name: /^Run/ }).first().click();
+  assert.ok((await diagnostics).ok());
+  await page.getByText("index_size", { exact: true }).first().waitFor();
+
   // Management uses the same metadata and query path as the editor.
   docker("exec", pgName, "psql", "-U", "postgres", "-d", "rowset_e2e", "-v", "ON_ERROR_STOP=1", "-c", "CREATE INDEX browser_probe_idx ON browser_probe(label DESC) INCLUDE(id) WHERE label IS NOT NULL;");
   async function inspectTable(connectionName) {

@@ -164,8 +164,18 @@ LIMIT 50;`,
   },
 ];
 
+// Kibana's Stack Monitoring and Dev Tools basics, as Dev Tools requests the
+// editor runs: all are reads.
+const elasticsearch: DiagnosticSnippet[] = [
+  { name: "Cluster health", sql: "GET /_cluster/health" },
+  { name: "Largest indices", sql: "GET /_cat/indices?v&s=store.size:desc&h=health,status,index,docs.count,docs.deleted,store.size,pri,rep" },
+  { name: "Unassigned shards", sql: "GET /_cat/shards?v&h=index,shard,prirep,state,unassigned.reason,node&s=state" },
+  { name: "Running searches", sql: "GET /_tasks?actions=*search*&detailed=true&group_by=none" },
+  { name: "Nodes: heap, CPU, disk", sql: "GET /_cat/nodes?v&h=name,node.role,heap.percent,ram.percent,cpu,load_1m,disk.used_percent" },
+];
+
 // Core names SQL Server "mssql"; connection URLs say "sqlserver".
-const byEngine: Record<string, DiagnosticSnippet[]> = { postgres, mysql, mariadb, sqlserver, mssql: sqlserver, clickhouse };
+const byEngine: Record<string, DiagnosticSnippet[]> = { postgres, mysql, mariadb, sqlserver, mssql: sqlserver, clickhouse, elasticsearch };
 
 export function diagnosticSnippets(engine: string | undefined): DiagnosticSnippet[] {
   return byEngine[engine ?? ""] ?? [];

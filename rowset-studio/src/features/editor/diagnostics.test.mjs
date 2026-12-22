@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { diagnosticSnippets } from "./diagnostics.ts";
 import { parameterNames } from "./queryParameters.ts";
+import { parseElasticsearchRequest } from "./elasticsearchRequest.ts";
 
 test("Each SQL server engine has sessions, blocking and table-size queries", () => {
   for (const engine of ["postgres", "mysql", "mariadb", "sqlserver", "mssql"]) {
@@ -22,5 +23,15 @@ test("Cancelling or ending a session asks for the session id as a parameter", ()
     for (const snippet of diagnosticSnippets(engine).filter((item) => !/Cancel|End/.test(item.name))) {
       assert.deepEqual(parameterNames(snippet.sql, engine), [], `${engine}: ${snippet.name} should run as is`);
     }
+  }
+});
+
+test("Elasticsearch diagnostics are Dev Tools GET requests", () => {
+  const snippets = diagnosticSnippets("elasticsearch");
+  assert.ok(snippets.length >= 4);
+  for (const snippet of snippets) {
+    const request = parseElasticsearchRequest(snippet.sql);
+    assert.equal(request?.method, "GET", snippet.name);
+    assert.match(request?.path ?? "", /^\/_/, snippet.name);
   }
 });
