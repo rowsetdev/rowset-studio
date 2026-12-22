@@ -654,7 +654,11 @@ countDocuments, estimatedDocumentCount, distinct and getIndexes; writes are
 insertOne, insertMany, updateOne, updateMany, deleteOne and deleteMany.
 updateMany and deleteMany need a filter, like UPDATE and DELETE need a WHERE,
 and with row backups on they back up every document they change (up to
-10,000). Studio's editor accepts the same updateMany and deleteMany calls.
+10,000). Studio's editor runs the same calls except getIndexes (use Inspect
+structure): find, findOne, aggregate, countDocuments, estimatedDocumentCount,
+distinct, insertOne, insertMany, updateOne/Many and deleteOne/Many, with
+JSON arguments (double-quoted field names). insertMany runs outside a
+manual-commit transaction.
 Indexes and collections are DDL, in the shell and in Studio's editor:
 `createIndex({"email": 1}, {"unique": true})` (options: name, unique, sparse,
 hidden, expireAfterSeconds, partialFilterExpression), `dropIndex("email_1")`,

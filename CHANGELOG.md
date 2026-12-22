@@ -7,6 +7,12 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
 
 ## Unreleased
 
+- Studio's MongoDB editor runs findOne, countDocuments,
+  estimatedDocumentCount, distinct, insertOne and insertMany, as the shell
+  does; a count or distinct that matches nothing shows 0 or [] as mongosh
+  does. Before, these valid calls failed with an unrelated "field names
+  need double quotes" error; an unsupported method now names the ones the
+  editor runs.
 - Studio's Redis editor refused `KEYS pattern` and showed `SCAN 0 MATCH
   pattern` as a raw cursor and key array; both now list keys as a table of
   key, type, TTL and value through the key browser's scan, as the shell

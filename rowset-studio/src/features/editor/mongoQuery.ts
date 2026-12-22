@@ -467,3 +467,68 @@ export function mongoCollectionDDLRequest(source: string, database: string): str
   } else if (parts.length) throw new Error("drop() takes no arguments.");
   return JSON.stringify(request);
 }
+
+const SHELL_METHOD = /^\s*db\s*\.\s*([A-Za-z0-9_$]+)\s*\.\s*([A-Za-z]+)\s*\(/;
+const EDITOR_METHODS = ["find", "findOne", "aggregate", "countDocuments", "estimatedDocumentCount", "distinct", "insertOne", "insertMany", "updateOne", "updateMany", "deleteOne", "deleteMany", "createIndex", "dropIndex", "drop"];
+
+function shellCall(source: string) {
+  const match = SHELL_METHOD.exec(source);
+  if (!match) return null;
+  const { args, endIdx } = extractCall(source, match[0].length - 1);
+  const rest = source.slice(endIdx).trim().replace(/;$/, "").trim();
+  return { collection: match[1], method: match[2], args: splitTopLevelArgs(args), rest };
+}
+
+// The read methods mongosh has beyond find() and aggregate(), as the shell
+// translates them: findOne is find().limit(1), countDocuments and
+// estimatedDocumentCount a $count stage, distinct a $group of the values.
+// emptyAs is the answer when the pipeline returns no document (nothing
+// matched), which mongosh shows as 0 or [] rather than nothing. Any other
+// method is an error that names the ones the editor runs, instead of a
+// JSON syntax error about the method's text.
+export function expandMongoShellAlias(source: string): { source: string; emptyAs?: Record<string, unknown> } {
+  const call = shellCall(source);
+  if (!call || ["find", "aggregate"].includes(call.method)) return { source };
+  const { collection, method, args, rest } = call;
+  if (!EDITOR_METHODS.includes(method)) throw new Error(`${method}() is not run by the editor. It runs ${EDITOR_METHODS.map(name => name + "()").join(", ")}; collection indexes are under Inspect structure.`);
+  const db = `db.${collection}`;
+  if (method === "findOne") {
+    if (rest) throw new Error(`Unsupported query syntax after findOne(): ${rest}`);
+    if (args.length > 2) throw new Error("findOne accepts a filter and an optional projection.");
+    return { source: `${db}.find(${args.join(", ") || "{}"}).limit(1)` };
+  }
+  if (method === "countDocuments" || method === "estimatedDocumentCount") {
+    if (rest) throw new Error(`Unsupported query syntax after ${method}(): ${rest}`);
+    if (method === "estimatedDocumentCount" ? args.length > 0 : args.length > 1) throw new Error(method === "estimatedDocumentCount" ? "estimatedDocumentCount takes no filter." : "countDocuments accepts one filter.");
+    return { source: `${db}.aggregate([{"$match": ${args[0] || "{}"}}, {"$count": "count"}])`, emptyAs: { count: 0 } };
+  }
+  if (method === "distinct") {
+    if (rest) throw new Error(`Unsupported query syntax after distinct(): ${rest}`);
+    const field: unknown = args[0] ? parseMongoJSON(args[0]) : undefined;
+    if (typeof field !== "string" || !field || field.startsWith("$") || args.length > 2) throw new Error('distinct needs a field name in double quotes and an optional filter: distinct("status", {...}).');
+    return { source: `${db}.aggregate([{"$match": ${args[1] || "{}"}}, {"$group": {"_id": null, "values": {"$addToSet": ${JSON.stringify("$" + field)}}}}, {"$project": {"_id": 0, "values": 1}}])`, emptyAs: { values: [] } };
+  }
+  return { source };
+}
+
+export function isMongoInsertQuery(source: string): boolean {
+  const call = shellCall(source);
+  return !!call && (call.method === "insertOne" || call.method === "insertMany");
+}
+
+// insertOne(document) or insertMany([documents]) as the insert endpoints'
+// request text, validated but not reserialized, so large numbers keep every
+// digit. inTransaction drops the database, which the transaction fixes.
+export function mongoInsertRequest(source: string, database: string, inTransaction = false): { many: boolean; body: string } {
+  const call = shellCall(source);
+  if (!call || (call.method !== "insertOne" && call.method !== "insertMany")) throw new Error("Query must be db.<collection>.insertOne(document) or insertMany([documents]).");
+  if (call.rest) throw new Error(`Unsupported query syntax after ${call.method}(): ${call.rest}`);
+  if (call.args.length !== 1) throw new Error(`${call.method} needs one argument.`);
+  const value: unknown = parseMongoJSON(call.args[0]);
+  const many = call.method === "insertMany";
+  if (many ? !Array.isArray(value) || value.length === 0 || value.some(item => !item || typeof item !== "object" || Array.isArray(item)) : !value || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error(many ? "insertMany needs a non-empty array of documents." : "insertOne needs one document (a JSON object).");
+  }
+  const target = inTransaction ? "" : `,"database":${JSON.stringify(database)}`;
+  return { many, body: `{"collection":${JSON.stringify(call.collection)},"${many ? "documents" : "document"}":${call.args[0]}${target}}` };
+}

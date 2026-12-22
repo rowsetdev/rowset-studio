@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mongoQuery, mongoRequest, formatMongoQuery, mongoShellToRequest, isMongoShellQuery, mongoShellToParts, mongoPartsToShell, mongoRequestToParts, mongoSourceToParts, isMongoAggregateQuery, mongoAggregateRequest, mongoAggregateRequestToParts, mongoAggregateSourceToParts, isMongoUpdateQuery, mongoUpdateRequest, isMongoDeleteQuery, mongoDeleteRequest, isMongoCollectionDDL, mongoCollectionDDLRequest } from './mongoQuery.ts';
+import { mongoQuery, mongoRequest, formatMongoQuery, mongoShellToRequest, isMongoShellQuery, mongoShellToParts, mongoPartsToShell, mongoRequestToParts, mongoSourceToParts, isMongoAggregateQuery, mongoAggregateRequest, mongoAggregateRequestToParts, mongoAggregateSourceToParts, isMongoUpdateQuery, mongoUpdateRequest, isMongoDeleteQuery, mongoDeleteRequest, isMongoCollectionDDL, mongoCollectionDDLRequest, expandMongoShellAlias, isMongoInsertQuery, mongoInsertRequest } from './mongoQuery.ts';
 test('MongoDB request and formatting preserve raw integers and decimals', () => {
   const source = '{"collection":"items","filter":{"count":9007199254740993,"n":1.12345678901234567890,"text":"a, {b}: c"},"sort":{},"limit":100}';
   assert(mongoRequest(source,'test').includes('9007199254740993'));
@@ -125,4 +125,36 @@ test("Index and collection DDL reads as a /documents/ddl request", () => {
   assert.deepEqual(JSON.parse(mongoCollectionDDLRequest('db.createCollection("logs")', "app")), { database: "app", operation: "createCollection", collection: "logs" });
   assert.throws(() => mongoCollectionDDLRequest("db.users.dropIndex()", "app"), /index name/);
   assert.throws(() => mongoCollectionDDLRequest("db.users.drop(1)", "app"), /no arguments/);
+});
+
+test("findOne, countDocuments, estimatedDocumentCount and distinct run as the shell runs them", () => {
+  assert.deepEqual(expandMongoShellAlias('db.orders.findOne({"_id": 1})'), { source: 'db.orders.find({"_id": 1}).limit(1)' });
+  assert.deepEqual(expandMongoShellAlias("db.orders.findOne()"), { source: "db.orders.find({}).limit(1)" });
+  const count = expandMongoShellAlias('db.orders.countDocuments({"status": "paid"})');
+  assert.equal(count.source, 'db.orders.aggregate([{"$match": {"status": "paid"}}, {"$count": "count"}])');
+  assert.deepEqual(count.emptyAs, { count: 0 });
+  assert.match(expandMongoShellAlias("db.orders.estimatedDocumentCount()").source, /\{"\$match": \{\}\}, \{"\$count": "count"\}/);
+  const distinct = expandMongoShellAlias('db.orders.distinct("status", {"qty": {"$gt": 1}})');
+  assert.equal(distinct.source, 'db.orders.aggregate([{"$match": {"qty": {"$gt": 1}}}, {"$group": {"_id": null, "values": {"$addToSet": "$status"}}}, {"$project": {"_id": 0, "values": 1}}])');
+  assert.deepEqual(distinct.emptyAs, { values: [] });
+  // Each expansion is a query the existing request builders accept.
+  for (const query of ['db.orders.findOne({"_id": 1})', 'db.orders.countDocuments({"a": 1})', 'db.orders.distinct("a")']) {
+    const { source } = expandMongoShellAlias(query);
+    assert.doesNotThrow(() => (isMongoAggregateQuery(source) ? mongoAggregateRequest(source, "shop") : mongoRequest(source, "shop")), query);
+  }
+  const plain = 'db.orders.find({"a": 1}).limit(5)';
+  assert.deepEqual(expandMongoShellAlias(plain), { source: plain });
+  assert.throws(() => expandMongoShellAlias('db.orders.distinct("$status")'), /field name/);
+  assert.throws(() => expandMongoShellAlias("db.orders.mapReduce(1, 2)"), /mapReduce\(\) is not run by the editor\. It runs find\(\)/);
+  assert.throws(() => expandMongoShellAlias("db.orders.countDocuments({}).limit(1)"), /Unsupported query syntax/);
+});
+
+test("insertOne and insertMany keep their document text", () => {
+  assert.ok(isMongoInsertQuery('db.orders.insertOne({"a": 1})'));
+  assert.ok(!isMongoInsertQuery('db.orders.find({"a": 1})'));
+  assert.deepEqual(mongoInsertRequest('db.orders.insertOne({"n": 9007199254740993})', "shop"), { many: false, body: '{"collection":"orders","document":{"n": 9007199254740993},"database":"shop"}' });
+  assert.deepEqual(mongoInsertRequest('db.orders.insertMany([{"a": 1}, {"a": 2}]);', "shop", true), { many: true, body: '{"collection":"orders","documents":[{"a": 1}, {"a": 2}]}' });
+  assert.throws(() => mongoInsertRequest("db.orders.insertMany([])", "shop"), /non-empty array/);
+  assert.throws(() => mongoInsertRequest("db.orders.insertOne([1])", "shop"), /one document/);
+  assert.throws(() => mongoInsertRequest("db.orders.insertOne({a: 1})", "shop"), /double quotes/);
 });

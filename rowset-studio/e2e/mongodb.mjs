@@ -106,7 +106,22 @@ try {
   const csv = await readFile(await download.path(), "utf8");
   assert.equal(csv, '\ufeff_id,item,qty,notes\n1,tea,2,\n2,kahve,1,"{""gift"":true}"\n');
 
-  console.log("MongoDB browser E2E passed: editor find, Explain Plan, Schema and Indexes tabs, Export Collection as CSV");
+  // The shell's other methods: insertOne, then countDocuments, distinct and
+  // findOne, which run as aggregate/find.
+  await page.keyboard.press("Escape");
+  await run('db.orders.insertOne({ "_id": 3, "item": "simit", "qty": 4 })');
+  await waitFor(async () => (await api(`/api/connections/${connectionId}/documents/find`, "POST", { collection: "orders", filter: { _id: 3 } })).documents.length === 1, "insertOne from the editor");
+  await run('db.orders.countDocuments({ "qty": { "$gt": 1 } })');
+  await page.getByText(/"count":/).first().waitFor();
+  await run('db.orders.distinct("item")');
+  await page.getByText(/"values":/).first().waitFor();
+  await page.getByText(/"simit"/).first().waitFor();
+  await run('db.orders.findOne({ "item": "simit" })');
+  await page.getByText("1 rows").first().waitFor();
+  await run("db.orders.mapReduce(1, 2)");
+  await page.getByText(/mapReduce\(\) is not run by the editor/).first().waitFor();
+
+  console.log("MongoDB browser E2E passed: editor find, Explain Plan, Schema and Indexes tabs, Export Collection as CSV, insertOne, countDocuments, distinct, findOne");
 } finally {
   await browser?.close();
   if (reuse && api && connectionId) {

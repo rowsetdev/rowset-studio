@@ -1,5 +1,5 @@
 import { api } from "../../lib/api";
-import { mongoAggregateRequest, mongoCollectionDDLRequest, mongoDeleteRequest, mongoRequest, mongoUpdateRequest, isMongoAggregateQuery, isMongoCollectionDDL, isMongoDeleteQuery, isMongoUpdateQuery } from "./mongoQuery";
+import { expandMongoShellAlias, mongoAggregateRequest, mongoCollectionDDLRequest, mongoDeleteRequest, mongoInsertRequest, mongoRequest, mongoUpdateRequest, isMongoAggregateQuery, isMongoCollectionDDL, isMongoDeleteQuery, isMongoInsertQuery, isMongoUpdateQuery } from "./mongoQuery";
 import { mongoDelete, mongoTxnDelete, mongoTxnUpdate, mongoUpdate, type PlanResult, type QueryResult } from "./api";
 import { elasticsearchReplyRows, parseElasticsearchRequest } from "./elasticsearchRequest";
 import { isRedisCommand, redisCommandArgs, redisKeyListing, redisReplyRows } from "./redisCommand";
@@ -30,7 +30,16 @@ export function backupNotice(result: BackupFields): string | undefined {
   return undefined;
 }
 
-export async function runMongo({ connectionId, source, database, backup, signal, txnId }: NoSqlRun): Promise<QueryResult> {
+export async function runMongo({ connectionId, source: typed, database, backup, signal, txnId }: NoSqlRun): Promise<QueryResult> {
+  const { source, emptyAs } = expandMongoShellAlias(typed);
+  if (isMongoInsertQuery(source)) {
+    const { many, body } = mongoInsertRequest(source, database, !!txnId);
+    if (many && txnId) throw new Error("insertMany runs outside a transaction; insert documents one by one with insertOne, or commit or roll back first.");
+    const path = txnId ? `/connections/${connectionId}/documents/txn/${txnId}/insert` : `/connections/${connectionId}/documents/${many ? "insertMany" : "insert"}`;
+    const response = await api<{ id?: unknown; ids?: unknown[]; durationMs: number }>(path, { method: "POST", signal, body });
+    const ids = many ? response.ids ?? [] : [response.id];
+    return { columns: ["insertedId"], columnTypes: ["BSON"], rows: ids.map(id => [id]), rowCount: ids.length, durationMs: response.durationMs };
+  }
   if (isMongoCollectionDDL(source)) {
     if (txnId) throw new Error("Index and collection changes run outside a transaction; commit or roll back first.");
     const response = await api<{ result: unknown; durationMs: number }>(`/connections/${connectionId}/documents/ddl`, { method: "POST", signal, body: mongoCollectionDDLRequest(source, database) });
@@ -54,12 +63,15 @@ export async function runMongo({ connectionId, source, database, backup, signal,
   const path = aggregate ? "aggregate" : "find";
   const body = aggregate ? mongoAggregateRequest(source, database) : mongoRequest(source, database);
   const response = await api<{ documents: unknown[]; truncated: boolean; durationMs: number; limit: number }>(`/connections/${connectionId}/documents/${path}`, { method: "POST", signal, body });
-  return { columns: ["document"], columnTypes: ["BSON"], rows: response.documents.map(document => [document]), rowCount: response.documents.length, durationMs: response.durationMs, truncated: response.truncated, policyNotice: response.truncated ? `Document limit: ${response.limit}` : undefined };
+  const documents = response.documents.length === 0 && emptyAs ? [emptyAs] : response.documents;
+  return { columns: ["document"], columnTypes: ["BSON"], rows: documents.map(document => [document]), rowCount: documents.length, durationMs: response.durationMs, truncated: response.truncated, policyNotice: response.truncated ? `Document limit: ${response.limit}` : undefined };
 }
 
 // The plan of a find() or aggregate(), the way Compass's Explain Plan shows
 // it. analyze runs the query (executionStats) to report actual counts.
-export function explainMongo(connectionId: string, source: string, database: string, analyze: boolean, signal?: AbortSignal) {
+export function explainMongo(connectionId: string, typed: string, database: string, analyze: boolean, signal?: AbortSignal) {
+  const { source } = expandMongoShellAlias(typed);
+  if (isMongoInsertQuery(source)) throw new Error("Explain works on find() and aggregate() queries.");
   const aggregate = isMongoAggregateQuery(source);
   if (!aggregate && (isMongoCollectionDDL(source) || isMongoUpdateQuery(source) || isMongoDeleteQuery(source))) throw new Error("Explain works on find() and aggregate() queries.");
   // analyze is added to the request text, not reserialized, so large
