@@ -40,6 +40,16 @@ export function redisCommandArgs(source: string): string[] {
 
 // A reply that is a list shows one item per row, a hash (HGETALL, CONFIG-
 // style maps) one field per row; anything else is one value.
+// KEYS pattern and the plain SCAN 0 MATCH pattern list keys, as the shell
+// does: through the key browser's cursor-based scan (KEYS itself would stall
+// a large server), as a table of key, type, TTL and value.
+export function redisKeyListing(args: string[]): string | null {
+  const verb = args[0]?.toUpperCase();
+  if (verb === "KEYS" && args.length === 2) return args[1];
+  if (verb === "SCAN" && args.length === 4 && args[1] === "0" && args[2].toUpperCase() === "MATCH") return args[3];
+  return null;
+}
+
 // args is the command that produced result. INFO, CLIENT LIST and SLOWLOG
 // GET reply in shapes made for reading in a terminal; they become tables, as
 // Redis Insight shows them.

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { isRedisCommand, redisCommandArgs, redisReplyRows } from "./redisCommand.ts";
+import { isRedisCommand, redisCommandArgs, redisKeyListing, redisReplyRows } from "./redisCommand.ts";
 
 test("Redis commands are split like redis-cli splits them", () => {
   assert.deepEqual(redisCommandArgs('HSET user:1 name "Ada Lovelace" note \'it\'\'s\''.replace("''s'", "s'")), ["HSET", "user:1", "name", "Ada Lovelace", "note", "its"]);
@@ -33,4 +33,13 @@ test("INFO, CLIENT LIST and SLOWLOG GET read as tables", () => {
   });
   // Other commands keep the generic shapes; a string INFO reply is the only one parsed.
   assert.deepEqual(redisReplyRows("hello", ["GET", "k"]), { columns: ["result"], rows: [["hello"]] });
+});
+
+test("KEYS and SCAN 0 MATCH become a key listing, as in the shell", () => {
+  assert.equal(redisKeyListing(["keys", "user:*"]), "user:*");
+  assert.equal(redisKeyListing(["SCAN", "0", "match", "a*"]), "a*");
+  assert.equal(redisKeyListing(["SCAN", "17", "MATCH", "a*"]), null);
+  assert.equal(redisKeyListing(["SCAN", "0", "MATCH", "a*", "COUNT", "5"]), null);
+  assert.equal(redisKeyListing(["KEYS"]), null);
+  assert.equal(redisKeyListing(["GET", "k"]), null);
 });

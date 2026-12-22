@@ -7,6 +7,10 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
 
 ## Unreleased
 
+- Studio's Redis editor refused `KEYS pattern` and showed `SCAN 0 MATCH
+  pattern` as a raw cursor and key array; both now list keys as a table of
+  key, type, TTL and value through the key browser's scan, as the shell
+  and the docs already said.
 - Redis/Valkey diagnostics, as in Redis Insight: SLOWLOG GET/LEN, MEMORY
   USAGE/STATS/DOCTOR, CLIENT LIST/INFO and LATENCY LATEST/DOCTOR/HISTORY
   run as reads, in the editor, the shell and Studio's Server diagnostics.

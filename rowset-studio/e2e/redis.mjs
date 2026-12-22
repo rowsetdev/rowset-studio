@@ -67,6 +67,9 @@ try {
   await run("HGETALL user:1");
   try { await page.getByText("Ada Lovelace", { exact: true }).first().waitFor({ timeout: 10000 }); }
   catch (error) { console.log("diagnostics:", (await page.locator("body").innerText()).slice(-1400)); throw error; }
+  // KEYS lists keys through the cursor-based scan, as in the shell.
+  await run("KEYS user:*");
+  await page.getByText('{"age":"36","name":"Ada Lovelace"}', { exact: true }).first().waitFor();
   await run("FLUSHDB");
   await page.getByText(/DELETE without WHERE/).first().waitFor();
   assert.equal(docker("exec", name, "redis-cli", "EXISTS", "user:1"), "1", "a refused FLUSHDB removed keys");
@@ -88,7 +91,7 @@ try {
   await page.getByText("redis_version", { exact: true }).first().waitFor();
   await run("SLOWLOG RESET");
   await page.getByText(/read-only subcommands GET, LEN/).first().waitFor();
-  console.log("Redis browser E2E passed: multi-field HSET, HGETALL rows, FLUSHDB refused, administration commands refused, slow log and INFO as tables");
+  console.log("Redis browser E2E passed: multi-field HSET, HGETALL rows, KEYS listing, FLUSHDB refused, administration commands refused, slow log and INFO as tables");
 } finally {
   await browser?.close();
   if (desktop && desktop.exitCode === null) desktop.kill("SIGTERM");

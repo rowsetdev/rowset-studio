@@ -2,7 +2,7 @@ import { api } from "../../lib/api";
 import { mongoAggregateRequest, mongoCollectionDDLRequest, mongoDeleteRequest, mongoRequest, mongoUpdateRequest, isMongoAggregateQuery, isMongoCollectionDDL, isMongoDeleteQuery, isMongoUpdateQuery } from "./mongoQuery";
 import { mongoDelete, mongoTxnDelete, mongoTxnUpdate, mongoUpdate, type PlanResult, type QueryResult } from "./api";
 import { elasticsearchReplyRows, parseElasticsearchRequest } from "./elasticsearchRequest";
-import { isRedisCommand, redisCommandArgs, redisReplyRows } from "./redisCommand";
+import { isRedisCommand, redisCommandArgs, redisKeyListing, redisReplyRows } from "./redisCommand";
 
 // Running a query against a document, key-value or CQL engine is not one
 // request like SQL is: each engine has its own endpoints, and the response
@@ -93,14 +93,16 @@ export async function runElasticsearch({ connectionId, source, backup, signal }:
 }
 
 export async function runRedis({ connectionId, source, database, backup, signal }: NoSqlRun): Promise<QueryResult> {
-  if (isRedisCommand(source)) {
-    const args = redisCommandArgs(source);
+  const command = isRedisCommand(source) ? redisCommandArgs(source) : null;
+  const listing = command ? redisKeyListing(command) : null;
+  if (command && listing === null) {
+    const args = command;
     const body = JSON.stringify({ database, args, backup });
     const response = await api<{ result: unknown; truncated: boolean; durationMs: number } & BackupFields>(`/connections/${connectionId}/redis/command`, { method: "POST", signal, body });
     const { columns, rows } = redisReplyRows(response.result, args);
     return { columns, rows, rowCount: rows.length, durationMs: response.durationMs, truncated: response.truncated, policyNotice: backupNotice(response) ?? (response.truncated ? "Long lists are cut to the row limit." : undefined) };
   }
-  const input = JSON.parse(source) as { pattern?: string; type?: string; limit?: number };
+  const input = listing !== null ? { pattern: listing, limit: 1000 } : JSON.parse(source) as { pattern?: string; type?: string; limit?: number };
   const body = JSON.stringify({ database, pattern: input.pattern, type: input.type, limit: input.limit });
   const response = await api<{ entries: { key: string; type: string; ttl: number; value: unknown }[] | null; cursor: number; truncated?: boolean; durationMs: number; limit: number }>(`/connections/${connectionId}/redis/scan`, { method: "POST", signal, body });
   const entries = response.entries ?? [];
