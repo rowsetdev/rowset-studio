@@ -19,11 +19,11 @@ This inventory covers the local Rowset distribution. It maps public feature clai
 
 | Feature | Client / scope | Implementation |
 | --- | --- | --- |
-| Native database input | Shell: SQL and supported engine-specific commands | `rowset-core/internal/app/cli.go`, `cli_shell_commands.go`, `cli_mongo_shell.go` |
+| Native database input | Shell and Studio editor: SQL/CQL scripts statement by statement, MongoDB shell methods (including index and collection DDL), redis-cli data commands, Kibana Dev Tools requests for Elasticsearch | `rowset-core/internal/app/cli.go`, `cli_script.go`, `cli_shell_commands.go`, `cli_mongo_shell.go`, `rowset-core/internal/api/redis_command.go`, `elasticsearch_request.go`, `mongo_ddl.go` |
 | Smart completion and colors | Studio SQL editor; shell SQL and engine-aware suggestions | `rowset-studio/src/features/editor/sqlCompletions.ts`, `rowset-core/internal/app/cli_shell_completion.go`, `cli_shell_highlight.go` |
 | Tabs, drafts, history and named queries | Both clients; shared history/named queries, client-specific workspaces | `rowset-core/internal/api/workspace.go`, `rowset-core/internal/app/cli_shell_workspace.go` |
 | Execution plans | Studio estimated/actual visualization according to engine capability; native EXPLAIN output in shell | `rowset-core/internal/engine/capabilities.go`, `rowset-studio/src/features/plan/` |
-| Formatting, parameters, multiple statements/results | Studio editor; native statement execution in shell | `rowset-studio/src/features/editor/EditorPage.tsx`, `rowset-core/internal/api/query.go` |
+| Formatting, parameters, multiple statements/results | Studio editor; shell and `rowset query` run scripts statement by statement (SQL Server by `GO` batch) and print every result set | `rowset-studio/src/features/editor/EditorPage.tsx`, `rowset-core/internal/api/query.go`, `rowset-core/internal/app/cli_script.go` |
 | Cancellation and background work | Shell background tabs; Studio cancellation and per-tab state | `rowset-core/internal/app/cli_shell.go`, `rowset-studio/src/features/editor/EditorPage.tsx` |
 | Query watch every 3/5/10/30 seconds | Studio active-tab auto-refresh for eligible queries; stops overlapping runs | `rowset-studio/src/features/editor/RunToolbar.tsx`, `EditorPage.tsx` |
 | Scheduled query exports | Core while running: daily, weekly or 5-minute–7-day intervals; CSV/JSON output | `rowset-core/internal/api/schedule.go`, `scheduler.go` |
@@ -52,7 +52,7 @@ This inventory covers the local Rowset distribution. It maps public feature clai
 - SQL captures are limited to **10,000 rows and 64 MiB**. Operation shape, keys, data types, permissions and engine support matter. A supported UPDATE restore needs a usable primary key. This is not a full-database backup or a universal undo for DDL, DROP or TRUNCATE.
 - Engine-specific document/key backup operations have their own limits. Concurrent changes must be considered when reviewing a restore.
 - **Current shell boundary:** shell requests go through Core's policies and audit, but shell execution currently does not request Studio's row-backup capture. Manual transaction controls and 3-second watch are Studio features, not shell commands.
-- **SQL Server scripts:** Studio separates batches on standalone `GO` lines and preserves multiple result sets as result tabs. Shell does not yet split `GO` scripts or collect every result set of a SQL batch; use Studio for these workflows.
+- **SQL Server scripts:** Studio and the shell separate batches on standalone `GO` lines; Studio shows each result set as a result tab, the shell prints them one after another.
 - **Watch versus scheduler:** 3-second repetition belongs to Studio auto-refresh. Scheduled exports have a minimum five-minute interval and require Core to be running.
 - **ALTER restrictions:** a custom `deny_statement: ddl` rule covers ALTER and other DDL. There is no separately advertised ALTER-only built-in switch.
 - **AI:** disabled until configured. Enabling a provider can send the supplied prompt, schema and query context to that provider; local-first does not mean an enabled AI provider is offline.
