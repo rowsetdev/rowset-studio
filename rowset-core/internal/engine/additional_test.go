@@ -294,3 +294,22 @@ func TestPlainServerHintNamesAServerWithoutTLS(t *testing.T) {
 		t.Fatalf("a refused connection got the TLS hint: %v", err)
 	}
 }
+
+func TestElasticsearchColumnsListSubfieldsAndMultiFields(t *testing.T) {
+	var properties map[string]any
+	mapping := `{"name":{"type":"text","fields":{"keyword":{"type":"keyword","ignore_above":256}}},
+		"address":{"properties":{"city":{"type":"keyword"},"geo":{"type":"geo_point"}}},
+		"lines":{"type":"nested","properties":{"sku":{"type":"keyword"}}},
+		"age":{"type":"integer"}}`
+	if err := json.Unmarshal([]byte(mapping), &properties); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, column := range elasticsearchColumns("es", "orders", properties) {
+		got = append(got, column.Name+":"+column.DataType)
+	}
+	want := []string{"address:object", "address.city:keyword", "address.geo:geo_point", "age:integer", "lines:nested", "lines.sku:keyword", "name:text", "name.keyword:keyword"}
+	if strings.Join(got, " ") != strings.Join(want, " ") {
+		t.Fatalf("columns = %v\nwant      %v", got, want)
+	}
+}

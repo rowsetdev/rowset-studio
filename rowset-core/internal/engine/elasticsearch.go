@@ -163,19 +163,41 @@ func elasticsearchSchema(ctx context.Context, connection Connection) (Schema, er
 			result.Tables[key] = []Column{}
 			continue
 		}
-		for field, def := range properties {
-			fieldType := "object"
-			if defMap, ok := def.(map[string]any); ok {
-				if t, ok := defMap["type"].(string); ok {
-					fieldType = t
-				}
-			}
-			result.Tables[key] = append(result.Tables[key], Column{Schema: dbName, Table: index, Name: field, DataType: fieldType})
-		}
-		// Map order is random: without a sort the columns moved on every refresh.
-		sort.Slice(result.Tables[key], func(i, j int) bool { return result.Tables[key][i].Name < result.Tables[key][j].Name })
+		result.Tables[key] = elasticsearchColumns(dbName, index, properties)
 	}
 	return result, nil
+}
+
+// elasticsearchColumns lists every searchable field of a mapping the way
+// Kibana's data view does: subfields of object and nested fields as
+// address.city, and multi-fields as name.keyword, each with its type.
+func elasticsearchColumns(dbName, index string, properties map[string]any) []Column {
+	var columns []Column
+	var walk func(prefix string, properties map[string]any, depth int)
+	walk = func(prefix string, properties map[string]any, depth int) {
+		for field, def := range properties {
+			name := prefix + field
+			definition, _ := def.(map[string]any)
+			fieldType, _ := definition["type"].(string)
+			if fieldType == "" {
+				fieldType = "object"
+			}
+			columns = append(columns, Column{Schema: dbName, Table: index, Name: name, DataType: fieldType})
+			if depth >= 20 {
+				continue
+			}
+			if children, ok := definition["properties"].(map[string]any); ok {
+				walk(name+".", children, depth+1)
+			}
+			if multi, ok := definition["fields"].(map[string]any); ok {
+				walk(name+".", multi, depth+1)
+			}
+		}
+	}
+	walk("", properties, 0)
+	// Map order is random: without a sort the columns moved on every refresh.
+	sort.Slice(columns, func(i, j int) bool { return columns[i].Name < columns[j].Name })
+	return columns
 }
 
 // elasticsearchDDL shows an index as the Dev Tools request that creates it:

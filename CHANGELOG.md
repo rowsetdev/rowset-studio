@@ -7,6 +7,10 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
 
 ## Unreleased
 
+- Elasticsearch: the schema browser listed an object or nested field as one
+  "object" column and left out multi-fields; it now lists their subfields
+  (address.city, lines.sku) and multi-fields (name.keyword) with their
+  types, like a Kibana data view.
 - MongoDB: Inspect structure on a collection opens a Schema tab, like
   Compass's: Core samples up to 1,000 random documents ($sample) and lists
   every field path (nested ones as a.b, fields of subdocuments in arrays
