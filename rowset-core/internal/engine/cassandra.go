@@ -86,7 +86,7 @@ func openCassandraSession(ctx context.Context, connection Connection, keyspace s
 		if tunnel != nil {
 			_ = tunnel.Close()
 		}
-		return nil, nil, err
+		return nil, nil, plainServerHint(connection, err)
 	}
 	return session, tunnel, nil
 }

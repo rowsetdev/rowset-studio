@@ -131,3 +131,23 @@ func TestLiveCassandraNamesAMissingKeyspace(t *testing.T) {
 		t.Fatalf("error = %v", err)
 	}
 }
+
+// TLS on (the default) against a node without TLS names the fix rather than
+// the driver's "first record does not look like a TLS handshake".
+func TestLiveCassandraNamesAServerWithoutTLS(t *testing.T) {
+	host := os.Getenv("ROWSET_TEST_CASSANDRA_HOST")
+	if host == "" {
+		t.Skip("cassandra test server not configured")
+	}
+	port, err := parsePort(os.Getenv("ROWSET_TEST_CASSANDRA_PORT"))
+	if err != nil {
+		port = 9042
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	c := Connection{ID: "cassandra-tls", Engine: "cassandra", Host: host, Port: port, TLS: TLSSettings{Mode: TLSVerifyFull}}
+	_, err = NewManager().CassandraQuery(ctx, c, CassandraQueryInput{Query: "SELECT now() FROM system.local", Limit: 1})
+	if err == nil || !strings.Contains(err.Error(), "set the connection's TLS mode to disable") {
+		t.Fatalf("error = %v", err)
+	}
+}

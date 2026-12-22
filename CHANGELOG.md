@@ -7,6 +7,10 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
 
 ## Unreleased
 
+- Cassandra: a connection with TLS on against a node without TLS now says
+  the server does not speak TLS and to set the TLS mode to disable, like
+  MongoDB and Elasticsearch, instead of only "first record does not look
+  like a TLS handshake".
 - Result grid: a Copy menu copies the rows shown as TSV (pastes into a
   spreadsheet as cells), a Markdown table, CSV, JSON or, on SQL engines,
   INSERT statements into the result's table, like TablePlus and DataGrip's
