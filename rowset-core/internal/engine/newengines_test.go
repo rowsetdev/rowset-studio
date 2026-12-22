@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"reflect"
 	"strconv"
@@ -127,10 +128,11 @@ func TestLiveRedis(t *testing.T) {
 	client.LPush(ctx, "rowset:probe:list", "a", "b")
 	client.SAdd(ctx, "rowset:probe:set", "x", "y")
 	client.ZAdd(ctx, "rowset:probe:zset", goredis.Z{Score: 1, Member: "z"})
-	entries, _, err := NewManager().RedisScan(ctx, c, RedisScanInput{Database: "0", Pattern: "rowset:probe:*", Limit: 10})
+	scanned, err := NewManager().RedisScan(ctx, c, RedisScanInput{Database: "0", Pattern: "rowset:probe:*", Limit: 10})
 	if err != nil {
 		t.Fatal(err)
 	}
+	entries := scanned.Entries
 	if len(entries) != 5 {
 		t.Fatalf("expected 5 keys, got %d: %#v", len(entries), entries)
 	}
@@ -380,3 +382,62 @@ func TestLiveElasticsearch(t *testing.T) {
 }
 
 func parsePort(v string) (int, error) { return strconv.Atoi(v) }
+
+// TestLiveRedisScanReportsKeysBeyondThePage fills a page from one SCAN batch
+// that holds more keys than the page: the scan must say more keys remain,
+// though the server's cursor is already back at 0.
+func TestLiveRedisScanReportsKeysBeyondThePage(t *testing.T) {
+	host := os.Getenv("ROWSET_TEST_REDIS_HOST")
+	if host == "" {
+		t.Skip("redis test server not configured")
+	}
+	port, err := parsePort(os.Getenv("ROWSET_TEST_REDIS_PORT"))
+	if err != nil {
+		port = 6379
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	c := Connection{ID: "redis-page", Engine: "redis", Host: host, Port: port, Database: "3", TLS: TLSSettings{Mode: TLSDisable}}
+	client, cleanup, err := redisClient(ctx, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	if err := client.FlushDB(ctx).Err(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { client.FlushDB(context.Background()) })
+	pipe := client.Pipeline()
+	for i := range 150 {
+		pipe.Set(ctx, fmt.Sprintf("page:%03d", i), i, 0)
+	}
+	pipe.HSet(ctx, "page:hash", "f", "v")
+	if _, err := pipe.Exec(ctx); err != nil {
+		t.Fatal(err)
+	}
+	page, err := NewManager().RedisScan(ctx, c, RedisScanInput{Database: "3", Pattern: "page:*", Limit: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Entries) != 100 || !page.Truncated {
+		t.Fatalf("entries=%d truncated=%v cursor=%d", len(page.Entries), page.Truncated, page.Cursor)
+	}
+	all, err := NewManager().RedisScan(ctx, c, RedisScanInput{Database: "3", Pattern: "page:*", Limit: 1000})
+	if err != nil || len(all.Entries) != 151 || all.Truncated {
+		t.Fatalf("all: %d %v %v", len(all.Entries), all.Truncated, err)
+	}
+	seen := map[string]RedisEntry{}
+	for _, entry := range all.Entries {
+		seen[entry.Key] = entry
+	}
+	if entry := seen["page:hash"]; entry.Type != "hash" || string(entry.Value) != `{"f":"v"}` || entry.TTL != -1 {
+		t.Fatalf("hash entry: %+v", entry)
+	}
+	if entry := seen["page:042"]; entry.Type != "string" || string(entry.Value) != `"42"` {
+		t.Fatalf("string entry: %+v", entry)
+	}
+	hashes, err := NewManager().RedisScan(ctx, c, RedisScanInput{Database: "3", Pattern: "page:*", Type: "hash", Limit: 10})
+	if err != nil || len(hashes.Entries) != 1 || hashes.Entries[0].Key != "page:hash" {
+		t.Fatalf("type filter: %+v %v", hashes, err)
+	}
+}

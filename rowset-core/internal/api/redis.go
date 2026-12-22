@@ -52,15 +52,19 @@ func (s *Server) redisScan(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := withConnectionTimeout(r, connection, timeout, 10*time.Minute)
 	defer cancel()
 	started := time.Now()
-	entries, cursor, err := s.engines.RedisScan(ctx, target, input)
+	page, err := s.engines.RedisScan(ctx, target, input)
 	duration := time.Since(started).Milliseconds()
 	if err != nil {
 		s.recordActivity(r, connection.ID, string(raw), "error", 0, duration, "", "", auditMeta{decision: "allow", errorMessage: err.Error()})
 		writeError(w, 502, "EXEC_ERROR", err.Error())
 		return
 	}
-	s.recordActivity(r, connection.ID, string(raw), "success", int64(len(entries)), duration, "", "", auditMeta{decision: "allow"})
-	writeJSON(w, 200, map[string]any{"entries": entries, "cursor": cursor, "durationMs": duration, "limit": input.Limit})
+	s.recordActivity(r, connection.ID, string(raw), "success", int64(len(page.Entries)), duration, "", "", auditMeta{decision: "allow"})
+	entries := page.Entries
+	if entries == nil {
+		entries = []engine.RedisEntry{}
+	}
+	writeJSON(w, 200, map[string]any{"entries": entries, "cursor": page.Cursor, "truncated": page.Truncated, "durationMs": duration, "limit": input.Limit})
 }
 
 func (s *Server) redisWrite(w http.ResponseWriter, r *http.Request) {

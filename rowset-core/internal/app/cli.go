@@ -510,9 +510,12 @@ func (s *cliSession) queryDocuments(ctx context.Context, path, engine, database,
 		for _, item := range response.Entries {
 			result.Rows = append(result.Rows, []any{item.Key, item.Type, item.TTL, item.Value})
 		}
-		result.Truncated = response.Cursor != 0
-		if result.Truncated {
+		result.Truncated = response.Truncated || response.Cursor != 0
+		switch {
+		case response.Cursor != 0:
 			result.PolicyNotice = fmt.Sprintf("More keys remain (cursor %d).", response.Cursor)
+		case result.Truncated:
+			result.PolicyNotice = "More keys match than the limit; narrow the pattern or raise the limit."
 		}
 	} else {
 		result.Columns = []string{"document"}

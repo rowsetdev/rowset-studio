@@ -90,8 +90,12 @@ export async function runRedis({ connectionId, source, database, backup, signal 
   }
   const input = JSON.parse(source) as { pattern?: string; type?: string; limit?: number };
   const body = JSON.stringify({ database, pattern: input.pattern, type: input.type, limit: input.limit });
-  const response = await api<{ entries: { key: string; type: string; ttl: number; value: unknown }[]; cursor: number; durationMs: number; limit: number }>(`/connections/${connectionId}/redis/scan`, { method: "POST", signal, body });
-  return { columns: ["key", "type", "ttl", "value"], rows: response.entries.map(e => [e.key, e.type, e.ttl, e.value]), rowCount: response.entries.length, durationMs: response.durationMs, truncated: response.cursor !== 0, policyNotice: response.cursor !== 0 ? `Scan limit: ${response.limit}; more keys remain (cursor ${response.cursor})` : undefined };
+  const response = await api<{ entries: { key: string; type: string; ttl: number; value: unknown }[] | null; cursor: number; truncated?: boolean; durationMs: number; limit: number }>(`/connections/${connectionId}/redis/scan`, { method: "POST", signal, body });
+  const entries = response.entries ?? [];
+  // truncated also covers a last SCAN batch with more keys than the page,
+  // where the server's cursor is already back at 0.
+  const truncated = response.truncated ?? response.cursor !== 0;
+  return { columns: ["key", "type", "ttl", "value"], rows: entries.map(e => [e.key, e.type, e.ttl, e.value]), rowCount: entries.length, durationMs: response.durationMs, truncated, policyNotice: truncated ? `Scan limit: ${response.limit}; more keys match — narrow the pattern or raise the limit` : undefined };
 }
 
 export async function runCassandra({ connectionId, source, database, backup, signal }: NoSqlRun): Promise<QueryResult> {

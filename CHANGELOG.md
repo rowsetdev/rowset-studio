@@ -7,6 +7,14 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
 
 ## Unreleased
 
+- Redis/Valkey key browser: each SCAN batch reads types, TTLs and value
+  previews in two pipelined round trips instead of three or more per key;
+  1,000 keys went from 430 ms to 5 ms locally, and far more over a network.
+  A page filled from the last SCAN batch said no keys remained (the
+  server's cursor was 0) though more matched; the scan now returns
+  `truncated`. A key without an expiry shows TTL -1 (it showed 0, which
+  reads as expiring now), and a scan that matches nothing returns an empty
+  list instead of null.
 - Server diagnostics: roles and privileges, as pgAdmin's Login/Group Roles
   and Workbench's Users and Privileges show them. PostgreSQL roles with
   attributes and memberships and table privileges; MySQL and MariaDB

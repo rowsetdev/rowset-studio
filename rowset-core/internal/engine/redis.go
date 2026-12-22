@@ -193,15 +193,27 @@ type RedisEntry struct {
 	Value json.RawMessage `json:"value"`
 }
 
+// RedisScanPage is one page of a key scan. Truncated is true when more keys
+// match: the server's cursor is not finished, or the last SCAN batch held
+// more keys than fit on the page (SCAN cannot resume inside a batch, so the
+// cursor alone would then claim the scan was complete).
+type RedisScanPage struct {
+	Entries   []RedisEntry
+	Cursor    uint64
+	Truncated bool
+}
+
 // RedisScan lists keys matching a glob pattern (SCAN, never KEYS, so a large
 // keyspace never blocks the server) and previews each value, truncated so a
-// huge collection or string cannot flood the response.
-func (m *Manager) RedisScan(ctx context.Context, connection Connection, input RedisScanInput) ([]RedisEntry, uint64, error) {
+// huge collection or string cannot flood the response. Each SCAN batch costs
+// two pipelined round trips (TYPE and TTL, then the previews) instead of
+// three or more per key.
+func (m *Manager) RedisScan(ctx context.Context, connection Connection, input RedisScanInput) (RedisScanPage, error) {
 	if input.Limit <= 0 {
 		input.Limit = 100
 	}
 	if input.Limit > 1000 {
-		return nil, 0, errors.New("limit must be 1000 or less")
+		return RedisScanPage{}, errors.New("limit must be 1000 or less")
 	}
 	pattern := input.Pattern
 	if strings.TrimSpace(pattern) == "" {
@@ -209,40 +221,100 @@ func (m *Manager) RedisScan(ctx context.Context, connection Connection, input Re
 	}
 	client, cleanup, err := redisClient(ctx, connection)
 	if err != nil {
-		return nil, 0, err
+		return RedisScanPage{}, err
 	}
 	defer cleanup()
-	var entries []RedisEntry
-	cursor := input.Cursor
-	for len(entries) < input.Limit {
-		keys, next, err := client.Scan(ctx, cursor, pattern, int64(input.Limit)).Result()
+	page := RedisScanPage{Cursor: input.Cursor}
+	for {
+		// COUNT asks for the room left on the page, so a batch rarely holds
+		// more keys than fit; a page cut inside a batch moves past the
+		// batch's other keys (returning the batch's own cursor could page
+		// over the same batch forever), and Truncated says keys remain.
+		keys, next, err := client.Scan(ctx, page.Cursor, pattern, int64(max(input.Limit-len(page.Entries), 10))).Result()
 		if err != nil {
-			return nil, 0, err
+			return RedisScanPage{}, err
 		}
-		for _, key := range keys {
-			kind, err := client.Type(ctx, key).Result()
-			if err != nil || kind == "none" {
-				continue
-			}
-			if input.Type != "" && kind != input.Type {
-				continue
-			}
-			ttl, _ := client.TTL(ctx, key).Result()
-			value, err := redisPreview(ctx, client, key, kind)
-			if err != nil {
-				value = json.RawMessage(fmt.Sprintf("%q", "error: "+err.Error()))
-			}
-			entries = append(entries, RedisEntry{Key: key, Type: kind, TTL: int64(ttl / time.Second), Value: value})
-			if len(entries) == input.Limit {
-				break
-			}
+		page.Cursor = next
+		entries, err := redisDescribe(ctx, client, keys, input.Type)
+		if err != nil {
+			return RedisScanPage{}, err
 		}
-		cursor = next
-		if cursor == 0 {
-			break
+		if room := input.Limit - len(page.Entries); len(entries) > room {
+			page.Entries = append(page.Entries, entries[:room]...)
+			page.Truncated = true
+			return page, nil
+		}
+		page.Entries = append(page.Entries, entries...)
+		if page.Cursor == 0 {
+			return page, nil
+		}
+		if len(page.Entries) == input.Limit {
+			page.Truncated = true
+			return page, nil
 		}
 	}
-	return entries, cursor, nil
+}
+
+// redisDescribe reads the type, TTL and a value preview of keys in two
+// pipelines. Keys deleted between SCAN and TYPE, and keys of another type
+// than wanted, are left out.
+func redisDescribe(ctx context.Context, client *goredis.Client, keys []string, wantType string) ([]RedisEntry, error) {
+	if len(keys) == 0 {
+		return nil, nil
+	}
+	pipe := client.Pipeline()
+	types := make([]*goredis.StatusCmd, len(keys))
+	ttls := make([]*goredis.DurationCmd, len(keys))
+	for i, key := range keys {
+		types[i] = pipe.Type(ctx, key)
+		ttls[i] = pipe.TTL(ctx, key)
+	}
+	if _, err := pipe.Exec(ctx); err != nil && !redisReplyError(err) {
+		return nil, err
+	}
+	entries := make([]RedisEntry, 0, len(keys))
+	previews := client.Pipeline()
+	var reads []func() (json.RawMessage, error)
+	for i, key := range keys {
+		kind, err := types[i].Result()
+		if err != nil || kind == "none" || wantType != "" && kind != wantType {
+			continue
+		}
+		entries = append(entries, RedisEntry{Key: key, Type: kind, TTL: redisTTLSeconds(ttls[i].Val())})
+		reads = append(reads, queueRedisPreview(ctx, previews, key, kind))
+	}
+	if len(reads) == 0 {
+		return entries, nil
+	}
+	if _, err := previews.Exec(ctx); err != nil && !redisReplyError(err) {
+		return nil, err
+	}
+	for i, read := range reads {
+		value, err := read()
+		if err != nil {
+			value = json.RawMessage(fmt.Sprintf("%q", "error: "+err.Error()))
+		}
+		entries[i].Value = value
+	}
+	return entries, nil
+}
+
+// redisReplyError reports an error the server answered for one command (a
+// key that changed type between commands); the pipeline's other replies are
+// still good. Network and context errors are not reply errors.
+func redisReplyError(err error) bool {
+	var reply goredis.Error
+	return errors.Is(err, goredis.Nil) || errors.As(err, &reply) && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded)
+}
+
+// redisTTLSeconds keeps Redis's own TTL convention: -1 for a key without an
+// expiry, -2 for a key that is gone. go-redis reports those as -1 ns and
+// -2 ns, which whole seconds would round to 0, "expires now".
+func redisTTLSeconds(ttl time.Duration) int64 {
+	if ttl < 0 {
+		return int64(ttl)
+	}
+	return int64(ttl / time.Second)
 }
 
 type RedisWriteInput struct {
@@ -452,63 +524,57 @@ func (m *Manager) RedisRestoreSnapshot(ctx context.Context, connection Connectio
 	return client.RestoreReplace(ctx, key, time.Duration(snapshot.TTLMs)*time.Millisecond, string(raw)).Err()
 }
 
-func redisPreview(ctx context.Context, client *goredis.Client, key, kind string) (json.RawMessage, error) {
+// queueRedisPreview queues the command that previews a value on a pipeline
+// and returns the reader to call after Exec. Collections show their first
+// 100 members, strings their first 16 KiB (4,096 characters).
+func queueRedisPreview(ctx context.Context, pipe goredis.Pipeliner, key, kind string) func() (json.RawMessage, error) {
 	const capItems = 100
+	marshal := func(v any, err error) (json.RawMessage, error) {
+		if err != nil {
+			return nil, err
+		}
+		raw, _ := json.Marshal(v)
+		return raw, nil
+	}
 	switch kind {
 	case "string":
-		v, err := client.GetRange(ctx, key, 0, 16383).Result()
-		if err != nil {
-			return nil, err
+		cmd := pipe.GetRange(ctx, key, 0, 16383)
+		return func() (json.RawMessage, error) {
+			v, err := cmd.Result()
+			for len(v) > 0 && !utf8.ValidString(v) {
+				v = v[:len(v)-1]
+			}
+			if len(v) > 4096 {
+				v = string([]rune(v)[:min(len([]rune(v)), 4096)]) + "…"
+			}
+			return marshal(v, err)
 		}
-		for len(v) > 0 && !utf8.ValidString(v) {
-			v = v[:len(v)-1]
-		}
-		if len(v) > 4096 {
-			v = string([]rune(v)[:min(len([]rune(v)), 4096)]) + "…"
-		}
-		raw, _ := json.Marshal(v)
-		return raw, nil
 	case "hash":
-		v, _, err := client.HScan(ctx, key, 0, "*", capItems).Result()
-		if err != nil {
-			return nil, err
+		cmd := pipe.HScan(ctx, key, 0, "*", capItems)
+		return func() (json.RawMessage, error) {
+			v, _, err := cmd.Result()
+			preview := make(map[string]string, min(capItems, len(v)/2))
+			for i := 0; i+1 < len(v) && len(preview) < capItems; i += 2 {
+				preview[redisPreviewText(v[i], 256)] = redisPreviewText(v[i+1], 4096)
+			}
+			return marshal(preview, err)
 		}
-		preview := make(map[string]string, min(capItems, len(v)/2))
-		for i := 0; i+1 < len(v) && len(preview) < capItems; i += 2 {
-			preview[redisPreviewText(v[i], 256)] = redisPreviewText(v[i+1], 4096)
-		}
-		raw, _ := json.Marshal(preview)
-		return raw, nil
 	case "list":
-		v, err := client.LRange(ctx, key, 0, capItems-1).Result()
-		if err != nil {
-			return nil, err
-		}
-		raw, _ := json.Marshal(v)
-		return raw, nil
+		cmd := pipe.LRange(ctx, key, 0, capItems-1)
+		return func() (json.RawMessage, error) { return marshal(cmd.Result()) }
 	case "set":
-		v, err := client.SRandMemberN(ctx, key, capItems).Result()
-		if err != nil {
-			return nil, err
-		}
-		raw, _ := json.Marshal(v)
-		return raw, nil
+		cmd := pipe.SRandMemberN(ctx, key, capItems)
+		return func() (json.RawMessage, error) { return marshal(cmd.Result()) }
 	case "zset":
-		v, err := client.ZRangeWithScores(ctx, key, 0, capItems-1).Result()
-		if err != nil {
-			return nil, err
-		}
-		raw, _ := json.Marshal(v)
-		return raw, nil
+		cmd := pipe.ZRangeWithScores(ctx, key, 0, capItems-1)
+		return func() (json.RawMessage, error) { return marshal(cmd.Result()) }
 	case "stream":
-		v, err := client.XRevRangeN(ctx, key, "+", "-", capItems).Result()
-		if err != nil {
-			return nil, err
-		}
-		raw, _ := json.Marshal(v)
-		return raw, nil
+		cmd := pipe.XRevRangeN(ctx, key, "+", "-", capItems)
+		return func() (json.RawMessage, error) { return marshal(cmd.Result()) }
 	default:
-		return json.RawMessage(fmt.Sprintf("%q", "unsupported type: "+kind)), nil
+		return func() (json.RawMessage, error) {
+			return json.RawMessage(fmt.Sprintf("%q", "unsupported type: "+kind)), nil
+		}
 	}
 }
 
