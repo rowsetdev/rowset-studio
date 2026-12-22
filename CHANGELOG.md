@@ -7,6 +7,12 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
 
 ## Unreleased
 
+- Server diagnostics: the slowest statements (pg_stat_statements, MySQL
+  and MariaDB statement digests, SQL Server top queries by CPU, ClickHouse
+  query log), database sizes, PostgreSQL long and idle transactions and
+  settings changed from defaults, MySQL/MariaDB connection and buffer pool
+  counters, SQL Server missing index suggestions and wait statistics, and
+  ClickHouse merges and disk usage. Each was run live on its engine.
 - Table statistics on a table's menu (PostgreSQL, MySQL, MariaDB, SQL
   Server, ClickHouse), like pgAdmin's Statistics tab: size, rows, scans,
   dead rows and last VACUUM/ANALYZE, then each index with its usage and

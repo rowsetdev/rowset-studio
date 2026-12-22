@@ -48,3 +48,21 @@ test("SQL server engines list roles or accounts and their privileges", () => {
     for (const name of names) assert.ok(listed.includes(name), `${engine}: ${name}`);
   }
 });
+
+test("SQL server engines show their slowest statements and sizes, without duplicate names", () => {
+  const expected = {
+    postgres: ["Slowest statements", "Database sizes", "Settings changed from defaults", "Long-running and idle transactions"],
+    mysql: ["Slowest statements", "Database sizes", "Connections, threads and buffer pool"],
+    mariadb: ["Slowest statements", "Database sizes", "Connections, threads and buffer pool"],
+    sqlserver: ["Top queries by CPU", "Missing index suggestions", "Wait statistics", "Database sizes"],
+    clickhouse: ["Slowest recent queries", "Merges and mutations in progress", "Disk usage"],
+  };
+  for (const [engine, names] of Object.entries(expected)) {
+    const listed = diagnosticSnippets(engine).map((snippet) => snippet.name);
+    for (const name of names) assert.ok(listed.includes(name), `${engine} lacks ${name}`);
+    assert.equal(new Set(listed).size, listed.length, `${engine} repeats a name`);
+  }
+  // MariaDB keeps global_status in performance_schema only when that is on.
+  const status = diagnosticSnippets("mariadb").find((snippet) => snippet.name === "Connections, threads and buffer pool");
+  assert.match(status.sql, /information_schema\.GLOBAL_STATUS/);
+});

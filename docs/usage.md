@@ -79,7 +79,13 @@ below for exact limits.
   queries in a tab of their own. PostgreSQL, MySQL, MariaDB, SQL Server and
   ClickHouse: sessions and running queries, blocked and blocking sessions,
   largest tables, dead rows and unused indexes (PostgreSQL), roles or
-  accounts with their privileges, and cancel or end a session by id.
+  accounts with their privileges, and cancel or end a session by id. Also
+  the slowest statements (PostgreSQL `pg_stat_statements`, MySQL/MariaDB
+  statement digests from performance_schema, SQL Server top queries by CPU,
+  ClickHouse's query log), database sizes, PostgreSQL long-running
+  transactions and changed settings, MySQL/MariaDB connection and buffer
+  pool counters, SQL Server missing index suggestions and wait statistics,
+  and ClickHouse merges and disk usage.
   Elasticsearch: cluster health, index sizes, shards,
   running searches and nodes. They run under the connection's policies;
   cancelling or ending a session is governed as DDL.

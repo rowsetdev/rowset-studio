@@ -57,6 +57,38 @@ WHERE s.idx_scan = 0 AND NOT i.indisunique AND NOT i.indisprimary
 ORDER BY pg_relation_size(s.indexrelid) DESC;`,
   },
   {
+    name: "Slowest statements",
+    sql: `-- Needs the pg_stat_statements extension (shared_preload_libraries, then CREATE EXTENSION pg_stat_statements).
+SELECT calls, round(total_exec_time::numeric, 1) AS total_ms, round(mean_exec_time::numeric, 2) AS mean_ms,
+       round(max_exec_time::numeric, 2) AS max_ms, rows, shared_blks_hit, shared_blks_read, left(query, 500) AS query
+FROM pg_stat_statements
+ORDER BY total_exec_time DESC
+LIMIT 50;`,
+  },
+  {
+    name: "Long-running and idle transactions",
+    sql: `SELECT pid, usename AS user_name, datname AS database_name, state, now() - xact_start AS transaction_age,
+       now() - state_change AS in_state_for, left(query, 300) AS last_query
+FROM pg_stat_activity
+WHERE xact_start IS NOT NULL AND pid <> pg_backend_pid()
+ORDER BY xact_start;`,
+  },
+  {
+    name: "Database sizes",
+    sql: `SELECT datname AS database_name, pg_size_pretty(pg_database_size(datname)) AS size, numbackends AS connections,
+       round(100.0 * blks_hit / nullif(blks_hit + blks_read, 0), 2) AS cache_hit_pct, xact_commit, xact_rollback, deadlocks
+FROM pg_stat_database
+WHERE datname IS NOT NULL
+ORDER BY pg_database_size(datname) DESC;`,
+  },
+  {
+    name: "Settings changed from defaults",
+    sql: `SELECT name, setting, unit, source, pending_restart, short_desc
+FROM pg_settings
+WHERE source NOT IN ('default', 'override')
+ORDER BY name;`,
+  },
+  {
     name: "Roles and attributes",
     sql: `SELECT r.rolname AS role_name, r.rolcanlogin AS can_login, r.rolsuper AS superuser, r.rolcreatedb AS create_db,
        r.rolcreaterole AS create_role, r.rolreplication AS replication, r.rolbypassrls AS bypass_rls,
@@ -120,6 +152,39 @@ ORDER BY TABLE_SCHEMA, GRANTEE;`,
     },
   ];
 }
+// Statement digests need performance_schema, on by default in MySQL and off
+// in MariaDB (performance_schema=ON in the server config).
+const mysqlStatements: DiagnosticSnippet = {
+  name: "Slowest statements",
+  sql: `SELECT COUNT_STAR AS calls, ROUND(SUM_TIMER_WAIT / 1e9, 1) AS total_ms, ROUND(AVG_TIMER_WAIT / 1e9, 2) AS mean_ms,
+       ROUND(MAX_TIMER_WAIT / 1e9, 2) AS max_ms, SUM_ROWS_EXAMINED AS rows_examined, SUM_ROWS_SENT AS rows_sent,
+       SUM_NO_INDEX_USED AS without_index, SCHEMA_NAME AS database_name, LEFT(DIGEST_TEXT, 500) AS statement
+FROM performance_schema.events_statements_summary_by_digest
+WHERE DIGEST_TEXT IS NOT NULL
+ORDER BY SUM_TIMER_WAIT DESC
+LIMIT 50;`,
+};
+
+const mysqlDatabases: DiagnosticSnippet = {
+  name: "Database sizes",
+  sql: `SELECT table_schema AS database_name, COUNT(*) AS table_count, ROUND(SUM(data_length) / 1048576, 1) AS data_mb,
+       ROUND(SUM(index_length) / 1048576, 1) AS index_mb, ROUND(SUM(data_free) / 1048576, 1) AS free_mb
+FROM information_schema.tables
+WHERE table_schema NOT IN ('mysql', 'information_schema', 'performance_schema', 'sys')
+GROUP BY table_schema
+ORDER BY SUM(data_length + index_length) DESC;`,
+};
+
+const mysqlStatus: DiagnosticSnippet = {
+  name: "Connections, threads and buffer pool",
+  sql: `SELECT VARIABLE_NAME AS name, VARIABLE_VALUE AS value
+FROM performance_schema.global_status
+WHERE VARIABLE_NAME IN ('Uptime', 'Threads_connected', 'Threads_running', 'Max_used_connections', 'Aborted_connects',
+  'Slow_queries', 'Questions', 'Innodb_buffer_pool_read_requests', 'Innodb_buffer_pool_reads', 'Innodb_row_lock_waits',
+  'Innodb_deadlocks', 'Created_tmp_disk_tables')
+ORDER BY VARIABLE_NAME;`,
+};
+
 const mysqlPrivileges = accountPrivileges(column => `JSON_ARRAYAGG(${column})`);
 const mariadbPrivileges = accountPrivileges(column => `GROUP_CONCAT(${column} ORDER BY ${column} SEPARATOR ', ')`);
 
@@ -137,6 +202,9 @@ FROM sys.innodb_lock_waits
 ORDER BY wait_age_secs DESC;`,
   },
   mysqlTables,
+  mysqlDatabases,
+  mysqlStatements,
+  mysqlStatus,
   ...mysqlPrivileges,
   ...mysqlKill,
 ];
@@ -154,6 +222,9 @@ JOIN information_schema.INNODB_TRX AS blocking ON blocking.trx_id = w.blocking_t
 ORDER BY waiting_seconds DESC;`,
   },
   mysqlTables,
+  mysqlDatabases,
+  mysqlStatements,
+  { ...mysqlStatus, sql: mysqlStatus.sql.replaceAll("performance_schema.global_status", "information_schema.GLOBAL_STATUS") },
   ...mariadbPrivileges,
   ...mysqlKill,
 ];
@@ -189,6 +260,49 @@ JOIN sys.tables AS tb ON tb.object_id = p.object_id
 JOIN sys.schemas AS sc ON sc.schema_id = tb.schema_id
 GROUP BY sc.name, tb.name
 ORDER BY reserved_mb DESC;`,
+  },
+  {
+    name: "Top queries by CPU",
+    sql: `-- Plans in cache since they were compiled; needs VIEW SERVER STATE.
+SELECT TOP (50) qs.execution_count AS calls, qs.total_worker_time / 1000 AS total_cpu_ms,
+       qs.total_worker_time / qs.execution_count / 1000 AS mean_cpu_ms, qs.total_elapsed_time / 1000 AS total_ms,
+       qs.total_logical_reads AS logical_reads, qs.last_execution_time, DB_NAME(t.dbid) AS database_name,
+       SUBSTRING(t.text, qs.statement_start_offset / 2 + 1,
+         (CASE qs.statement_end_offset WHEN -1 THEN DATALENGTH(t.text) ELSE qs.statement_end_offset END - qs.statement_start_offset) / 2 + 1) AS statement
+FROM sys.dm_exec_query_stats AS qs
+CROSS APPLY sys.dm_exec_sql_text(qs.sql_handle) AS t
+ORDER BY qs.total_worker_time DESC;`,
+  },
+  {
+    name: "Missing index suggestions",
+    sql: `-- The optimizer's suggestions since the last restart; review before creating any of them.
+SELECT TOP (50) DB_NAME(d.database_id) AS database_name, d.statement AS table_name, d.equality_columns, d.inequality_columns,
+       d.included_columns, s.user_seeks, s.user_scans, CAST(s.avg_total_user_cost AS decimal(18, 2)) AS avg_query_cost,
+       s.avg_user_impact AS improvement_pct, s.last_user_seek
+FROM sys.dm_db_missing_index_details AS d
+JOIN sys.dm_db_missing_index_groups AS g ON g.index_handle = d.index_handle
+JOIN sys.dm_db_missing_index_group_stats AS s ON s.group_handle = g.index_group_handle
+ORDER BY s.avg_total_user_cost * s.avg_user_impact * (s.user_seeks + s.user_scans) DESC;`,
+  },
+  {
+    name: "Wait statistics",
+    sql: `SELECT TOP (30) wait_type, waiting_tasks_count, wait_time_ms, max_wait_time_ms, signal_wait_time_ms,
+       CAST(100.0 * wait_time_ms / SUM(wait_time_ms) OVER () AS decimal(5, 2)) AS pct
+FROM sys.dm_os_wait_stats
+WHERE waiting_tasks_count > 0 AND wait_type NOT LIKE 'SLEEP%' AND wait_type NOT LIKE '%QUEUE%' AND wait_type NOT LIKE 'XE_%'
+  AND wait_type NOT LIKE 'BROKER_%' AND wait_type NOT LIKE 'HADR_%' AND wait_type NOT LIKE 'SQLTRACE%'
+  AND wait_type NOT IN ('CHECKPOINT_QUEUE', 'WAITFOR', 'DIRTY_PAGE_POLL', 'LAZYWRITER_SLEEP', 'SP_SERVER_DIAGNOSTICS_SLEEP')
+ORDER BY wait_time_ms DESC;`,
+  },
+  {
+    name: "Database sizes",
+    sql: `SELECT d.name AS database_name, d.state_desc, d.recovery_model_desc,
+       CAST(SUM(CASE WHEN f.type = 0 THEN f.size END) * 8 / 1024.0 AS decimal(18, 1)) AS data_mb,
+       CAST(SUM(CASE WHEN f.type = 1 THEN f.size END) * 8 / 1024.0 AS decimal(18, 1)) AS log_mb
+FROM sys.databases AS d
+JOIN sys.master_files AS f ON f.database_id = d.database_id
+GROUP BY d.name, d.state_desc, d.recovery_model_desc
+ORDER BY SUM(f.size) DESC;`,
   },
   {
     name: "Logins and server roles",
@@ -229,6 +343,28 @@ WHERE active
 GROUP BY database, table
 ORDER BY sum(bytes_on_disk) DESC
 LIMIT 50;`,
+  },
+  {
+    name: "Slowest recent queries",
+    sql: `SELECT event_time, query_duration_ms, read_rows, formatReadableSize(read_bytes) AS read, formatReadableSize(memory_usage) AS memory,
+       user, substring(query, 1, 500) AS query
+FROM system.query_log
+WHERE type = 'QueryFinish' AND event_time > now() - INTERVAL 1 DAY
+ORDER BY query_duration_ms DESC
+LIMIT 50;`,
+  },
+  {
+    name: "Merges and mutations in progress",
+    sql: `SELECT database, table, elapsed, round(progress * 100, 1) AS progress_pct, num_parts, is_mutation,
+       formatReadableSize(total_size_bytes_compressed) AS size
+FROM system.merges
+ORDER BY elapsed DESC;`,
+  },
+  {
+    name: "Disk usage",
+    sql: `SELECT name, path, formatReadableSize(free_space) AS free, formatReadableSize(total_space) AS total,
+       round(100 * (1 - free_space / total_space), 1) AS used_pct
+FROM system.disks;`,
   },
   {
     name: "Users and grants",
