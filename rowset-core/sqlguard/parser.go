@@ -394,7 +394,9 @@ var adminFunctions = map[string]bool{
 	"pg_backup_start": true, "pg_backup_stop": true, "pg_create_physical_replication_slot": true,
 	"pg_create_logical_replication_slot": true, "pg_drop_replication_slot": true, "pg_replication_origin_drop": true,
 	"set_config": true, "setval": true, "lo_import": true, "lo_export": true, "lo_unlink": true,
-	"pg_file_write": true, "pg_file_unlink": true, "pg_file_rename": true, "dblink_exec": true,
+	"pg_file_write": true, "pg_file_unlink": true, "pg_file_rename": true,
+	// dblink runs any statement it is given, DELETE ... RETURNING included.
+	"dblink": true, "dblink_exec": true, "dblink_send_query": true,
 	"load_extension": true,
 }
 

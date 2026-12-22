@@ -387,6 +387,7 @@ func TestSelectCallingAdminFunctionIsDDL(t *testing.T) {
 		"SELECT setval('orders_id_seq', 1)",
 		"SELECT lo_export(16409, '/tmp/out.bin')",
 		"SELECT pg_drop_replication_slot('standby')",
+		"SELECT * FROM dblink('dbname=app', 'DELETE FROM orders RETURNING id') AS gone(id int)",
 	} {
 		info, err := ParseDialect(DialectPostgres, query)
 		if err != nil || info.Kind != DDL || info.Command != DDL {
