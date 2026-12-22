@@ -25,6 +25,10 @@ directory layout and the commands below.
 (cd rowset-studio && npm ci && npm run build && npm run lint && npm test)
 ```
 
+CI also runs `govulncheck ./...` (and with `-tags duckdb`) in rowset-core; a
+dependency change must leave it without findings. Install it with
+`go install golang.org/x/vuln/cmd/govulncheck@v1.11.0`.
+
 Live engine tests (real database containers) and browser E2E tests are
 opt-in and documented in the README's Development section; they aren't
 required for most pull requests.

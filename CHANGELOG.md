@@ -7,6 +7,11 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
 
 ## Unreleased
 
+- Dependencies: govulncheck found five known vulnerabilities in code Core
+  calls (brotli and zstd decompression, x/text, two SSH denial-of-service
+  issues in x/crypto); brotli, klauspost/compress, x/text and x/crypto are
+  upgraded and the scan is clean. Core now needs Go 1.26. CI runs
+  govulncheck on every change.
 - Security: a page served from another localhost port is the same site as
   Studio, so its browser sent the refresh cookie and could rotate it,
   signing the user out. Refresh and logout now refuse a request whose

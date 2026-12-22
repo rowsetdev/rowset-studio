@@ -26,6 +26,15 @@ jobs:
       - name: Go
         run: |
           (cd rowset-core && go vet ./... && go test ./...)
+      - name: Go vulnerabilities
+        # Fails on a known vulnerability in code Rowset calls, with and
+        # without the DuckDB build the releases use. The version is pinned so
+        # a new govulncheck release cannot change the check unannounced.
+        working-directory: rowset-core
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+          "$(go env GOPATH)/bin/govulncheck" ./...
+          "$(go env GOPATH)/bin/govulncheck" -tags duckdb ./...
       - name: Studio
         working-directory: rowset-studio
         run: npm run build && npm run lint && npm test
