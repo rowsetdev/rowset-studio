@@ -197,3 +197,16 @@ jobs:
           go test ./internal/engine -run '^(TestLiveExplainReturnsReadablePlans|TestLivePinnedSessionsCommitAndRollbackAcrossEngines)$' -count=1 -timeout=10m -v | tee /tmp/rowset-live-sql-test.log
           grep -q -- "--- PASS: TestLiveExplainReturnsReadablePlans/$DB_ENGINE " /tmp/rowset-live-sql-test.log
           grep -q -- "--- PASS: TestLivePinnedSessionsCommitAndRollbackAcrossEngines/$DB_ENGINE " /tmp/rowset-live-sql-test.log
+      - name: Run the API-level live tests and the feature tour
+        working-directory: rowset-core
+        env:
+          ROWSET_MATRIX_POSTGRES_PASSWORD: ${{ matrix.engine == 'postgres' && 'RowsetCI2026!Pass' || '' }}
+          ROWSET_MATRIX_MYSQL_PASSWORD: ${{ matrix.engine == 'mysql' && 'RowsetCI2026!Pass' || '' }}
+          ROWSET_MATRIX_MARIADB_PASSWORD: ${{ matrix.engine == 'mariadb' && 'RowsetCI2026!Pass' || '' }}
+          ROWSET_MATRIX_MSSQL_PASSWORD: ${{ matrix.engine == 'mssql' && 'RowsetCI2026!Pass' || '' }}
+          ROWSET_TOUR_ENGINE: ${{ matrix.engine }}
+        # Row backups, CSV import, export limits, the query corpus, pooled
+        # clients and transaction recovery ran nowhere for SQL Server: local
+        # runs are on ARM, where SQL Server 2022 does not start.
+        run: |
+          go test ./internal/api ./internal/engine -count=1 -timeout=20m -run '^(TestLiveCSVImportIsAllOrNothing|TestLiveRowBackupRestoresUpdateAndDelete|TestLiveRunStopsAtTheRowLimitWithoutReadingTheRest|TestLiveMultiRunOnEveryEngine|TestLiveThreeHundredDialectEdgeQueries|TestLiveOneThousandLogicalClientsUseBoundedPools|TestLiveTransactionStateAfterErrorsCancelAndKill|TestLiveManualTransactionRecoveryResponses|TestLiveFeatureTour|TestLiveMSSQLDefinitionsOfUnicodeNames|TestLiveMSSQLCompositeFKAndCoveringIndexDDL|TestLiveMySQLBackslashesSurviveImportAndRestoreInEveryMode)$'
