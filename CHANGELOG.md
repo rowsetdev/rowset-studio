@@ -7,6 +7,13 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
 
 ## Unreleased
 
+- Security: the desktop keeps its encryption key and token secret in the
+  system keychain (macOS Keychain, Windows Credential Manager, Secret
+  Service) instead of rowset-community.env, so a backup or synced copy of the
+  data directory no longer carries the key to every stored password.
+  Existing installations move their keys on the first start; without a
+  keychain they stay in the file. `ROWSET_SECRET_STORE=file` moves them back,
+  which version 0.1.16 and earlier need to start on the directory again.
 - Security: a DuckDB connection can reach only the folder of its own
   database file. Before, `read_text`, `COPY` or `ATTACH` could reach any
   file the Core process could read, its rowset-community.env with the token

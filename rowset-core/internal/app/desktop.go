@@ -83,22 +83,23 @@ func desktop(command Context) error {
 		fmt.Fprintf(os.Stderr, "Rowset: data directory %s\n", directory)
 	}
 	if _, err := os.Stat(configPath); errors.Is(err, os.ErrNotExist) {
-		jwt, err := randomHex(32)
-		if err != nil {
-			return err
-		}
-		enc, err := randomBase64(32)
-		if err != nil {
-			return err
-		}
-		if err := writePrivateConfig(configPath, []string{"ROWSET_ENV=production", "ROWSET_BIND_HOST=127.0.0.1", "ROWSET_SECURE_COOKIES=false", "ROWSET_JWT_SECRET=" + jwt, "ROWSET_ENC_KEY=" + enc, "ROWSET_DB_PATH=" + filepath.Join(directory, "rowset-community.sqlite3")}); err != nil {
+		if err := newDesktopConfig(configPath, []string{"ROWSET_ENV=production", "ROWSET_BIND_HOST=127.0.0.1", "ROWSET_SECURE_COOKIES=false", "ROWSET_DB_PATH=" + filepath.Join(directory, "rowset-community.sqlite3")}); err != nil {
 			return err
 		}
 	} else if err != nil {
 		return err
 	}
+	secrets, err := loadDesktopSecrets(configPath)
+	if err != nil {
+		return err
+	}
 	// Explicit desktop values override ambient deployment settings.
 	for key, value := range readEnvValues(configPath) {
+		if err := os.Setenv(key, value); err != nil {
+			return err
+		}
+	}
+	for key, value := range secrets {
 		if err := os.Setenv(key, value); err != nil {
 			return err
 		}

@@ -44,7 +44,7 @@ try {
   }
   elastic = async (path, init) => (await fetch(`http://127.0.0.1:${port}${path}`, init)).json();
   await waitFor(() => elastic("/").then(info => info.version), "Elasticsearch", 480);
-  desktop = spawn(binary, ["desktop"], { env: { ...process.env, ROWSET_DESKTOP_DIR: directory, ROWSET_DESKTOP_NO_BROWSER: "1", ROWSET_DETACHED: "1" }, stdio: "ignore" });
+  desktop = spawn(binary, ["desktop"], { env: { ...process.env, ROWSET_DESKTOP_DIR: directory, ROWSET_SECRET_STORE: "file", ROWSET_DESKTOP_NO_BROWSER: "1", ROWSET_DETACHED: "1" }, stdio: "ignore" });
   const state = await waitFor(async () => JSON.parse(await readFile(join(directory, "instance.json"), "utf8")), "desktop");
   const base = `http://127.0.0.1:${state.port}`;
   async function request(path, method = "GET", body, authorization) {

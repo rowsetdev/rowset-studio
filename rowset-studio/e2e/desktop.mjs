@@ -1,4 +1,4 @@
-/* global process, setTimeout, console, fetch, document */
+/* global process, Buffer, setTimeout, console, fetch, document */
 import assert from "node:assert/strict";
 import { spawn, execFileSync } from "node:child_process";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -14,6 +14,7 @@ const database = join(directory, "browser.sqlite");
 execFileSync("sqlite3", [database, "CREATE TABLE probe(id INTEGER PRIMARY KEY, label TEXT); INSERT INTO probe VALUES(1,'browser-ok');"]);
 const child = spawn(binary, ["desktop"], { env: { ...process.env, ROWSET_DESKTOP_DIR: directory, ROWSET_DESKTOP_NO_BROWSER: "1", ROWSET_DETACHED: "1" }, stdio: "ignore" });
 let browser;
+let keychainID;
 try {
   let state;
   for (let attempt = 0; attempt < 150; attempt++) {
@@ -22,6 +23,17 @@ try {
   }
   assert.ok(state?.port && state?.key, "desktop did not start");
   console.log("desktop ready");
+  // A new installation keeps its keys in the system keychain, never in the
+  // data directory (Linux without a secret service keeps them in the file).
+  const envFile = await readFile(join(directory, "rowset-community.env"), "utf8");
+  keychainID = /^ROWSET_KEYCHAIN_ID=(\w+)$/m.exec(envFile)?.[1];
+  if (process.platform === "darwin") {
+    assert.ok(keychainID && !/ROWSET_ENC_KEY|ROWSET_JWT_SECRET/.test(envFile), "the keys must be in the keychain, not rowset-community.env");
+    const raw = execFileSync("security", ["find-generic-password", "-s", "Rowset", "-a", `desktop-${keychainID}`, "-w"], { encoding: "utf8" }).trim();
+    const stored = raw.startsWith("go-keyring-base64:") ? Buffer.from(raw.slice(18), "base64").toString("utf8") : raw;
+    assert.ok(stored.includes("ROWSET_ENC_KEY"), "keychain entry has no encryption key");
+    console.log("keys in the keychain");
+  }
   const base = `http://127.0.0.1:${state.port}`;
   async function request(path, method = "GET", body, authorization) {
     const response = await fetch(base + path, { method, headers: { ...(body ? { "content-type": "application/json" } : {}), ...(authorization ? { authorization } : {}) }, body: body ? JSON.stringify(body) : undefined });
@@ -77,4 +89,7 @@ try {
     if (child.exitCode === null) child.kill("SIGKILL");
   }
   await rm(directory, { recursive: true, force: true });
+  if (keychainID && process.platform === "darwin") {
+    try { execFileSync("security", ["delete-generic-password", "-s", "Rowset", "-a", `desktop-${keychainID}`], { stdio: "ignore" }); } catch { /* already gone */ }
+  }
 }

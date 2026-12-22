@@ -16,7 +16,7 @@ const chrome = process.env.CHROME_BIN || "/Applications/Google Chrome.app/Conten
 const directory = await mkdtemp(join(tmpdir(), "rowset-idle-e2e-"));
 const database = join(directory, "idle.sqlite");
 execFileSync("sqlite3", [database, "CREATE TABLE probe(id INTEGER PRIMARY KEY, label TEXT, qty INT); INSERT INTO probe(label,qty) VALUES('ada',7),('grace',NULL);"]);
-const child = spawn(binary, ["desktop"], { env: { ...process.env, ROWSET_DESKTOP_DIR: directory, ROWSET_DESKTOP_NO_BROWSER: "1", ROWSET_DETACHED: "1" }, stdio: "ignore" });
+const child = spawn(binary, ["desktop"], { env: { ...process.env, ROWSET_DESKTOP_DIR: directory, ROWSET_SECRET_STORE: "file", ROWSET_DESKTOP_NO_BROWSER: "1", ROWSET_DETACHED: "1" }, stdio: "ignore" });
 let browser;
 try {
   let state;

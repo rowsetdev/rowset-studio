@@ -43,7 +43,7 @@ try {
   docker("run", "-d", "--name", pgName, "--memory=512m", "-p", `127.0.0.1:${port}:5432`, "-e", `POSTGRES_PASSWORD=${password}`, "-e", "POSTGRES_DB=rowset_e2e", image);
   await waitFor(() => { docker("exec", pgName, "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "rowset_e2e"); return true; }, "PostgreSQL");
   docker("exec", pgName, "psql", "-U", "postgres", "-d", "rowset_e2e", "-v", "ON_ERROR_STOP=1", "-c", "CREATE TABLE browser_probe(id integer PRIMARY KEY, label text NOT NULL); INSERT INTO browser_probe VALUES(1,'browser-ok');");
-  desktop = spawn(binary, ["desktop"], { env: { ...process.env, ROWSET_DESKTOP_DIR: directory, ROWSET_DESKTOP_NO_BROWSER: "1", ROWSET_DETACHED: "1" }, stdio: "ignore" });
+  desktop = spawn(binary, ["desktop"], { env: { ...process.env, ROWSET_DESKTOP_DIR: directory, ROWSET_SECRET_STORE: "file", ROWSET_DESKTOP_NO_BROWSER: "1", ROWSET_DETACHED: "1" }, stdio: "ignore" });
   const state = await waitFor(async () => JSON.parse(await readFile(join(directory, "instance.json"), "utf8")), "desktop");
   const base = `http://127.0.0.1:${state.port}`;
   async function request(path, method = "GET", body, authorization) {

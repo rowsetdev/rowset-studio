@@ -32,7 +32,7 @@ try {
   docker("run", "-d", "--name", name, "--memory=640m", "-p", `127.0.0.1:${port}:3306`, "-e", `MYSQL_ROOT_PASSWORD=${password}`, "-e", "MYSQL_ROOT_HOST=%", "-e", "MYSQL_DATABASE=rowset_e2e", image);
   await waitFor(() => { docker("exec", "-e", `MYSQL_PWD=${password}`, name, "mysqladmin", "-h127.0.0.1", "-uroot", "ping"); return true; }, "MySQL");
   docker("exec", "-e", `MYSQL_PWD=${password}`, name, "mysql", "-uroot", "-e", "CREATE TABLE rowset_e2e.orders(id int PRIMARY KEY,status varchar(100)); CREATE INDEX orders_status_idx ON rowset_e2e.orders(status(12) DESC); CREATE DATABASE rowset_other; CREATE TABLE rowset_other.other_orders(id int PRIMARY KEY); CREATE DATABASE never_opened;");
-  desktop = spawn(binary, ["desktop"], { env: { ...process.env, ROWSET_DESKTOP_DIR: directory, ROWSET_DESKTOP_NO_BROWSER: "1", ROWSET_DETACHED: "1" }, stdio: "ignore" });
+  desktop = spawn(binary, ["desktop"], { env: { ...process.env, ROWSET_DESKTOP_DIR: directory, ROWSET_SECRET_STORE: "file", ROWSET_DESKTOP_NO_BROWSER: "1", ROWSET_DETACHED: "1" }, stdio: "ignore" });
   const state = await waitFor(async () => JSON.parse(await readFile(join(directory, "instance.json"), "utf8")), "Core");
   const base = `http://127.0.0.1:${state.port}`;
   async function request(path, body, token) {

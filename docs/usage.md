@@ -406,8 +406,22 @@ the result's table (or `my_table` to rename when the result joins tables).
 Data lives in `Rowset/Community` under the user configuration directory
 (`~/Library/Application Support` on macOS, `%AppData%` on Windows,
 `~/.config` on Linux). Set `ROWSET_DESKTOP_DIR` to use another directory, for
-example a disposable test workspace. The directory holds the encryption
-keys; do not share it. Exported workspace JSON is **not** encrypted.
+example a disposable test workspace. Exported workspace JSON is **not**
+encrypted.
+
+The encryption key for stored passwords and SSH keys, and the sign-in token
+secret, are kept in the system keychain (macOS Keychain, Windows Credential
+Manager, Secret Service on Linux) under the service `Rowset`;
+`rowset-community.env` holds only the entry's id (`ROWSET_KEYCHAIN_ID`). A
+copy of the data directory is therefore useless without the keychain of the
+computer that made it, and Rowset refuses to start on such a copy rather than
+create new keys. An installation from before 0.1.17 moves its keys there on
+the first start. Where no keychain is reachable (a Linux server without a
+secret service) the keys stay in `rowset-community.env`; then the directory
+holds the keys and must not be shared. Start Rowset once with
+`ROWSET_SECRET_STORE=file` to move the keys back into the file, for example
+before moving the directory to another computer or going back to an older
+version.
 
 To measure memory or CPU while reproducing a problem, start Rowset with
 `ROWSET_PPROF_ADDR=127.0.0.1:6060` and read

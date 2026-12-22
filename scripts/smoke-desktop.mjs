@@ -8,7 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 const binary = resolve(process.argv[2] || 'dists/local/rowset');
 const directory = await mkdtemp(join(tmpdir(), 'rowset-desktop-smoke-'));
-const env = { ...process.env, ROWSET_DESKTOP_DIR: directory, ROWSET_DESKTOP_NO_BROWSER: '1' };
+const env = { ...process.env, ROWSET_DESKTOP_DIR: directory, ROWSET_SECRET_STORE: 'file', ROWSET_DESKTOP_NO_BROWSER: '1' };
 let child = spawn(binary, ['desktop'], { env, stdio: 'pipe' });
 let occupiedPort;
 let output = '';
