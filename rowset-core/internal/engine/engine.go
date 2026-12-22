@@ -978,22 +978,6 @@ func (m *Manager) DiscoverHostKey(ctx context.Context, config SSHConfig) (string
 	return "", err
 }
 
-// TestTunnel opens the SSH tunnel only, to check the server is reachable and
-// to learn its host key. It returns the key line to trust; the caller stores
-// it so later connections can verify against it.
-func (m *Manager) TestTunnel(ctx context.Context, connection Connection) (string, error) {
-	if !connection.SSH.enabled() {
-		return "", nil
-	}
-	var hostKey string
-	client, err := dialSSH(ctx, connection.SSH, func(line string) { hostKey = line })
-	if err != nil {
-		return "", err
-	}
-	_ = client.Close()
-	return hostKey, nil
-}
-
 func (m *Manager) database(connection Connection) (*sql.DB, error) {
 	key := poolKey(connection)
 	m.mu.Lock()

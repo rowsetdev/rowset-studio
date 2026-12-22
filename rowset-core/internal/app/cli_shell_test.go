@@ -175,14 +175,14 @@ func TestShellEnterRunsAndLeavesNextPromptReady(t *testing.T) {
 	tab := shell.tabs[0]
 	shell.Init()
 	tab.editor.SetValue("SELECT (")
-	_, cmd := shell.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	shell.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	if !strings.Contains(tab.editor.Value(), "\n") || tab.cancel != nil {
 		t.Fatal("unfinished query should continue")
 	}
 	tab.editor.SetValue("SELECT 1;")
 	// Enter must run even when a completion menu is visible.
 	shell.completion = &shellCompletion{items: []shellSuggestion{{insert: "unused"}}}
-	_, cmd = shell.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	_, cmd := shell.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	if cmd == nil || tab.editor.Value() != "" {
 		t.Fatal("Enter should submit and clear input")
 	}
@@ -194,7 +194,7 @@ func TestShellEnterRunsAndLeavesNextPromptReady(t *testing.T) {
 		t.Fatal("connection prompt missing")
 	}
 	tab.editor.SetValue("SELECT 2;")
-	_, cmd = shell.Update(tea.KeyMsg{Type: tea.KeyEnter, Alt: true})
+	shell.Update(tea.KeyMsg{Type: tea.KeyEnter, Alt: true})
 	if tab.cancel != nil || !strings.Contains(tab.editor.Value(), "\n") {
 		t.Fatal("Alt+Enter should add a line")
 	}

@@ -196,12 +196,10 @@ func testSSHTunnel(t *testing.T, engineName string, build func(sshHost string, s
 	if err := connect(""); err == nil || !strings.Contains(err.Error(), "host key has not been accepted") {
 		t.Fatalf("connection without a trusted host key was allowed: %v", err)
 	}
-	// The tunnel-only test learns the key; it must match the server's.
-	learnConn := build(host, sshPort)
-	learnConn.SSH = base
-	learned, err := manager.TestTunnel(context.Background(), learnConn)
+	// Discovery learns the key; it must match the server's.
+	learned, err := manager.DiscoverHostKey(context.Background(), base)
 	if err != nil || learned != hostKey {
-		t.Fatalf("TestTunnel key=%q want %q err=%v", learned, hostKey, err)
+		t.Fatalf("DiscoverHostKey key=%q want %q err=%v", learned, hostKey, err)
 	}
 	// A wrong host key is refused.
 	wrong := hostKey[:len(hostKey)-6] + "AAAAAA"

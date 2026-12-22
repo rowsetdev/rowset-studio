@@ -460,7 +460,6 @@ type MongoTransaction struct {
 	database string
 	finish   sync.Once
 	finished bool
-	mu       sync.Mutex
 }
 
 // MongoBegin starts a session and a transaction on it.
@@ -508,15 +507,6 @@ func (t *MongoTransaction) DeleteOne(input MongoDeleteInput) (int64, error) {
 func (t *MongoTransaction) FindMany(input MongoFindInput) ([]json.RawMessage, bool, error) {
 	return mongoFindWith(t.sessCtx, t.client, t.database, input)
 }
-
-func (t *MongoTransaction) ReplaceOne(input MongoReplaceInput) error {
-	return mongoReplaceOneWith(t.sessCtx, t.client, t.database, input)
-}
-
-// Lock/Unlock pin one operation at a time to the transaction, the same
-// serialization the SQL Transaction type gets from its own connection.
-func (t *MongoTransaction) Lock()   { t.mu.Lock() }
-func (t *MongoTransaction) Unlock() { t.mu.Unlock() }
 
 func (t *MongoTransaction) close() {
 	t.finish.Do(func() {
