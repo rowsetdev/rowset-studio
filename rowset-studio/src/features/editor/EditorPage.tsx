@@ -1031,7 +1031,7 @@ function EditorWorkspace({ snapshot, initial }: { snapshot: WorkspaceSnapshot; i
           onDatabaseChange={onDatabaseChange}
           nodeRole={selectedNodeRole}
           onNodeRoleChange={onNodeRoleChange}
-          snippetsMenu={<SnippetsMenu connectionId={activeConnectionId} database={selectedDb} sql={selectedSql.trim() || currentSql} />}
+          snippetsMenu={<SnippetsMenu connectionId={activeConnectionId} engine={activeConnection?.engine} database={selectedDb} sql={selectedSql.trim() || currentSql} />}
           autoRefreshMs={autoRefreshMs}
           onAutoRefreshChange={(ms) => setAutoRefreshTabs((current) => ({ ...current, [activeTabId]: ms }))}
           autoRefreshEligible={autoRefreshEligible}

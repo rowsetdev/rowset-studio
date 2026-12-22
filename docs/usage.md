@@ -75,7 +75,12 @@ below for exact limits.
   statement in the tab (each keeps its own result). Auto-commit or manual
   commit mode with explicit Commit/Rollback, cancellation, formatting,
   open/download `.sql` files, and a **Snippets** menu to save and reuse
-  statements per connection.
+  statements per connection. Its **Server diagnostics** section inserts
+  ready queries for PostgreSQL, MySQL, MariaDB, SQL Server and ClickHouse:
+  sessions and running queries, blocked and blocking sessions, largest
+  tables, dead rows and unused indexes (PostgreSQL), and cancel or end a
+  session by id. They run under the connection's policies; cancelling or
+  ending a session is governed as DDL.
 - **Execution plans** — Explain draws the plan of a statement as a diagram
   with cost heat and warnings; actual rows and timings on request for
   PostgreSQL, MySQL, MariaDB, SQL Server and CockroachDB. ClickHouse gets a

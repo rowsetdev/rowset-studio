@@ -10,6 +10,8 @@ export function parameterNames(sql: string, engine: string): string[] {
   return [...new Set(occurrences(sql, engine).map(match => match[1]))];
 }
 function literal(parameter: QueryParameter, engine: string): string {
+  // Core names SQL Server "mssql"; connection URLs and older callers say "sqlserver".
+  if (engine === "mssql") engine = "sqlserver";
   if (parameter.type === "null") return "NULL";
   if (parameter.type === "number") {
     if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(parameter.value.trim())) throw new Error("Enter a valid number.");

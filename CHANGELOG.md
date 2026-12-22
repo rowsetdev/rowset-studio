@@ -7,6 +7,14 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
 
 ## Unreleased
 
+- Studio's Snippets menu has built-in server diagnostics, as pgAdmin's
+  dashboard and MySQL Workbench's client connections offer: sessions and
+  running queries, blocked and blocking sessions, largest tables, dead rows
+  and unused indexes, and cancel or end a session, for PostgreSQL, MySQL,
+  MariaDB, SQL Server and ClickHouse.
+- Query parameters on SQL Server connections are written as N'…' text and
+  1/0 booleans again; Core names the engine "mssql" and the parameters only
+  recognised "sqlserver", so a boolean parameter failed with a syntax error.
 - A SELECT that calls a server-administration function
   (`pg_terminate_backend`, `pg_cancel_backend`, `pg_reload_conf`,
   `set_config`, `setval`, `lo_export`, replication-slot and backup

@@ -3,12 +3,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Icon } from "../../components/Icon";
 import { SchemaActions } from "./schemaActions";
 import { deleteSavedQuery, listSavedQueries, saveQuery } from "./api";
+import { diagnosticSnippets } from "./diagnostics";
 
 // A small reusable-query library, separate from full saved-in-a-notebook
 // queries: name a statement once, reuse it across sessions for the same
 // connection without retyping it. Backed by the existing /saved-queries
 // API, which had no UI surface until now.
-export default function SnippetsMenu({ connectionId, database, sql }: { connectionId: string | null; database?: string; sql: string }) {
+export default function SnippetsMenu({ connectionId, engine, database, sql }: { connectionId: string | null; engine?: string; database?: string; sql: string }) {
   const action = useContext(SchemaActions);
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
@@ -42,6 +43,7 @@ export default function SnippetsMenu({ connectionId, database, sql }: { connecti
   });
 
   const trimmedSql = sql.trim();
+  const diagnostics = diagnosticSnippets(engine);
 
   return (
     <div ref={container} className="relative">
@@ -110,6 +112,25 @@ export default function SnippetsMenu({ connectionId, database, sql }: { connecti
                 </div>
               ))}
             </div>
+          )}
+          {diagnostics.length > 0 && (
+            <>
+              <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
+              <p className="px-3 pb-0.5 pt-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">Server diagnostics</p>
+              {diagnostics.map((item) => (
+                <button
+                  key={item.name}
+                  type="button"
+                  role="menuitem"
+                  title={item.sql}
+                  onClick={() => { if (connectionId) action({ connectionId, database, sql: item.sql, append: true }); setOpen(false); }}
+                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800"
+                >
+                  <Icon name="activity" size={13} className="shrink-0 text-slate-400" />
+                  {item.name}
+                </button>
+              ))}
+            </>
           )}
         </div>
       )}
