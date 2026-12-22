@@ -440,4 +440,13 @@ func TestLiveRedisScanReportsKeysBeyondThePage(t *testing.T) {
 	if err != nil || len(hashes.Entries) != 1 || hashes.Entries[0].Key != "page:hash" {
 		t.Fatalf("type filter: %+v %v", hashes, err)
 	}
+	schema, err := redisSchema(ctx, c)
+	if err != nil || len(schema.Tables) != 2 || len(schema.Warnings) != 0 {
+		t.Fatalf("schema: %v warnings %v err %v", schema.Tables, schema.Warnings, err)
+	}
+	for _, kind := range []string{"string", "hash"} {
+		if _, ok := schema.Tables[tableKey("3", kind)]; !ok {
+			t.Fatalf("schema lacks %s: %v", kind, schema.Tables)
+		}
+	}
 }

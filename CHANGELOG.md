@@ -14,7 +14,10 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
   server's cursor was 0) though more matched; the scan now returns
   `truncated`. A key without an expiry shows TTL -1 (it showed 0, which
   reads as expiring now), and a scan that matches nothing returns an empty
-  list instead of null.
+  list instead of null. Opening a Redis connection read the type of up to
+  5,000 keys one round trip at a time (740 ms locally for 5,000 keys,
+  minutes over a slow link); it is one pipelined round trip per batch
+  (6 ms), and the sampling warning shows only when keys were left unread.
 - Server diagnostics: roles and privileges, as pgAdmin's Login/Group Roles
   and Workbench's Users and Privileges show them. PostgreSQL roles with
   attributes and memberships and table privileges; MySQL and MariaDB

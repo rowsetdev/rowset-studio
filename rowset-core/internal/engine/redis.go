@@ -154,12 +154,20 @@ func redisSchema(ctx context.Context, connection Connection) (Schema, error) {
 		if err != nil {
 			return result, err
 		}
-		for _, key := range keys {
-			kind, err := client.Type(ctx, key).Result()
-			if err != nil {
-				continue
+		// One pipelined round trip per batch: TYPE per key one by one took
+		// seconds on a remote server just to open the connection.
+		pipe := client.Pipeline()
+		kinds := make([]*goredis.StatusCmd, len(keys))
+		for i, key := range keys {
+			kinds[i] = pipe.Type(ctx, key)
+		}
+		if _, err := pipe.Exec(ctx); err != nil && !redisReplyError(err) {
+			return result, err
+		}
+		for _, kind := range kinds {
+			if name, err := kind.Result(); err == nil && name != "none" {
+				types[name]++
 			}
-			types[kind]++
 		}
 		scanned += len(keys)
 		cursor = next
@@ -167,7 +175,7 @@ func redisSchema(ctx context.Context, connection Connection) (Schema, error) {
 			break
 		}
 	}
-	if scanned >= 5000 {
+	if cursor != 0 {
 		result.Warnings = append(result.Warnings, "Key types are sampled from the first 5000 keys scanned; the full keyspace may contain other types.")
 	}
 	for kind, count := range types {
