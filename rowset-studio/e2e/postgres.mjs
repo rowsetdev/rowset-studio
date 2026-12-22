@@ -150,6 +150,15 @@ try {
   await page.getByRole("button", { name: /^Run/ }).first().click();
   assert.ok((await vacuum).ok());
   await waitFor(() => docker("exec", pgName, "psql", "-U", "postgres", "-d", "rowset_e2e", "-tAc", "SELECT last_vacuum IS NOT NULL AND last_analyze IS NOT NULL FROM pg_stat_user_tables WHERE relname='browser_probe'") === "t", "VACUUM ANALYZE");
+  // Table statistics (pgAdmin's Statistics tab): two SELECTs, two results;
+  // the last one, each index with its scans and size, is shown.
+  await tableMenu("PostgreSQL browser fixture");
+  await page.getByRole("menuitem", { name: "Table statistics", exact: true }).click();
+  await page.locator(".monaco-editor .view-lines").filter({ hasText: "pg_stat_user_tables" }).waitFor();
+  await page.getByTitle("Run all, files and workspace").click();
+  await page.getByRole("menuitem", { name: /Run all statements/ }).click();
+  await page.getByText("browser_probe_pkey").first().waitFor();
+  await page.getByText(/^entries_read$/).first().waitFor();
   let inspector = await inspectTable("PostgreSQL browser fixture");
   await inspector.getByRole("tab", { name: /Indexes/ }).click();
   await inspector.getByRole("button", { name: "Refresh metadata", exact: true }).click();
@@ -247,7 +256,7 @@ try {
   await search.press("Escape");
   assert.equal(await readonlyBranch.getByRole("button", { name: "public.browser_probe", exact: true }).count(), 0, "clearing search should restore the collapsed database");
   assert.equal(unopenedMetadataRequests, 0, "the explorer connected to an unopened saved connection");
-  console.log("PostgreSQL browser E2E passed: grid edit, cancel/recover, reconnect, copy as Markdown, maintenance VACUUM, index and table/column SQL drafts, read-only controls, collapsed-tree search and no unopened connections");
+  console.log("PostgreSQL browser E2E passed: grid edit, cancel/recover, reconnect, copy as Markdown, maintenance VACUUM, table statistics, index and table/column SQL drafts, read-only controls, collapsed-tree search and no unopened connections");
 } finally {
   await browser?.close();
   await stopDesktop();

@@ -529,6 +529,15 @@ ANALYZE, REINDEX and VACUUM FULL; `ANALYZE TABLE` with CHECK and OPTIMIZE;
 CHECKTABLE; SQLite ANALYZE/REINDEX/VACUUM; ClickHouse `OPTIMIZE TABLE … FINAL`.
 Nothing runs until you press Run, and every statement is DDL for policies.
 
+Table statistics on a table (PostgreSQL, MySQL, MariaDB, SQL Server,
+ClickHouse) opens two read-only SELECTs, like pgAdmin's Statistics tab and
+SSMS's Disk Usage report; Run all shows both results. The first gives size,
+row counts or estimates, scans and, on PostgreSQL, dead rows and the last
+VACUUM/ANALYZE; the second lists each index with its usage (scans; MySQL
+reads/writes from performance_schema, empty when that is off; SQL Server
+seeks/scans/lookups since restart, which needs VIEW DATABASE STATE) and
+size. ClickHouse shows active parts and compression per column.
+
 MongoDB collections show indexes and their original options on demand, including
 compound keys, uniqueness, TTL, sparse/hidden settings and partial filters,
 with each index's usage since the server started and its size on disk

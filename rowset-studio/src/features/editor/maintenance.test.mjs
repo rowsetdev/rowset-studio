@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { maintenanceScript } from "./maintenance.ts";
+import { maintenanceScript, tableStatisticsQuery } from "./maintenance.ts";
 
 const live = (script) => script.split("\n").filter(line => line.trim() && !line.startsWith("--"));
 
@@ -23,4 +23,20 @@ test("heavy operations stay commented out", () => {
 
 test("engines without table maintenance get no script", () => {
   for (const engine of ["cockroachdb", "duckdb", "mongodb", "redis", "elasticsearch", "cassandra"]) assert.equal(maintenanceScript(engine, "s", "t"), null);
+});
+
+test("table statistics are two SELECTs on the table's name as a literal", () => {
+  for (const engine of ["postgres", "mysql", "mariadb", "sqlserver", "mssql", "clickhouse"]) {
+    const query = tableStatisticsQuery(engine, "shop", "it's");
+    const statements = live(query).join("\n").split(";").filter(part => part.trim());
+    assert.equal(statements.length, 2, engine);
+    assert.ok(statements.every(statement => /^\s*SELECT /.test(statement)), engine);
+    assert.ok(!/\bit's\b/.test(query.replace(/^--.*$/gm, "")), `${engine} leaves the quote unescaped`);
+  }
+  assert.match(tableStatisticsQuery("postgres", "", "t"), /schemaname = 'public' AND relname = 't'/);
+  assert.match(tableStatisticsQuery("mysql", "", "t"), /table_schema = DATABASE\(\) AND table_name = 't'/);
+  assert.match(tableStatisticsQuery("sqlserver", "sales", "o]x"), /OBJECT_ID\(N?'\[sales\]\.\[o\]\]x\]'\)/);
+  assert.match(tableStatisticsQuery("clickhouse", "", "hits"), /database = currentDatabase\(\) AND table = 'hits'/);
+  assert.equal(tableStatisticsQuery("sqlite", "main", "t"), null);
+  assert.equal(tableStatisticsQuery("cassandra", "ks", "t"), null);
 });

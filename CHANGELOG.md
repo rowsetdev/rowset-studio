@@ -7,6 +7,10 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
 
 ## Unreleased
 
+- Table statistics on a table's menu (PostgreSQL, MySQL, MariaDB, SQL
+  Server, ClickHouse), like pgAdmin's Statistics tab: size, rows, scans,
+  dead rows and last VACUUM/ANALYZE, then each index with its usage and
+  size, as two read-only SELECTs in a new tab. Each was run live.
 - MongoDB Indexes tab: each index shows how often it was used since the
   server started and its size on disk, as Compass does; "Never used"
   points at an index that only costs writes. On a sharded cluster the

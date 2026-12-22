@@ -14,7 +14,7 @@ import RowMenu from "../../components/RowMenu";
 import { Button, Modal } from "../../components/ui";
 import TableInspector from "./TableInspector";
 import { foldSchemaSearch, tableMatchesSearch } from "./schemaSearch";
-import { maintenanceScript } from "./maintenance";
+import { maintenanceScript, tableStatisticsQuery } from "./maintenance";
 
 // Shorten verbose SQL type names so long ones don't crowd out the column name.
 function shortType(t: string) {
@@ -378,6 +378,7 @@ function TableItem({ engine, schemaName, table, triggers = [], connectionId, dat
   const qualifiedName = qualifyName(engine, schemaName, table.name);
   const quotedName = [schemaName, table.name].map(n => quoteIdentifier(engine, n)).join(".");
   const maintenance = maintenanceScript(engine, schemaName, table.name);
+  const statistics = tableStatisticsQuery(engine, schemaName, table.name);
   // These engines have a query editor now, but no DDL viewer or export path
   // yet (both use the pooled SQL connection these engines don't have).
   const capabilities = useEngineCapabilities(engine);
@@ -437,6 +438,7 @@ function TableItem({ engine, schemaName, table, triggers = [], connectionId, dat
               ...(capabilities.sqlExport ? [{ label: "Export as SQL (INSERT)", onSelect: () => download("sql"), disabled: exportState.status === "running" }] : []),
               ...(cqlExportable ? [{ label: "Export as CQL (INSERT JSON)", onSelect: () => download("cql"), disabled: exportState.status === "running" }] : []),
               ...(icon === "table" && capabilities.csvImport && !readOnly ? [{ label: "Import file…", onSelect: () => setImporting(true) }] : []),
+              ...(icon === "table" && statistics ? [{ label: "Table statistics", onSelect: () => action({ connectionId, database, sql: statistics, title: `Stats ${table.name}` }) }] : []),
               ...(icon === "table" && maintenance && !readOnly ? [{ label: "Maintenance script", onSelect: () => action({ connectionId, database, sql: maintenance, title: `Maintain ${table.name}` }) }] : []),
             ]), ]}
           />
