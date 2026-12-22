@@ -7,8 +7,8 @@ import { createServer } from "node:net";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright-core";
 
-// MongoDB in Studio: a find typed in the editor and Export Collection from the
-// schema browser. ROWSET_E2E_MONGODB_PORT reuses a running server on 127.0.0.1.
+// MongoDB in Studio: a find typed in the editor, the collection's Schema tab
+// (sampled fields and types) and Export Collection from the schema browser. ROWSET_E2E_MONGODB_PORT reuses a running server on 127.0.0.1.
 const root = resolve(import.meta.dirname, "../..");
 const image = JSON.parse(await readFile(join(root, "scripts/audit/images.lock.json"), "utf8")).mongodb;
 const binary = process.env.ROWSET_E2E_BIN || join(root, "dists/local/rowset");
@@ -82,13 +82,22 @@ try {
   if (await expand.count()) await expand.click();
   const collection = branch.getByRole("button", { name: `${database}.orders`, exact: true });
   if (!await collection.count()) await branch.getByRole("button", { name: /^Collections/ }).click();
-  await collection.hover();
-  await branch.getByRole("button", { name: `More actions for ${database}.orders`, exact: true }).click();
+  const menu = async () => {
+    await collection.hover();
+    await branch.getByRole("button", { name: `More actions for ${database}.orders`, exact: true }).click();
+  };
+  await menu();
+  await page.getByRole("menuitem", { name: "Inspect structure…", exact: true }).click();
+  await page.getByText("Fields of 2 randomly sampled documents.").waitFor();
+  const schemaRows = await page.locator("tbody tr").allInnerTexts();
+  assert.deepEqual(schemaRows.map(row => row.replace(/\s+/g, " ").trim()), ["_id Int32 100%", "item String 100%", "qty Int32 100%", "notes Document 50%", "notes.gift Boolean 50%"]);
+  await page.keyboard.press("Escape");
+  await menu();
   const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("menuitem", { name: "Export as CSV", exact: true }).click()]);
   const csv = await readFile(await download.path(), "utf8");
   assert.equal(csv, '\ufeff_id,item,qty,notes\n1,tea,2,\n2,kahve,1,"{""gift"":true}"\n');
 
-  console.log("MongoDB browser E2E passed: editor find, Export Collection as CSV");
+  console.log("MongoDB browser E2E passed: editor find, Schema tab, Export Collection as CSV");
 } finally {
   await browser?.close();
   if (reuse && api && connectionId) {

@@ -2,7 +2,7 @@ import { useContext, useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button, Field, Input, Modal, Select } from "../../components/ui";
 import { useEngineCapabilities } from "../../lib/instance";
-import { collectionIndexes, getSchema, objectDDL, type MongoIndexInfo, type TableInfo } from "./api";
+import { collectionIndexes, collectionSchema, getSchema, objectDDL, type MongoIndexInfo, type TableInfo } from "./api";
 import { createIndexSQL, dropIndexSQL, supportsIndexSQL } from "./indexSQL";
 import { SchemaActions, tableSelect } from "./schemaActions";
 import { useSchema } from "./useEditor";
@@ -10,8 +10,9 @@ import { formatDefinition } from "./ddlFormat";
 import SqlCode from "./SqlCode";
 import SchemaEditor from "./SchemaEditor";
 import type { SchemaOperation } from "./api";
+import { fieldPresence, fieldTypes, type MongoSchemaAnalysis } from "./mongoSchema";
 
-type Section = "Columns" | "Indexes" | "References" | "DDL";
+type Section = "Columns" | "Schema" | "Indexes" | "References" | "DDL";
 type IndexColumn = { name: string; direction: "ASC" | "DESC" };
 const cell = "border-b border-slate-100 px-3 py-2 text-left align-top dark:border-slate-800";
 const box = "rounded-md border border-slate-200 p-3 dark:border-slate-800";
@@ -34,7 +35,7 @@ export default function TableInspector({ engine, schemaName, table, connectionId
   const mongo = engine === "mongodb";
   const [editing, setEditing] = useState<{ operation: SchemaOperation; column?: string } | null>(null);
   const canEdit = capabilities.schemaScripts && !readOnly && !view;
-  const [section, setSection] = useState<Section>(mongo ? "Indexes" : initialSection);
+  const [section, setSection] = useState<Section>(mongo && initialSection === "Columns" ? "Schema" : initialSection);
   const [filter, setFilter] = useState("");
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState(`${table.name}_idx`);
@@ -47,9 +48,10 @@ export default function TableInspector({ engine, schemaName, table, connectionId
   const [refreshing, setRefreshing] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const [mongoIndexes, setMongoIndexes] = useState<MongoIndexInfo[]>([]);
+  const [analysis, setAnalysis] = useState<MongoSchemaAnalysis | null>(null);
   const { data: schema, isFetching } = useSchema(connectionId, database);
   const canManage = capabilities.indexScripts && !readOnly && !view && supportsIndexSQL(engine);
-  const sections: Section[] = mongo ? ["Indexes"] : ["Columns", "Indexes", "References", ...(capabilities.ddl ? ["DDL" as const] : [])];
+  const sections: Section[] = mongo ? ["Schema", "Indexes"] : ["Columns", "Indexes", "References", ...(capabilities.ddl ? ["DDL" as const] : [])];
   useEffect(() => {
     const controller = new AbortController();
     const close = (event: KeyboardEvent) => {
@@ -64,7 +66,10 @@ export default function TableInspector({ engine, schemaName, table, connectionId
     let alive = true;
     setLoading(true); setError("");
     const task = mongo
-      ? collectionIndexes(connectionId, database, table.name, controller.signal).then(indexes => { if (alive) setMongoIndexes(indexes); })
+      ? Promise.all([
+        collectionIndexes(connectionId, database, table.name, controller.signal).then(indexes => { if (alive) setMongoIndexes(indexes); }),
+        section === "Schema" ? collectionSchema(connectionId, database, table.name, controller.signal).then(result => { if (alive) setAnalysis(result); }) : undefined,
+      ])
       : objectDDL(connectionId, { database, schema: schemaName, kind: view ? "view" : "table", name: table.name }).then(text => { if (alive) setDDL(formatDefinition(text, engine)); });
     void task.catch(error => { if (alive) setError(errorText(error)); }).finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; controller.abort(); };
@@ -119,6 +124,17 @@ export default function TableInspector({ engine, schemaName, table, connectionId
     {section === "References" && <div className="space-y-4 text-xs">
       <section><h3 className="mb-2 font-semibold">Foreign keys from this table</h3>{table.columns.filter(column => column.references && `${column.name} ${column.references}`.toLowerCase().includes(search)).map(column => <p key={column.name} className={`${box} mb-2 font-mono`}>{column.name} → {column.references}</p>)}{!table.columns.some(column => column.references) && <p className="text-slate-500">No foreign keys reported.</p>}</section>
       <section><h3 className="mb-2 font-semibold">Referenced by</h3>{incoming.filter(item => `${item.source} ${item.column} ${item.reference}`.toLowerCase().includes(search)).map(item => <p key={item.key} className={`${box} mb-2 font-mono`}>{item.source}.{item.column} → {item.reference}</p>)}{!incoming.length && <p className="text-slate-500">No incoming references reported.</p>}</section>
+    </div>}
+    {section === "Schema" && <div className="space-y-3 text-xs">
+      {loading && <p className="text-slate-500">Sampling documents…</p>}
+      {analysis && <p className="text-slate-500">{analysis.sampled ? `Fields of ${analysis.sampled.toLocaleString()} randomly sampled documents.` : "The collection is empty."}{analysis.truncated && " Only the first 1,000 distinct fields are listed."}</p>}
+      {analysis && analysis.sampled > 0 && <div className="overflow-x-auto"><table className="w-full"><thead><tr>{["Field", "Type", "Present in"].map(label => <th key={label} className={cell}>{label}</th>)}</tr></thead><tbody>
+        {analysis.fields.filter(field => `${field.path} ${field.types.map(item => item.type).join(" ")}`.toLowerCase().includes(search)).map(field => <tr key={field.path}>
+          <td className={`${cell} font-mono`} style={{ paddingLeft: `${0.75 + (field.path.split(".").length - 1)}rem` }}>{field.path}</td>
+          <td className={cell}>{fieldTypes(field)}</td>
+          <td className={cell}><span className="inline-flex items-center gap-2"><span className="h-1.5 w-16 overflow-hidden rounded bg-slate-100 dark:bg-slate-800"><span className="block h-full bg-brand-500" style={{ width: `${(field.count / analysis.sampled) * 100}%` }} /></span>{fieldPresence(field, analysis.sampled)}</span></td>
+        </tr>)}
+      </tbody></table></div>}
     </div>}
     {section === "Indexes" && <div className="space-y-3">
       {canManage && <button className={secondary} onClick={() => { setCreating(value => !value); setPreview(""); }}>{creating ? "Close index builder" : "Create index SQL…"}</button>}

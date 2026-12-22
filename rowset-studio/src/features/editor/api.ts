@@ -1,6 +1,7 @@
 import { api, apiResponse, ApiError } from "../../lib/api";
 import { readQueryStream, resultAnnotations } from "./queryStream";
 import type { MultiRunEvent } from "./multiRun";
+import type { MongoSchemaAnalysis } from "./mongoSchema";
 
 export interface QueryResult {
   columns: string[];
@@ -71,6 +72,10 @@ export interface MongoIndexInfo {
 export function collectionIndexes(connectionId: string, database: string | undefined, collection: string, signal?: AbortSignal) {
   const query = new URLSearchParams({ database: database ?? "", collection });
   return api<{ indexes: MongoIndexInfo[] }>(`/connections/${connectionId}/documents/indexes?${query}`, { signal }).then(r => r.indexes);
+}
+export function collectionSchema(connectionId: string, database: string | undefined, collection: string, signal?: AbortSignal) {
+  const query = new URLSearchParams({ database: database ?? "", collection });
+  return api<MongoSchemaAnalysis>(`/connections/${connectionId}/documents/schema?${query}`, { signal });
 }
 export interface RoutineInfo {
   name: string;

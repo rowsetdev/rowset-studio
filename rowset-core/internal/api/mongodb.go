@@ -2,7 +2,9 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -39,6 +41,65 @@ func (s *Server) mongoIndexes(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"indexes": indexes})
+}
+
+// mongoAnalyzeSchema samples a collection and reports its fields, types and
+// how often each appears (Compass's Schema tab). It reads documents, so it
+// passes the same read policies as a find without a filter.
+func (s *Server) mongoAnalyzeSchema(w http.ResponseWriter, r *http.Request) {
+	connection, ok := s.authorizedConnection(w, r)
+	if !ok {
+		return
+	}
+	if connection.Engine != "mongodb" {
+		writeError(w, 400, "UNSUPPORTED", "this connection is not a MongoDB connection")
+		return
+	}
+	query := r.URL.Query()
+	collection := strings.TrimSpace(query.Get("collection"))
+	if collection == "" || strings.ContainsAny(collection, "\x00\r\n") {
+		writeError(w, 400, "BAD_REQUEST", "collection is required")
+		return
+	}
+	sample := 1000
+	if raw := query.Get("sample"); raw != "" {
+		value, err := strconv.Atoi(raw)
+		if err != nil || value < 1 || value > 10000 {
+			writeError(w, 400, "BAD_REQUEST", "sample must be between 1 and 10000")
+			return
+		}
+		sample = value
+	}
+	database := query.Get("database")
+	if database == "" {
+		database = connection.Database
+	}
+	info := nosqlStatement(sqlguard.Select, database, collection, false)
+	statement := fmt.Sprintf(`{"analyzeSchema":%q,"sample":%d}`, collection, sample)
+	limit, timeout, allowed := s.nosqlReadGuard(w, r, connection, info, statement)
+	if !allowed {
+		return
+	}
+	if limit > 0 && limit < sample {
+		sample = limit
+	}
+	target, err := s.engineConnection(r, connection, database)
+	if err != nil {
+		writeError(w, 502, "EXEC_ERROR", err.Error())
+		return
+	}
+	ctx, cancel := withConnectionTimeout(r, connection, timeout, 2*time.Minute)
+	defer cancel()
+	started := time.Now()
+	analysis, err := s.engines.MongoAnalyzeSchema(ctx, target, collection, sample)
+	duration := time.Since(started).Milliseconds()
+	if err != nil {
+		s.recordActivity(r, connection.ID, statement, "error", 0, duration, "", "", auditMeta{decision: "allow", errorMessage: err.Error()})
+		writeError(w, 502, "EXEC_ERROR", err.Error())
+		return
+	}
+	s.recordActivity(r, connection.ID, statement, "success", int64(analysis.Sampled), duration, "", "", auditMeta{decision: "allow"})
+	writeJSON(w, 200, analysis)
 }
 
 func (s *Server) mongoFind(w http.ResponseWriter, r *http.Request) {

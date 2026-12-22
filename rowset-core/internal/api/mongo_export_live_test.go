@@ -14,7 +14,8 @@ import (
 
 // TestLiveMongoExportWholeCollection exports every document of a collection
 // as JSON and CSV, as Compass's Export Collection does, and the row limit
-// policy cuts it short with the truncated header set.
+// policy cuts it short with the truncated header set. The same collection
+// feeds the schema analysis (Compass's Schema tab).
 func TestLiveMongoExportWholeCollection(t *testing.T) {
 	host := os.Getenv("ROWSET_TEST_MONGODB_HOST")
 	if host == "" {
@@ -94,7 +95,35 @@ func TestLiveMongoExportWholeCollection(t *testing.T) {
 	if limited.Header().Get("X-Rowset-Rows") != "100" || limited.Header().Get("X-Rowset-Truncated") != "true" {
 		t.Fatalf("limited export: %v", limited.Header())
 	}
+	analyze := func(query string) (int, map[string]any) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		r := personalRequest(identity, "")
+		r.URL.RawQuery = query
+		r.SetPathValue("id", connection.ID)
+		s.mongoAnalyzeSchema(w, r)
+		var body map[string]any
+		_ = json.Unmarshal(w.Body.Bytes(), &body)
+		return w.Code, body
+	}
+	// limit_rows (still 100) caps the sample like any other read.
+	if code, body := analyze("collection=" + collection + "&sample=500"); code != http.StatusOK || body["sampled"] != float64(100) {
+		t.Fatalf("limited schema analysis: %d %v", code, body)
+	}
 	policy("limit_rows", `{"enabled":false}`)
+	code, body := analyze("collection=" + collection + "&sample=10000")
+	if code != http.StatusOK || body["sampled"] != float64(10000) {
+		t.Fatalf("schema analysis: %d %.300v", code, body)
+	}
+	// The sample may miss the one document with tags and at; every document
+	// has _id and name.
+	fields, _ := json.Marshal(body["fields"].([]any)[:2])
+	if want := `[{"count":10000,"path":"_id","types":[{"count":10000,"type":"Int32"}]},{"count":10000,"path":"name","types":[{"count":10000,"type":"String"}]}]`; string(fields) != want {
+		t.Fatalf("fields = %s", fields)
+	}
+	if code, _ := analyze("collection=" + collection + "&sample=0"); code != http.StatusBadRequest {
+		t.Fatalf("sample=0: %d", code)
+	}
 	if w := send(s.exportTable, `{"sql":"db.c.find()","format":"csv"}`); w.Code != http.StatusBadRequest {
 		t.Fatalf("an editor export for MongoDB should be refused: %d %s", w.Code, w.Body.String())
 	}

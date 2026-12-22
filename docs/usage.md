@@ -44,7 +44,7 @@ encrypted in a local SQLite database.
 | SQLite | Absolute path to an existing file | SQL, transactions, schema, keys, indexes, DDL, CSV import/export, JSON export |
 | DuckDB | Absolute path to an existing file; DuckDB-enabled build | SQL, transactions, tables/views, DDL, CSV import/export, JSON and Parquet export |
 | <img src="../rowset-studio/src/assets/engines/clickhouse.svg" height="18" valign="middle"> ClickHouse | Native TCP: 9440 with TLS, 9000 without | SQL, databases, tables/views, DDL, CSV/JSON export, estimated plans |
-| <img src="../rowset-studio/src/assets/engines/mongodb.svg" height="18" valign="middle"> MongoDB | Host/port, SSH tunnel; `authSource=admin` | Compass-style filter/project/sort/skip/limit query bar synced with `db.collection.find()`, `db.collection.aggregate([...])` read-only pipelines, document insert/update/delete with row backups, manual-commit transactions (replica set or mongos required), whole-collection JSON/CSV export from the schema browser |
+| <img src="../rowset-studio/src/assets/engines/mongodb.svg" height="18" valign="middle"> MongoDB | Host/port, SSH tunnel; `authSource=admin` | Compass-style filter/project/sort/skip/limit query bar synced with `db.collection.find()`, `db.collection.aggregate([...])` read-only pipelines, document insert/update/delete with row backups, manual-commit transactions (replica set or mongos required), whole-collection JSON/CSV export and a sampled Schema tab (field types and presence) from the schema browser |
 | <img src="../rowset-studio/src/assets/engines/redis.svg" height="18" valign="middle"> Redis | Host/port, SSH tunnel | Pattern/type scan bar, keys grouped by type as pseudo-tables, redis-cli data commands in the editor and shell, string/hash key writes and delete with row backups |
 | Valkey | Host/port, SSH tunnel | Redis-compatible pattern/type scan bar, key previews, redis-cli data commands, string/hash key writes and delete with row backups |
 | <img src="../rowset-studio/src/assets/engines/cassandra.svg" height="18" valign="middle"> Cassandra | Contact points, keyspace, TLS/SSH, consistency/paging | Governed CQL reads/writes/DDL/batches with row backups, schema/DDL, CSV import, CSV/JSON export, CQL `INSERT JSON` export for base tables without counters |
@@ -513,6 +513,10 @@ MongoDB collections show indexes and their original options on demand, including
 compound keys, uniqueness, TTL, sparse/hidden settings and partial filters.
 Opening the explorer does not scan indexes for every collection. Index script
 generation is currently for the SQL engines above; MongoDB inspection is read-only.
+Inspect structure on a collection also has a Schema tab: Core samples up to
+1,000 random documents and lists each field path with its types and the share
+of sampled documents that hold it (Compass's Schema view). The sample is a
+read, so read policies apply and `limit_rows` caps its size.
 
 In the shell:
 
