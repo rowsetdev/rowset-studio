@@ -5,7 +5,10 @@ and `scripts/package-macos.sh` stamp it into Studio (sidebar), the `rowset`
 executable and the macOS app. Every change set bumps the patch version and adds
 an entry here; after x.y.99 the next version is x.(y+1).0.
 
-## Unreleased
+## 0.1.17 — 2026-12-22
+
+First published release since 0.1.9; it carries the fixes of 0.1.16, whose
+tag was pushed but whose release build failed on Windows.
 
 - Security: the desktop keeps its encryption key and token secret in the
   system keychain (macOS Keychain, Windows Credential Manager, Secret
@@ -242,8 +245,16 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
   sorting key was listed.
 - A panic while reading optional schema metadata (indexes, routines,
   triggers…) now becomes a metadata warning instead of stopping Rowset.
+- Security: SQL Server execution plans show object names as text, and the
+  suggested CREATE INDEX script escapes `]` in names (see 0.1.16).
+- A panic in a database driver or an extension hook during a multi-connection
+  run or a scheduled query fails only that statement or run (see 0.1.16).
+- The shell shows the scrollback notice for an output line over 2 MiB (see 0.1.16).
+- Release builds: the Windows build pins MSYS2's gcc 16.2.0-4, because later
+  MSYS2 gcc builds cannot link the prebuilt DuckDB library. A manual run of the
+  release workflow now builds and verifies every asset without publishing.
 
-## 0.1.16 — 2026-12-22
+## 0.1.16 — 2026-12-22 (tagged, not published)
 
 - Security: SQL Server execution plans now show object names as text. A table
   name containing markup was drawn as HTML, and the suggested CREATE INDEX
