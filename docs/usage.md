@@ -379,6 +379,12 @@ Data lives in `Rowset/Community` under the user configuration directory
 example a disposable test workspace. The directory holds the encryption
 keys; do not share it. Exported workspace JSON is **not** encrypted.
 
+To measure memory or CPU while reproducing a problem, start Rowset with
+`ROWSET_PPROF_ADDR=127.0.0.1:6060` and read
+`http://127.0.0.1:6060/debug/pprof/` (for example `go tool pprof
+http://127.0.0.1:6060/debug/pprof/heap`). Only a loopback address is accepted;
+the profiler is off unless the variable is set.
+
 Rowset writes a copy of its database into `snapshots/` in the same directory
 once a day and keeps the newest seven. Before a new version upgrades the
 database it also writes a `before-…` copy and keeps the newest ten. To go

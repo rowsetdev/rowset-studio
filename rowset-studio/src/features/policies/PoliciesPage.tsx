@@ -396,7 +396,7 @@ function ScopeModal({
         {policy.hasValue && (
           <div>
             <label className="mb-1 block text-[12px] font-medium text-slate-600 dark:text-slate-300">{policy.key === "query_timeout_seconds" ? "Timeout (seconds)" : "Row limit"}</label>
-            <Input type="number" min={1} max={policy.key === "query_timeout_seconds" ? 86400 : undefined} value={value} onChange={(e) => setValue(e.target.value)} placeholder={policy.key === "query_timeout_seconds" ? "30" : "7"} />
+            <Input type="number" min={1} max={policy.key === "query_timeout_seconds" ? 86400 : 100000000} value={value} onChange={(e) => setValue(e.target.value)} placeholder={policy.key === "query_timeout_seconds" ? "30" : "7"} />
           </div>
         )}
 

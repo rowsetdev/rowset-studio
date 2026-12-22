@@ -160,6 +160,11 @@ func desktop(command Context) error {
 	if err := os.WriteFile(statePath, raw, 0600); err != nil {
 		return err
 	}
+	stopProfiling, err := startProfiling()
+	if err != nil {
+		return err
+	}
+	defer stopProfiling()
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(listener) }()
 	// One copy a day, taken once the server is answering so a large database

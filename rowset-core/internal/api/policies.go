@@ -1,6 +1,7 @@
 package api
 
 import (
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -136,8 +137,14 @@ func (s *Server) togglePolicy(w http.ResponseWriter, r *http.Request) {
 	}
 	if definition.HasValue && input.Enabled {
 		number, err := strconv.Atoi(stringValue(value))
-		if err != nil || number <= 0 || number > 86400 {
-			writeError(w, 400, "BAD_REQUEST", "this policy requires a numeric value between 1 and 86400")
+		// A day of seconds bounds the timeout; a row cap may be far larger
+		// (exports stream), and 86400 rows refused a cap of 100,000.
+		limit, unit := 86400, "seconds"
+		if key == "limit_rows" {
+			limit, unit = 100_000_000, "rows"
+		}
+		if err != nil || number <= 0 || number > limit {
+			writeError(w, 400, "BAD_REQUEST", fmt.Sprintf("this policy takes a number of %s between 1 and %d", unit, limit))
 			return
 		}
 	} else if !definition.HasValue && value != nil {

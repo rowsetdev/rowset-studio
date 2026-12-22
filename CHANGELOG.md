@@ -26,6 +26,10 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
   sql_mode.
 - A panic in a background node health check is logged and marks the node
   unreachable instead of stopping Core.
+- The row limit policy accepted at most 86,400 rows (the timeout policy's
+  bound in seconds); it now takes up to 100,000,000.
+- `ROWSET_PPROF_ADDR=127.0.0.1:6060` serves Go's profiler on a loopback
+  address of its own, for measuring memory and CPU; off unless set.
 - MongoDB: createIndex (unique, sparse, TTL, partial), dropIndex, drop and
   createCollection in the shell and in Studio's editor, governed as DDL;
   dropping is a DROP.
