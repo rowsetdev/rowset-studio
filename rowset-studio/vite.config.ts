@@ -12,7 +12,9 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
-      "/api": { target: "http://localhost:8080", changeOrigin: true },
+      // Core refuses the refresh cookie from another origin; the proxy
+      // speaks for Core's own, as a built Studio served by Core does.
+      "/api": { target: "http://localhost:8080", changeOrigin: true, headers: { origin: "http://localhost:8080" } },
     },
   },
 });

@@ -102,3 +102,47 @@ func TestRefreshWithoutSessionIsQuietNoContent(t *testing.T) {
 		t.Fatalf("refresh without session: status=%d body=%q", response.Code, response.Body.String())
 	}
 }
+
+// A page on another localhost port is the same site as Studio, so its
+// browser sends the refresh cookie; the origin check refuses it before the
+// token is used, and Studio's own requests still refresh.
+func TestRefreshCookieIsRefusedFromAnotherOrigin(t *testing.T) {
+	server, handler := newAuthTestServer(t)
+	user, err := server.store.User(context.Background(), "user-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	login := httptest.NewRecorder()
+	server.issueSession(login, httptest.NewRequest(http.MethodPost, "/api/auth/local", nil), domain.Identity{UserID: user.ID, OrgID: user.OrgID, Email: user.Email, Role: "admin"}, user.PasswordHash, nil)
+	cookie := login.Result().Cookies()[0]
+	if cookie.SameSite != http.SameSiteStrictMode {
+		t.Fatalf("refresh cookie SameSite = %v, want Strict", cookie.SameSite)
+	}
+	post := func(path, origin string, cookie *http.Cookie) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodPost, path, nil)
+		r.Host = "127.0.0.1:4321"
+		if origin != "" {
+			r.Header.Set("Origin", origin)
+		}
+		r.AddCookie(cookie)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		return w
+	}
+	for _, origin := range []string{"http://127.0.0.1:3000", "http://localhost:4321", "https://evil.example"} {
+		if w := post("/api/auth/refresh", origin, cookie); w.Code != http.StatusForbidden {
+			t.Fatalf("refresh from %s: %d", origin, w.Code)
+		}
+		if w := post("/api/auth/logout", origin, cookie); w.Code != http.StatusForbidden {
+			t.Fatalf("logout from %s: %d", origin, w.Code)
+		}
+	}
+	// The refused requests did not use the token: Studio's own refresh works.
+	w := post("/api/auth/refresh", "http://127.0.0.1:4321", cookie)
+	if w.Code != http.StatusOK {
+		t.Fatalf("same-origin refresh after refused ones: %d %s", w.Code, w.Body.String())
+	}
+	if w := post("/api/auth/refresh", "", w.Result().Cookies()[0]); w.Code != http.StatusOK {
+		t.Fatalf("refresh without Origin: %d", w.Code)
+	}
+}

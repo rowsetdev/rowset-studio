@@ -139,7 +139,18 @@ function detectWarnings(root, stmtFindings){
   });
 }
 
-/* ---------- missing-index CREATE script (ix_dbaops_ prefix) ---------- */
+/* ---------- missing-index CREATE script ---------- */
+// ix_<table>_<key columns>. SQL Server names stop at 128 characters, so a
+// longer one keeps its first 119 and ends in 8 hex digits of a hash of the
+// whole name: two long suggestions on the same table still differ.
+export function missingIndexName(table, keys){
+  const name = 'ix_' + table + '_' + keys.join('_');
+  if(name.length <= 128) return name;
+  let hash = 0x811c9dc5;
+  for(const ch of name){ hash ^= ch.codePointAt(0); hash = Math.imul(hash, 0x01000193) >>> 0; }
+  return name.slice(0, 119) + '_' + hash.toString(16).padStart(8, '0');
+}
+
 function missingIndexSql(idx){
   const schema = unbracket(idx.getAttribute('Schema')||'[dbo]');
   const table  = unbracket(idx.getAttribute('Table'));
@@ -158,7 +169,7 @@ function missingIndexSql(idx){
   });
   const keys = [...eq, ...ineq];
   if(!table || !keys.length) return null;
-  const name = 'ix_dbaops_' + table + '_' + keys.join('_');
+  const name = missingIndexName(table, keys);
   let sql = 'CREATE NONCLUSTERED INDEX ' + bracket(name) + '\n'
           + '    ON ' + bracket(schema) + '.' + bracket(table) + ' (' + keys.map(bracket).join(', ') + ')';
   if(inc.length) sql += '\n    INCLUDE (' + inc.map(bracket).join(', ') + ')';
@@ -191,7 +202,7 @@ export function parsePlan(text){
     const findings = [];
     detectWarnings(root, findings);
 
-    // statement-level extras — missing indexes + CREATE script (ix_dbaops_ prefix)
+    // statement-level extras — missing indexes + CREATE script
     const mi = [...qp.children].find(c=>c.localName==='MissingIndexes');
     let missingIndexPct = null;
     if(mi){

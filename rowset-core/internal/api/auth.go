@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/rowsetdev/rowset-studio/rowset-core/internal/auth"
@@ -14,7 +15,27 @@ const (
 	refreshTTLDays = 14
 )
 
+// cookieOriginAllowed guards the endpoints that act on the refresh cookie.
+// SameSite does not help here: a page on another localhost port is the same
+// site as Studio, so its browser sends the cookie with a POST, and rotating
+// the token logs the user out. Browsers name the page's origin on such a
+// request; only this server and the configured Studio origin may use the
+// cookie. Requests without Origin come from non-browser clients, which
+// cannot be made to send someone else's cookie.
+func (s *Server) cookieOriginAllowed(r *http.Request) bool {
+	origin := strings.TrimSuffix(strings.TrimSpace(r.Header.Get("Origin")), "/")
+	if origin == "" {
+		return true
+	}
+	studio := strings.TrimSuffix(strings.TrimSpace(s.config.StudioOrigin), "/")
+	return origin == "http://"+r.Host || origin == "https://"+r.Host || (studio != "" && origin == studio)
+}
+
 func (s *Server) refresh(w http.ResponseWriter, r *http.Request) {
+	if !s.cookieOriginAllowed(r) {
+		writeError(w, http.StatusForbidden, "FORBIDDEN", "the session cannot be refreshed from another origin")
+		return
+	}
 	cookie, err := r.Cookie(refreshCookie)
 	if err != nil || cookie.Value == "" {
 		s.noRefreshSession(w)
@@ -73,11 +94,15 @@ func (s *Server) issueSession(w http.ResponseWriter, r *http.Request, identity d
 		writeError(w, http.StatusInternalServerError, "INTERNAL", "session creation failed")
 		return
 	}
-	http.SetCookie(w, &http.Cookie{Name: refreshCookie, Value: refreshToken, Path: "/api/auth", HttpOnly: true, Secure: s.config.SecureCookies, SameSite: http.SameSiteLaxMode, MaxAge: refreshTTLDays * 24 * 3600, Expires: expires})
+	http.SetCookie(w, &http.Cookie{Name: refreshCookie, Value: refreshToken, Path: "/api/auth", HttpOnly: true, Secure: s.config.SecureCookies, SameSite: http.SameSiteStrictMode, MaxAge: refreshTTLDays * 24 * 3600, Expires: expires})
 	writeJSON(w, http.StatusOK, map[string]any{"accessToken": accessToken, "user": identity})
 }
 
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
+	if !s.cookieOriginAllowed(r) {
+		writeError(w, http.StatusForbidden, "FORBIDDEN", "sign out from Studio itself")
+		return
+	}
 	if cookie, err := r.Cookie(refreshCookie); err == nil {
 		_, _, _ = s.store.ConsumeRefreshToken(r.Context(), auth.RefreshHash(cookie.Value))
 	}
@@ -90,7 +115,7 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) clearRefreshCookie(w http.ResponseWriter) {
-	http.SetCookie(w, &http.Cookie{Name: refreshCookie, Path: "/api/auth", HttpOnly: true, Secure: s.config.SecureCookies, SameSite: http.SameSiteLaxMode, MaxAge: -1, Expires: time.Unix(1, 0)})
+	http.SetCookie(w, &http.Cookie{Name: refreshCookie, Path: "/api/auth", HttpOnly: true, Secure: s.config.SecureCookies, SameSite: http.SameSiteStrictMode, MaxAge: -1, Expires: time.Unix(1, 0)})
 }
 func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"user": identityFromContext(r.Context())})

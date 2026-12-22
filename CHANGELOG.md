@@ -7,6 +7,15 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
 
 ## Unreleased
 
+- Security: a page served from another localhost port is the same site as
+  Studio, so its browser sent the refresh cookie and could rotate it,
+  signing the user out. Refresh and logout now refuse a request whose
+  Origin is neither Core nor `ROWSET_STUDIO_ORIGIN`, before the token is
+  used, and the cookie is SameSite=Strict. The Studio dev proxy sends Core's
+  own origin.
+- SQL Server execution plans suggest missing indexes as `ix_<table>_<keys>`
+  (the prefix was `ix_dbaops_`); a name over SQL Server's 128 characters is
+  cut and ends in a short hash, so it still runs.
 - Studio's MongoDB editor runs findOne, countDocuments,
   estimatedDocumentCount, distinct, insertOne and insertMany, as the shell
   does; a count or distinct that matches nothing shows 0 or [] as mongosh
