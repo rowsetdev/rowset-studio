@@ -38,6 +38,7 @@ import MultiRunDialog from "./MultiRunDialog";
 import MultiRunPanel, { type MultiRunState } from "./MultiRunPanel";
 import { applyEvent, failOutcomes, initialOutcomes, scriptChanges, stopOutcomes, type MultiRunTarget, type TargetOutcome } from "./multiRun";
 import { mergeWorkspace, type WorkspaceDocument, type WorkspaceSnapshot, type WorkspaceTab } from "./workspace";
+import { runAllSummary } from "./runAllSummary";
 
 type BottomTab = "results" | "history" | "messages" | "plan" | "connections";
 
@@ -783,15 +784,16 @@ function EditorWorkspace({ snapshot, initial }: { snapshot: WorkspaceSnapshot; i
     catch (error) { setActiveMessage((error as Error).message, true); setBottomTab("messages"); return; }
     scripts.current[tabId] = true;
     const results: StatementResult[] = [];
-    let succeeded = 0, completed = 0;
+    // stoppedAt: the failed statement, or the one a cancel kept from running.
+    let succeeded = 0, completed = 0, stoppedAt = 0;
     patchRun(tabId, { results: [], activeResult: 0 });
     try {
       for (const statement of statements) {
-        if (!scripts.current[tabId]) break;
+        if (!scripts.current[tabId]) { stoppedAt = completed + 1; break; }
         delete lastOutcome.current[tabId];
         const ok = await execute(statement.sql, true);
         const outcome = lastOutcome.current[tabId];
-        if (!outcome || !mounted.current) break;
+        if (!outcome || !mounted.current) { stoppedAt = completed + 1; break; }
         completed++;
         if (outcome.status === "success") succeeded++;
         // One T-SQL batch may produce several result sets. Keep them all
@@ -800,12 +802,12 @@ function EditorWorkspace({ snapshot, initial }: { snapshot: WorkspaceSnapshot; i
           results.push(...[outcome.data, ...outcome.data.more].map(data => ({ sql: statement.sql, ...outcome, data })));
         } else results.push({ sql: statement.sql, ...outcome });
         patchRun(tabId, { results: [...results], activeResult: results.length - 1 });
-        if (!ok) break;
+        if (!ok) { stoppedAt = completed; break; }
       }
     } finally { delete scripts.current[tabId]; }
     if (!mounted.current || results.length === 0) return;
     const last = results[results.length - 1];
-    const summary = `${succeeded} of ${statements.length} statement(s) succeeded${completed < statements.length ? `; stopped at statement ${completed}` : ""}.`;
+    const summary = runAllSummary(succeeded, statements.length, stoppedAt);
     patchRun(tabId, { message: last.status === "success" ? summary : `${summary}\n${last.message}`, messageError: last.status === "error" });
   }
 

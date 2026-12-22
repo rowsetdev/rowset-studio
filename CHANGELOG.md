@@ -7,6 +7,8 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
 
 ## Unreleased
 
+- Run all statements: a cancelled run names the statement it did not get to;
+  before, "stopped at statement N" named the last one that finished.
 - Homebrew: `brew install rowsetdev/tap/rowset` on macOS and Linux. The
   release workflow checks that `scripts/homebrew-formula.sh` renders the
   formula; the tap rebuilds and tests it from each new release.
