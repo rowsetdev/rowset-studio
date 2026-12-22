@@ -86,7 +86,8 @@ test does not mean a skipped engine beneath it was validated.
 ## Open validation gaps
 
 - SQL Server needs a working x86_64 test environment.
-- The shell does not split GO scripts or collect every result set of a batch.
+- Closed after this report: the shell and `rowset query` split T-SQL scripts at
+  `GO` lines and print every result set of a batch (0.1.17).
 - TLS/mTLS was not validated live on all engines; the related general tests were
   skipped for lack of a certificate environment. The PostgreSQL SSH API check
   passed live.
