@@ -378,10 +378,40 @@ func classifyStatement(dialect Dialect, statement string) (Info, error) {
 	if writesOnlyToATableVariable(info) {
 		info.Kind = Session
 	}
-	if selectCreatesSomething(info) {
+	if selectCreatesSomething(info) || selectCallsAdminFunction(info) {
 		info.Kind, info.Command = DDL, DDL
 	}
 	return info, nil
+}
+
+// adminFunctions change the server rather than return rows: they end other
+// sessions, reload or rewrite the configuration, move the WAL, manage
+// replication slots, reset a sequence, or read and write server files.
+var adminFunctions = map[string]bool{
+	"pg_terminate_backend": true, "pg_cancel_backend": true, "pg_reload_conf": true, "pg_rotate_logfile": true,
+	"pg_switch_wal": true, "pg_switch_xlog": true, "pg_create_restore_point": true, "pg_promote": true,
+	"pg_wal_replay_pause": true, "pg_wal_replay_resume": true, "pg_start_backup": true, "pg_stop_backup": true,
+	"pg_backup_start": true, "pg_backup_stop": true, "pg_create_physical_replication_slot": true,
+	"pg_create_logical_replication_slot": true, "pg_drop_replication_slot": true, "pg_replication_origin_drop": true,
+	"set_config": true, "setval": true, "lo_import": true, "lo_export": true, "lo_unlink": true,
+	"pg_file_write": true, "pg_file_unlink": true, "pg_file_rename": true, "dblink_exec": true,
+	"load_extension": true,
+}
+
+// selectCallsAdminFunction reports a SELECT (or WITH ... SELECT) that calls
+// one of adminFunctions: SELECT pg_terminate_backend(pid) FROM
+// pg_stat_activity ends every session it reads, so it cannot pass as a read.
+// Only a name followed by "(" counts; a column of that name is still a read.
+func selectCallsAdminFunction(info Info) bool {
+	if info.Kind != Select {
+		return false
+	}
+	for index, token := range info.Tokens {
+		if index+1 < len(info.Tokens) && info.Tokens[index+1].Text == "(" && adminFunctions[token.Lower] {
+			return true
+		}
+	}
+	return false
 }
 
 // selectCreatesSomething reports a SELECT that writes instead of returning

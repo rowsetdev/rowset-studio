@@ -373,6 +373,43 @@ func TestSelectIntoIsAWrite(t *testing.T) {
 	}
 }
 
+// A SELECT that calls a server-administration function ends sessions,
+// reloads the configuration or writes server files: it is never a read, so
+// a read-only role cannot run it and the guardrail sees it as DDL. Ordinary
+// functions, and a column that merely shares such a name, stay reads.
+func TestSelectCallingAdminFunctionIsDDL(t *testing.T) {
+	for _, query := range []string{
+		"SELECT pg_terminate_backend(4242)",
+		"SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE state = 'active'",
+		"select PG_CATALOG.pg_reload_conf()",
+		"WITH victims AS (SELECT pid FROM pg_stat_activity) SELECT pg_terminate_backend(pid) FROM victims",
+		"SELECT set_config('log_statement', 'none', false)",
+		"SELECT setval('orders_id_seq', 1)",
+		"SELECT lo_export(16409, '/tmp/out.bin')",
+		"SELECT pg_drop_replication_slot('standby')",
+	} {
+		info, err := ParseDialect(DialectPostgres, query)
+		if err != nil || info.Kind != DDL || info.Command != DDL {
+			t.Fatalf("%q classified as %s/%s (err=%v)", query, info.Kind, info.Command, err)
+		}
+	}
+	sqlite, err := ParseDialect(DialectGeneric, "SELECT load_extension('evil')")
+	if err != nil || sqlite.Kind != DDL {
+		t.Fatalf("SQLite load_extension classified as %s (err=%v)", sqlite.Kind, err)
+	}
+	for _, query := range []string{
+		"SELECT pid, state, query FROM pg_stat_activity",
+		"SELECT count(*), max(created_at) FROM orders",
+		"SELECT pg_terminate_backend FROM audit_columns",
+		"SELECT 'pg_terminate_backend(1)'",
+	} {
+		info, err := ParseDialect(DialectPostgres, query)
+		if err != nil || info.Kind != Select {
+			t.Fatalf("%q classified as %s (err=%v)", query, info.Kind, err)
+		}
+	}
+}
+
 // Masking and row filters match on the table name, so a name outside ASCII
 // has to survive lexing whole.
 func TestNonASCIIIdentifiersStayWhole(t *testing.T) {

@@ -7,6 +7,12 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
 
 ## Unreleased
 
+- A SELECT that calls a server-administration function
+  (`pg_terminate_backend`, `pg_cancel_backend`, `pg_reload_conf`,
+  `set_config`, `setval`, `lo_export`, replication-slot and backup
+  functions, SQLite `load_extension`) is governed as DDL. It passed as a
+  read, so a read-only role could end other sessions with
+  `SELECT pg_terminate_backend(pid) FROM pg_stat_activity`.
 - `rowset query` and `rowsetsh` run a script statement by statement (SQL
   Server: batch by batch between `GO` lines), as Studio does, and show every
   result. On PostgreSQL a script with two SELECTs failed with "cannot insert
