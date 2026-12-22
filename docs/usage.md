@@ -78,8 +78,9 @@ below for exact limits.
   statements per connection. Its **Server diagnostics** section opens ready
   queries in a tab of their own. PostgreSQL, MySQL, MariaDB, SQL Server and
   ClickHouse: sessions and running queries, blocked and blocking sessions,
-  largest tables, dead rows and unused indexes (PostgreSQL), and cancel or
-  end a session by id. Elasticsearch: cluster health, index sizes, shards,
+  largest tables, dead rows and unused indexes (PostgreSQL), roles or
+  accounts with their privileges, and cancel or end a session by id.
+  Elasticsearch: cluster health, index sizes, shards,
   running searches and nodes. They run under the connection's policies;
   cancelling or ending a session is governed as DDL.
 - **Execution plans** — Explain draws the plan of a statement as a diagram

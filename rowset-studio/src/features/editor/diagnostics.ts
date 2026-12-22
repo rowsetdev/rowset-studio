@@ -4,7 +4,9 @@
 // space, and how to cancel or end a session. They are inserted into the
 // editor and run like any other query, so the connection's policies, roles
 // and audit apply to them; cancelling or ending a session is governed as
-// DDL. {{pid}} and {{id}} are query parameters the editor asks for.
+// DDL. {{pid}} and {{id}} are query parameters the editor asks for. Role
+// and privilege listings stand in for pgAdmin's Login/Group Roles and
+// Workbench's Users and Privileges.
 export interface DiagnosticSnippet { name: string; sql: string }
 
 const postgres: DiagnosticSnippet[] = [
@@ -54,6 +56,24 @@ JOIN pg_index AS i ON i.indexrelid = s.indexrelid
 WHERE s.idx_scan = 0 AND NOT i.indisunique AND NOT i.indisprimary
 ORDER BY pg_relation_size(s.indexrelid) DESC;`,
   },
+  {
+    name: "Roles and attributes",
+    sql: `SELECT r.rolname AS role_name, r.rolcanlogin AS can_login, r.rolsuper AS superuser, r.rolcreatedb AS create_db,
+       r.rolcreaterole AS create_role, r.rolreplication AS replication, r.rolbypassrls AS bypass_rls,
+       r.rolconnlimit AS connection_limit, r.rolvaliduntil AS valid_until,
+       ARRAY(SELECT g.rolname FROM pg_auth_members AS m JOIN pg_roles AS g ON g.oid = m.roleid WHERE m.member = r.oid ORDER BY 1) AS member_of
+FROM pg_roles AS r
+WHERE r.rolname !~ '^pg_'
+ORDER BY r.rolname;`,
+  },
+  {
+    name: "Table privileges",
+    sql: `SELECT grantee, table_schema, table_name, string_agg(privilege_type, ', ' ORDER BY privilege_type) AS privileges
+FROM information_schema.role_table_grants
+WHERE table_schema NOT IN ('pg_catalog', 'information_schema')
+GROUP BY grantee, table_schema, table_name
+ORDER BY table_schema, table_name, grantee;`,
+  },
   { name: "Cancel a session's query", sql: "SELECT pg_cancel_backend({{pid}});" },
   { name: "End a session", sql: "SELECT pg_terminate_backend({{pid}});" },
 ];
@@ -78,6 +98,31 @@ ORDER BY DATA_LENGTH + INDEX_LENGTH DESC
 LIMIT 50;`,
 };
 
+// information_schema privilege tables read the same on MySQL and MariaDB.
+// MySQL caps GROUP_CONCAT at 1,024 bytes by default and cuts root's list
+// short without an error, so it collects privileges with JSON_ARRAYAGG;
+// MariaDB's cap is 1 MB.
+function accountPrivileges(aggregate: (column: string) => string): DiagnosticSnippet[] {
+  return [
+    {
+      name: "Accounts and global privileges",
+      sql: `SELECT GRANTEE AS account, ${aggregate("PRIVILEGE_TYPE")} AS privileges, MAX(IS_GRANTABLE) AS can_grant
+FROM information_schema.USER_PRIVILEGES
+GROUP BY GRANTEE
+ORDER BY GRANTEE;`,
+    },
+    {
+      name: "Database privileges",
+      sql: `SELECT GRANTEE AS account, TABLE_SCHEMA AS database_name, ${aggregate("PRIVILEGE_TYPE")} AS privileges
+FROM information_schema.SCHEMA_PRIVILEGES
+GROUP BY GRANTEE, TABLE_SCHEMA
+ORDER BY TABLE_SCHEMA, GRANTEE;`,
+    },
+  ];
+}
+const mysqlPrivileges = accountPrivileges(column => `JSON_ARRAYAGG(${column})`);
+const mariadbPrivileges = accountPrivileges(column => `GROUP_CONCAT(${column} ORDER BY ${column} SEPARATOR ', ')`);
+
 const mysqlKill: DiagnosticSnippet[] = [
   { name: "Cancel a session's query", sql: "KILL QUERY {{id}};" },
   { name: "End a session", sql: "KILL {{id}};" },
@@ -92,6 +137,7 @@ FROM sys.innodb_lock_waits
 ORDER BY wait_age_secs DESC;`,
   },
   mysqlTables,
+  ...mysqlPrivileges,
   ...mysqlKill,
 ];
 
@@ -108,6 +154,7 @@ JOIN information_schema.INNODB_TRX AS blocking ON blocking.trx_id = w.blocking_t
 ORDER BY waiting_seconds DESC;`,
   },
   mysqlTables,
+  ...mariadbPrivileges,
   ...mysqlKill,
 ];
 
@@ -143,6 +190,27 @@ JOIN sys.schemas AS sc ON sc.schema_id = tb.schema_id
 GROUP BY sc.name, tb.name
 ORDER BY reserved_mb DESC;`,
   },
+  {
+    name: "Logins and server roles",
+    sql: `SELECT p.name AS login_name, p.type_desc, p.is_disabled, p.create_date,
+       STRING_AGG(r.name, ', ') AS server_roles
+FROM sys.server_principals AS p
+LEFT JOIN sys.server_role_members AS m ON m.member_principal_id = p.principal_id
+LEFT JOIN sys.server_principals AS r ON r.principal_id = m.role_principal_id
+WHERE p.type IN ('S', 'U', 'G', 'E', 'X') AND p.name NOT LIKE '##%'
+GROUP BY p.name, p.type_desc, p.is_disabled, p.create_date
+ORDER BY p.name;`,
+  },
+  {
+    name: "Database users and roles",
+    sql: `SELECT u.name AS user_name, u.type_desc, u.default_schema_name, STRING_AGG(r.name, ', ') AS database_roles
+FROM sys.database_principals AS u
+LEFT JOIN sys.database_role_members AS m ON m.member_principal_id = u.principal_id
+LEFT JOIN sys.database_principals AS r ON r.principal_id = m.role_principal_id
+WHERE u.type IN ('S', 'U', 'G', 'E', 'X') AND u.name NOT IN ('guest', 'INFORMATION_SCHEMA', 'sys') AND u.name NOT LIKE '##%'
+GROUP BY u.name, u.type_desc, u.default_schema_name
+ORDER BY u.name;`,
+  },
   { name: "End a session", sql: "KILL {{id}};" },
 ];
 
@@ -161,6 +229,12 @@ WHERE active
 GROUP BY database, table
 ORDER BY sum(bytes_on_disk) DESC
 LIMIT 50;`,
+  },
+  {
+    name: "Users and grants",
+    sql: `SELECT user_name, role_name, access_type, database, table, column, is_partial_revoke, grant_option
+FROM system.grants
+ORDER BY user_name, role_name, access_type;`,
   },
 ];
 

@@ -35,3 +35,16 @@ test("Elasticsearch diagnostics are Dev Tools GET requests", () => {
     assert.match(request?.path ?? "", /^\/_/, snippet.name);
   }
 });
+
+test("SQL server engines list roles or accounts and their privileges", () => {
+  for (const [engine, names] of Object.entries({
+    postgres: ["Roles and attributes", "Table privileges"],
+    mysql: ["Accounts and global privileges", "Database privileges"],
+    mariadb: ["Accounts and global privileges", "Database privileges"],
+    sqlserver: ["Logins and server roles", "Database users and roles"],
+    clickhouse: ["Users and grants"],
+  })) {
+    const listed = diagnosticSnippets(engine).map((item) => item.name);
+    for (const name of names) assert.ok(listed.includes(name), `${engine}: ${name}`);
+  }
+});

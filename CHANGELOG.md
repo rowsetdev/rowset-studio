@@ -7,6 +7,11 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
 
 ## Unreleased
 
+- Server diagnostics: roles and privileges, as pgAdmin's Login/Group Roles
+  and Workbench's Users and Privileges show them. PostgreSQL roles with
+  attributes and memberships and table privileges; MySQL and MariaDB
+  accounts with global and database privileges; SQL Server logins with
+  server roles and database users with roles; ClickHouse grants.
 - Cassandra: a connection with TLS on against a node without TLS now says
   the server does not speak TLS and to set the TLS mode to disable, like
   MongoDB and Elasticsearch, instead of only "first record does not look
