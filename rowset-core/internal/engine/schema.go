@@ -73,7 +73,8 @@ func (m *Manager) Databases(ctx context.Context, connection Connection) ([]strin
 
 func (m *Manager) Schema(ctx context.Context, connection Connection) (Schema, error) {
 	if connection.Engine == "mongodb" {
-		return mongoSchema(ctx, connection)
+		schema, err := mongoSchema(ctx, connection)
+		return schema, mongoTLSHint(connection, err)
 	}
 	if connection.Engine == "redis" || connection.Engine == "valkey" {
 		return redisSchema(ctx, connection)

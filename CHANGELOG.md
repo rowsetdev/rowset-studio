@@ -7,6 +7,10 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
 
 ## Unreleased
 
+- MongoDB: a connection with TLS on (the default) to a server without TLS
+  failed after 10 seconds with only "server selection error … Last error:
+  EOF"; the error now says the server closed the TLS handshake and to set
+  the TLS mode to disable if it runs without TLS.
 - PostgreSQL materialized views were missing from the schema browser and
   completion (information_schema has no columns for them), and Show DDL
   gave CREATE OR REPLACE VIEW, which would recreate one as a plain view.
