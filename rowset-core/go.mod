@@ -1,6 +1,6 @@
 module github.com/rowsetdev/rowset-studio/rowset-core
 
-go 1.26.0
+go 1.26.12
 
 require (
 	github.com/ClickHouse/clickhouse-go/v2 v2.48.0
@@ -17,6 +17,7 @@ require (
 	github.com/microsoft/go-mssqldb v1.10.0
 	github.com/muesli/termenv v0.16.0
 	github.com/redis/go-redis/v9 v9.22.0
+	github.com/zalando/go-keyring v0.2.9
 	go.mongodb.org/mongo-driver/v2 v2.9.1
 	golang.org/x/crypto v0.56.0
 	golang.org/x/sys v0.47.0
@@ -87,7 +88,6 @@ require (
 	github.com/xdg-go/stringprep v1.0.4 // indirect
 	github.com/xo/terminfo v0.0.0-20220910002029-abceb7e1c41e // indirect
 	github.com/youmark/pkcs8 v0.0.0-20240726163527-a2c0da244d78 // indirect
-	github.com/zalando/go-keyring v0.2.9 // indirect
 	github.com/zeebo/xxh3 v1.1.0 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.1 // indirect
 	go.opentelemetry.io/otel v1.44.0 // indirect

@@ -464,7 +464,7 @@ release workflow, which tests, builds and publishes the assets.
 
 ## Build requirements
 
-- Go 1.26
+- Go 1.26.12 or later
 - Node.js with npm (install Studio dependencies with `npm ci` in
   `rowset-studio`)
 - For the macOS app: Xcode command-line tools (`swiftc`, `codesign`)

@@ -24,7 +24,7 @@ tag was pushed but whose release build failed on Windows.
 - Dependencies: govulncheck found five known vulnerabilities in code Core
   calls (brotli and zstd decompression, x/text, two SSH denial-of-service
   issues in x/crypto); brotli, klauspost/compress, x/text and x/crypto are
-  upgraded and the scan is clean. Core now needs Go 1.26. CI runs
+  upgraded and the scan is clean. CI runs
   govulncheck on every change.
 - Security: a page served from another localhost port is the same site as
   Studio, so its browser sent the refresh cookie and could rotate it,
@@ -250,6 +250,11 @@ tag was pushed but whose release build failed on Windows.
 - A panic in a database driver or an extension hook during a multi-connection
   run or a scheduled query fails only that statement or run (see 0.1.16).
 - The shell shows the scrollback notice for an output line over 2 MiB (see 0.1.16).
+- Show DDL for a Cassandra table created a moment ago waits briefly for
+  the driver's schema refresh instead of reporting "object not found".
+- Core needs Go 1.26.12, the first 1.26 release without the known standard
+  library vulnerabilities in net/http, crypto/tls and crypto/x509 that
+  govulncheck reports for earlier ones; release builds use it.
 - Release builds: the Windows build pins MSYS2's gcc 16.2.0-4, because later
   MSYS2 gcc builds cannot link the prebuilt DuckDB library. A manual run of the
   release workflow now builds and verifies every asset without publishing.

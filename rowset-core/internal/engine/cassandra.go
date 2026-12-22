@@ -532,13 +532,25 @@ func cassandraDDL(ctx context.Context, connection Connection, kind, keyspace, na
 		return "", err
 	}
 	defer cleanup()
-	metadata, err := session.KeyspaceMetadata(keyspace)
-	if err != nil {
-		return "", err
-	}
-	table := metadata.Tables[name]
-	if table == nil {
-		return "", errors.New("object not found")
+	// The driver refreshes its schema cache after a schema change event, so a
+	// table created a moment ago can be missing for a short while.
+	var table *gocql.TableMetadata
+	for attempt := 0; ; attempt++ {
+		metadata, err := session.KeyspaceMetadata(keyspace)
+		if err != nil {
+			return "", err
+		}
+		if table = metadata.Tables[name]; table != nil {
+			break
+		}
+		if attempt == 10 {
+			return "", errors.New("object not found")
+		}
+		select {
+		case <-ctx.Done():
+			return "", ctx.Err()
+		case <-time.After(200 * time.Millisecond):
+		}
 	}
 	quote := func(value string) string { return `"` + strings.ReplaceAll(value, `"`, `""`) + `"` }
 	columns := make([]string, 0, len(table.OrderedColumns)+1)
