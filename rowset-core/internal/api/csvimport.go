@@ -562,8 +562,11 @@ func quoteSQLIdentifier(engineName, name string) string {
 // it to the column type as it would a typed value.
 func importLiteral(engine, value string) string {
 	engine = strings.ToLower(engine)
-	if engine == "mysql" || engine == "mariadb" {
-		value = strings.ReplaceAll(value, `\`, `\\`)
+	if (engine == "mysql" || engine == "mariadb") && strings.Contains(value, `\`) {
+		// Whether '\' escapes depends on the server's NO_BACKSLASH_ESCAPES
+		// mode, so doubling it stored two backslashes on such a server. A
+		// hex literal with a character set reads the same in either mode.
+		return "_utf8mb4 X'" + hex.EncodeToString([]byte(value)) + "'"
 	}
 	value = strings.ReplaceAll(value, "'", "''")
 	if engine == "mssql" || engine == "sqlserver" {

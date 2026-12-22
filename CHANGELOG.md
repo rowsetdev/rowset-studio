@@ -17,6 +17,15 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
   its result sets were discarded.
 - MySQL and MariaDB scheduled events appear in the schema browser under
   Events, with their `SHOW CREATE EVENT` definition.
+- SQL Server: Show DDL found nothing for a table, view or sequence whose
+  name is outside the server's code page (müşteri_表); the lookups now use
+  N'…' literals.
+- MySQL and MariaDB: a backslash in a CSV import, a row-backup restore or a
+  grid edit was stored twice on a server running with NO_BACKSLASH_ESCAPES.
+  Such values are now written as hex literals, which read the same in every
+  sql_mode.
+- A panic in a background node health check is logged and marks the node
+  unreachable instead of stopping Core.
 - Elasticsearch: Kibana Dev Tools requests (`GET /orders/_search`, `POST
   /_bulk`, `POST /orders/_update/7`, `PUT /orders/_mapping`, `POST /_sql`,
   `GET /_cat/indices`) run in the shell and in Studio's editor under the

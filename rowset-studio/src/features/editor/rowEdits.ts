@@ -45,7 +45,11 @@ export function sqlLiteral(engine: string, value: unknown, type?: string): strin
   if (typeof value === "boolean") return engine === "postgres" ? (value ? "TRUE" : "FALSE") : value ? "1" : "0";
   if (typeof value === "number" && Number.isFinite(value)) return String(value);
   let text = typeof value === "object" ? JSON.stringify(value) : String(value);
-  if (engine === "mysql" || engine === "mariadb") text = text.replaceAll("\\", "\\\\");
+  // Whether "\\" escapes in a MySQL literal depends on NO_BACKSLASH_ESCAPES;
+  // a hex literal with a character set reads the same in either mode.
+  if ((engine === "mysql" || engine === "mariadb") && text.includes("\\")) {
+    return `_utf8mb4 X'${[...new TextEncoder().encode(text)].map(byte => byte.toString(16).padStart(2, "0")).join("")}'`;
+  }
   text = text.replaceAll("'", "''");
   return engine === "mssql" || engine === "sqlserver" ? `N'${text}'` : `'${text}'`;
 }

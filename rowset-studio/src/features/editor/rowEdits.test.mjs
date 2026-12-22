@@ -30,7 +30,9 @@ test("builds one UPDATE per changed row with quoted names and literals", () => {
 });
 
 test("literals follow each engine's rules", () => {
-  assert.equal(sqlLiteral("mysql", "a\\b'c"), "'a\\\\b''c'");
+  // A backslash reads differently under NO_BACKSLASH_ESCAPES; hex does not.
+  assert.equal(sqlLiteral("mysql", "a\\b'c"), "_utf8mb4 X'615c622763'");
+  assert.equal(sqlLiteral("mariadb", "O'Neil"), "'O''Neil'");
   assert.equal(sqlLiteral("mssql", "Ş"), "N'Ş'");
   assert.equal(sqlLiteral("postgres", true), "TRUE");
   assert.equal(sqlLiteral("mariadb", false), "0");
@@ -46,7 +48,7 @@ test("binary cells are written as hex literals", () => {
   assert.deepEqual(updateStatements("mssql", target, edit, ["INT", "VARBINARY"]), ["UPDATE [files] SET [data] = 0x00ff WHERE [id] = 1"]);
   assert.deepEqual(updateStatements("postgres", target, edit, ["INT4", "BYTEA"]), ["UPDATE \"files\" SET \"data\" = '\\x00ff' WHERE \"id\" = 1"]);
   // Text that merely looks like hex stays text.
-  assert.deepEqual(updateStatements("mysql", target, edit, ["INT", "VARCHAR"]), ["UPDATE `files` SET `data` = '\\\\x00ff' WHERE `id` = 1"]);
+  assert.deepEqual(updateStatements("mysql", target, edit, ["INT", "VARCHAR"]), ["UPDATE `files` SET `data` = _utf8mb4 X'5c7830306666' WHERE `id` = 1"]);
 });
 
 test("new rows become INSERTs and marked rows become DELETEs", () => {

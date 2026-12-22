@@ -16,8 +16,9 @@ import (
 func TestImportLiteralsAndDelimiters(t *testing.T) {
 	for _, test := range []struct{ engine, value, want string }{
 		{"postgres", "O'Neil", "'O''Neil'"},
-		{"mysql", `a\b'c`, `'a\\b''c'`},
-		{"mariadb", `x\`, `'x\\'`},
+		{"mysql", `a\b'c`, `_utf8mb4 X'615c622763'`},
+		{"mariadb", `x\`, `_utf8mb4 X'785c'`},
+		{"mysql", "O'Neil", "'O''Neil'"},
 		{"mssql", "Şule", "N'Şule'"},
 	} {
 		if got := importLiteral(test.engine, test.value); got != test.want {
