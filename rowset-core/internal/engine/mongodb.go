@@ -25,9 +25,17 @@ func (d mongoSSHDialer) DialContext(ctx context.Context, network, addr string) (
 	return tunnelDial(ctx, d.client, network, addr)
 }
 
-// mongoClient opens a client and returns the cleanup that closes it and its
-// SSH tunnel, if any. Every caller must defer the cleanup.
+// mongoClient returns the connection's shared client (see mongoClients)
+// and the release every caller must defer.
 func mongoClient(ctx context.Context, connection Connection) (*mongo.Client, func(), error) {
+	return mongoClients.checkout(poolKey(connection), func() (*mongo.Client, *ssh.Client, error) {
+		return openMongoClient(ctx, connection)
+	})
+}
+
+// openMongoClient builds a driver client and, when configured, the SSH
+// tunnel it dials through.
+func openMongoClient(ctx context.Context, connection Connection) (*mongo.Client, *ssh.Client, error) {
 	tls, err := tlsConfig(connection.TLS, connection.Host)
 	if err != nil {
 		return nil, nil, err
@@ -54,13 +62,7 @@ func mongoClient(ctx context.Context, connection Connection) (*mongo.Client, fun
 		}
 		return nil, nil, err
 	}
-	cleanup := func() {
-		closeMongo(client)
-		if tunnel != nil {
-			_ = tunnel.Close()
-		}
-	}
-	return client, cleanup, nil
+	return client, tunnel, nil
 }
 func closeMongo(client *mongo.Client) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

@@ -213,6 +213,7 @@ func (m *Manager) Invalidate(connectionID string) error {
 		return nil
 	}
 	m.InvalidateSchema(connectionID)
+	mongoClients.invalidate(connectionID)
 	m.mu.Lock()
 	prefix := connectionID + "|"
 	var pools []*sql.DB
