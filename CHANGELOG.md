@@ -7,6 +7,10 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
 
 ## Unreleased
 
+- Result grid: a Copy menu copies the rows shown as TSV (pastes into a
+  spreadsheet as cells), a Markdown table, CSV, JSON or, on SQL engines,
+  INSERT statements into the result's table, like TablePlus and DataGrip's
+  Copy as. Only one cell could be copied before.
 - A script whose last statement was followed by a comment
   (`SELECT 1;` then `-- note`) was refused as unclassifiable SQL: the
   comment counted as a statement of its own. On SQL Server, where the

@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Dropdown } from "../../components/Dropdown";
 import { Icon } from "../../components/Icon";
 import { dismissesMenu } from "../../components/menuDismiss";
+import { useMenuPortalStyle } from "../../components/menuPortal";
 import { useConnections } from "../connections/useConnections";
 import type { Connection } from "../connections/api";
 import { listDatabases } from "./api";
@@ -296,32 +297,6 @@ function CommitModeSwitch({ manual, open, aborted, pending, disabled, onChange }
       </button>
     </span>
   );
-}
-
-// Small toolbar menus render into a body-level portal at a viewport-clamped
-// fixed position, rather than a plain `absolute` child - the toolbar sits in
-// a narrow, overflow-hidden pane, and an absolute menu gets sliced off by
-// that pane's edge instead of just running out of window.
-function useMenuPortalStyle(open: boolean, container: React.RefObject<HTMLDivElement | null>, width: number): React.CSSProperties {
-  const [style, setStyle] = useState<React.CSSProperties>({});
-  useEffect(() => {
-    if (!open) return;
-    function position() {
-      const rect = container.current?.getBoundingClientRect();
-      if (!rect) return;
-      const viewportPadding = 8;
-      const left = Math.min(Math.max(viewportPadding, rect.right - width), window.innerWidth - width - viewportPadding);
-      setStyle({ position: "fixed", top: rect.bottom + 4, left, width });
-    }
-    position();
-    window.addEventListener("resize", position);
-    window.addEventListener("scroll", position, true);
-    return () => {
-      window.removeEventListener("resize", position);
-      window.removeEventListener("scroll", position, true);
-    };
-  }, [open, container, width]);
-  return style;
 }
 
 function MoreMenu({ items }: { items: { label: string; hint?: string; disabled?: boolean; checked?: boolean; onSelect: () => void }[] }) {

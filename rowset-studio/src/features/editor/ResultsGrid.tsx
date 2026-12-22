@@ -6,7 +6,10 @@ import { QueryResult } from "./api";
 import { deleteStatements, editTarget, insertStatements, updateStatements, type EditTarget } from "./rowEdits";
 import SqlCode from "./SqlCode";
 import { colorizeJson } from "./monacoSetup";
-import { resultCSV, resultJSON } from "./resultExport";
+import { insertTarget, resultCSV, resultInserts, resultJSON, resultMarkdown, resultTSV } from "./resultExport";
+import { createPortal } from "react-dom";
+import { dismissesMenu } from "../../components/menuDismiss";
+import { useMenuPortalStyle } from "../../components/menuPortal";
 import { filteredIndexes, type ResultFilter, type FilterOperator } from "./resultFilter";
 import { autoColumnWidths, densities, densityOrder, formatXml, gridWindow, isXmlColumn, type GridDensity } from "./gridLayout";
 import { gridDensity, setGridDensity } from "../../lib/preferences";
@@ -183,6 +186,7 @@ function ResultsGrid({ result, editing, engine, onFilteredCount, onExportParquet
             <Icon name={density === "comfortable" ? "text" : "grid"} size={12} />
             {densities[density].label}
           </button>
+          <CopyMenu result={visibleResult} engine={engine} />
           <ExportButton result={visibleResult} kind="csv" />
           <ExportButton result={visibleResult} kind="json" />
           {onExportParquet && <ParquetExport onExport={onExportParquet} />}
@@ -596,6 +600,65 @@ function ParquetExport({ onExport }: { onExport: () => Promise<void> }) {
         {pending ? "Exporting…" : "Parquet"}
       </button>
     </>
+  );
+}
+
+const SQL_ENGINES = new Set(["postgres", "postgresql", "mysql", "mariadb", "mssql", "sqlserver", "sqlite", "duckdb", "cockroachdb", "clickhouse"]);
+
+// "Copy as" for the rows shown (filters and sort applied), as TablePlus and
+// DataGrip offer it: TSV pastes into spreadsheets as cells, Markdown into
+// tickets, INSERTs into another database.
+function CopyMenu({ result, engine }: { result: QueryResult; engine?: string }) {
+  const [open, setOpen] = useState(false);
+  const [status, setStatus] = useState("");
+  const container = useRef<HTMLDivElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const style = useMenuPortalStyle(open, container, 250);
+  useEffect(() => {
+    if (!open) return;
+    const close = (event: MouseEvent | KeyboardEvent) => {
+      if (event instanceof KeyboardEvent ? event.key === "Escape" : dismissesMenu(event.target as Node, [container.current, menu.current])) setOpen(false);
+    };
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", close);
+    return () => { document.removeEventListener("mousedown", close); document.removeEventListener("keydown", close); };
+  }, [open]);
+  useEffect(() => {
+    if (!status) return;
+    const timer = setTimeout(() => setStatus(""), 2500);
+    return () => clearTimeout(timer);
+  }, [status]);
+  const rows = result.rows.length;
+  const target = insertTarget(result);
+  const items = [
+    { label: "Copy as TSV", hint: "Pastes into Excel, Numbers or Sheets as cells", text: () => resultTSV(result) },
+    { label: "Copy as Markdown table", text: () => resultMarkdown(result) },
+    { label: "Copy as CSV", text: () => resultCSV(result) },
+    { label: "Copy as JSON", text: () => resultJSON(result) },
+    ...(engine && SQL_ENGINES.has(engine) ? [{ label: "Copy as INSERT statements", hint: target ? `Into ${[target.schema, target.table].filter(Boolean).join(".")}` : "Into my_table: rename it before running", text: () => resultInserts(engine, result) }] : []),
+  ];
+  const copy = (text: string) => {
+    setOpen(false);
+    void navigator.clipboard.writeText(text).then(() => setStatus(`Copied ${rows} row${rows === 1 ? "" : "s"}`), () => setStatus("Clipboard unavailable"));
+  };
+  return (
+    <div ref={container} className="relative">
+      <button type="button" aria-haspopup="menu" aria-expanded={open} disabled={!result.columns.length} title="Copy the rows shown" onClick={() => setOpen(value => !value)} className="flex h-6 items-center gap-1 rounded border border-slate-200 bg-white px-2 font-medium text-slate-600 transition hover:bg-slate-50 hover:text-slate-900 disabled:opacity-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800">
+        <Icon name={status.startsWith("Copied") ? "check" : "copy"} size={12} />
+        <span aria-live="polite">{status || "Copy"}</span>
+      </button>
+      {open && createPortal(
+        <div ref={menu} role="menu" style={style} className="z-30 rounded-md border border-slate-200 bg-white py-1 text-[12px] shadow-lg dark:border-slate-800 dark:bg-slate-900">
+          {items.map(item => (
+            <button key={item.label} role="menuitem" type="button" onClick={() => copy(item.text())} className="block w-full px-3 py-1.5 text-left text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800">
+              {item.label}
+              {item.hint && <span className="block text-[10px] text-slate-400">{item.hint}</span>}
+            </button>
+          ))}
+        </div>,
+        document.body
+      )}
+    </div>
   );
 }
 

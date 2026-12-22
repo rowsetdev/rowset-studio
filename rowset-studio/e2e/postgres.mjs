@@ -116,6 +116,13 @@ try {
   await page.getByRole("button", { name: /^Run/ }).first().click();
   assert.ok((await diagnostics).ok());
   await page.getByText("index_size", { exact: true }).first().waitFor();
+  // Copy as Markdown takes the rows shown, ready for a ticket.
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: base });
+  await page.getByRole("button", { name: "Copy", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Copy as Markdown table", exact: true }).click();
+  await page.getByRole("button", { name: /^Copied \d+ rows?$/ }).waitFor();
+  const markdown = await page.evaluate(() => navigator.clipboard.readText());
+  assert.match(markdown, /^\| schema_name \| table_name \| estimated_rows \| total_size \| data_size \| index_size \|\n(\| --- ){6}\|\n\| public \| browser_probe \| /m);
 
   // Management uses the same metadata and query path as the editor.
   docker("exec", pgName, "psql", "-U", "postgres", "-d", "rowset_e2e", "-v", "ON_ERROR_STOP=1", "-c", "CREATE INDEX browser_probe_idx ON browser_probe(label DESC) INCLUDE(id) WHERE label IS NOT NULL;");
@@ -240,7 +247,7 @@ try {
   await search.press("Escape");
   assert.equal(await readonlyBranch.getByRole("button", { name: "public.browser_probe", exact: true }).count(), 0, "clearing search should restore the collapsed database");
   assert.equal(unopenedMetadataRequests, 0, "the explorer connected to an unopened saved connection");
-  console.log("PostgreSQL browser E2E passed: grid edit, cancel/recover, reconnect, maintenance VACUUM, index and table/column SQL drafts, read-only controls, collapsed-tree search and no unopened connections");
+  console.log("PostgreSQL browser E2E passed: grid edit, cancel/recover, reconnect, copy as Markdown, maintenance VACUUM, index and table/column SQL drafts, read-only controls, collapsed-tree search and no unopened connections");
 } finally {
   await browser?.close();
   await stopDesktop();

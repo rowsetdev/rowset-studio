@@ -379,6 +379,11 @@ transactions on supported engines, document and key editing, notebooks,
 and scheduled queries. For scripting, use `rowset query --format json`
 or `--format csv`.
 
+The result grid's Copy menu copies the rows shown (with its filters and
+sort) as TSV, which pastes into Excel, Numbers or Google Sheets as cells, as
+a Markdown table, CSV or JSON, and on SQL engines as INSERT statements into
+the result's table (or `my_table` to rename when the result joins tables).
+
 Data lives in `Rowset/Community` under the user configuration directory
 (`~/Library/Application Support` on macOS, `%AppData%` on Windows,
 `~/.config` on Linux). Set `ROWSET_DESKTOP_DIR` to use another directory, for
