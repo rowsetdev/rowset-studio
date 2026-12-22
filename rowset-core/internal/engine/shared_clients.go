@@ -6,11 +6,13 @@ import (
 	"time"
 
 	"github.com/gocql/gocql"
+	goredis "github.com/redis/go-redis/v9"
 	"golang.org/x/crypto/ssh"
 )
 
 // sharedClients keeps one driver client per saved connection for the
-// engines without database/sql (MongoDB, Cassandra), as database/sql keeps
+// engines without database/sql (MongoDB, Cassandra, Redis/Valkey,
+// Elasticsearch), as database/sql keeps
 // a pool per SQL connection. A client opens its own connections, negotiates
 // TLS and authenticates; doing that for every request costs several round
 // trips (and an SSH handshake through a tunnel) each time. The key starts
@@ -39,13 +41,17 @@ func newSharedClients[T any](close func(T)) *sharedClients[T] {
 }
 
 var (
-	mongoClients     = newSharedClients(closeMongo)
-	cassandraClients = newSharedClients(func(session *gocql.Session) { session.Close() })
+	mongoClients         = newSharedClients(closeMongo)
+	cassandraClients     = newSharedClients(func(session *gocql.Session) { session.Close() })
+	redisClients         = newSharedClients(func(client *goredis.Client) { _ = client.Close() })
+	elasticsearchClients = newSharedClients(func(shared *sharedElasticsearch) { shared.transport.CloseIdleConnections() })
 )
 
 func invalidateSharedClients(connectionID string) {
 	mongoClients.invalidate(connectionID)
 	cassandraClients.invalidate(connectionID)
+	redisClients.invalidate(connectionID)
+	elasticsearchClients.invalidate(connectionID)
 }
 
 func (c *sharedClients[T]) closeEntry(e *sharedClient[T]) {

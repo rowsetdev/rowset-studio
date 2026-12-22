@@ -19,7 +19,17 @@ import (
 
 // redisClient opens a client and returns the cleanup that closes it and its
 // SSH tunnel, if any. Every caller must defer the cleanup.
+// redisClient returns the connection's shared client (see sharedClients)
+// and the release every caller must defer. Rowset runs no command that
+// changes connection state (SELECT, MULTI, CLIENT, blocking reads), so one
+// pooled client serves every request.
 func redisClient(ctx context.Context, connection Connection) (*goredis.Client, func(), error) {
+	return redisClients.checkout(poolKey(connection), func() (*goredis.Client, *ssh.Client, error) {
+		return openRedisClient(ctx, connection)
+	})
+}
+
+func openRedisClient(ctx context.Context, connection Connection) (*goredis.Client, *ssh.Client, error) {
 	db := 0
 	if strings.TrimSpace(connection.Database) != "" {
 		parsed, err := strconv.Atoi(strings.TrimSpace(connection.Database))
@@ -55,14 +65,7 @@ func redisClient(ctx context.Context, connection Connection) (*goredis.Client, f
 		}
 	}
 	opts.Dialer = redisDialer(dial, tlsCfg)
-	client := goredis.NewClient(opts)
-	cleanup := func() {
-		_ = client.Close()
-		if tunnel != nil {
-			_ = tunnel.Close()
-		}
-	}
-	return client, cleanup, nil
+	return goredis.NewClient(opts), tunnel, nil
 }
 
 const redisDialTimeout = 10 * time.Second

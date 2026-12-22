@@ -7,8 +7,9 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
 
 ## Unreleased
 
-- MongoDB and Cassandra: Core keeps one driver client (Cassandra: one
-  session per keyspace) per connection instead of connecting, negotiating
+- MongoDB, Cassandra, Redis/Valkey and Elasticsearch: Core keeps one
+  driver client (Cassandra: one session per keyspace) per connection
+  instead of connecting, negotiating
   TLS and authenticating (and opening an SSH tunnel) for every request.
   Locally a MongoDB find with authentication went from 5.7 ms to 0.9 ms
   and a Cassandra request saves the 23 ms of building a session; over a

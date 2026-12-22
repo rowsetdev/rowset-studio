@@ -23,7 +23,25 @@ import (
 // defer the cleanup. Each HTTP request the client makes opens a fresh
 // connection through the tunnel (not a driver-level ssh.Client leak, since
 // the tunnel is only closed once the whole call finishes).
+// elasticsearchClient returns the connection's shared client (see
+// sharedClients), whose transport keeps HTTP connections alive between
+// requests, and the release every caller must defer.
 func elasticsearchClient(ctx context.Context, connection Connection) (*elasticsearch.Client, func(), error) {
+	shared, release, err := elasticsearchClients.checkout(poolKey(connection), func() (*sharedElasticsearch, *ssh.Client, error) {
+		return openElasticsearchClient(ctx, connection)
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	return shared.client, release, nil
+}
+
+type sharedElasticsearch struct {
+	client    *elasticsearch.Client
+	transport *http.Transport
+}
+
+func openElasticsearchClient(ctx context.Context, connection Connection) (*sharedElasticsearch, *ssh.Client, error) {
 	scheme := "http"
 	var tlsCfg *tls.Config
 	if connection.TLS.Mode != TLSDisable && connection.TLS.Mode != "" {
@@ -61,13 +79,7 @@ func elasticsearchClient(ctx context.Context, connection Connection) (*elasticse
 		}
 		return nil, nil, err
 	}
-	cleanup := func() {
-		transport.CloseIdleConnections()
-		if tunnel != nil {
-			_ = tunnel.Close()
-		}
-	}
-	return client, cleanup, nil
+	return &sharedElasticsearch{client: client, transport: transport}, tunnel, nil
 }
 
 func esRequest(ctx context.Context, client *elasticsearch.Client, res *esapi.Response, err error) (map[string]any, error) {
