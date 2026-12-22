@@ -1,4 +1,4 @@
-/* global process, setTimeout, console, fetch, document */
+/* global process, setTimeout, console, fetch, document, navigator */
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
