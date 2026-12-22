@@ -308,6 +308,11 @@ func classifyStatement(dialect Dialect, statement string) (Info, error) {
 		info.Kind = Insert
 	case "update", "merge":
 		info.Kind = Update
+		if updatesStatistics(dialect, tokens) {
+			// SQL Server's UPDATE STATISTICS rebuilds optimizer statistics,
+			// like ANALYZE: maintenance DDL, not a row update without WHERE.
+			info.Kind, info.Command = DDL, DDL
+		}
 	case "delete":
 		info.Kind = Delete
 	case "drop":
@@ -790,6 +795,20 @@ func classifyBlock(info *Info) {
 			info.Kind, info.Command = kind, kind
 		}
 	}
+}
+
+// updatesStatistics is SQL Server's UPDATE STATISTICS table. An UPDATE of a
+// table named statistics has a SET clause, so it stays an update.
+func updatesStatistics(dialect Dialect, tokens []Token) bool {
+	if dialect != DialectMSSQL && dialect != DialectGeneric || len(tokens) < 3 || tokens[0].Lower != "update" || tokens[1].Lower != "statistics" {
+		return false
+	}
+	for _, token := range tokens[2:] {
+		if token.keyword("set") {
+			return false
+		}
+	}
+	return true
 }
 
 func tokenKind(value string) (Kind, bool) {

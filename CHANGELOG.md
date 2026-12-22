@@ -7,6 +7,18 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
 
 ## Unreleased
 
+- Schema browser: Maintenance script on a table opens the engine's
+  maintenance statements in a new tab (PostgreSQL VACUUM/ANALYZE/REINDEX,
+  MySQL and MariaDB ANALYZE/CHECK/OPTIMIZE TABLE, SQL Server UPDATE
+  STATISTICS and index rebuild, SQLite, ClickHouse OPTIMIZE FINAL), the
+  usual one live and heavy ones commented out.
+- MySQL and MariaDB: ANALYZE, CHECK, CHECKSUM, OPTIMIZE and REPAIR TABLE ran
+  as commands, so their Table/Op/Msg_type/Msg_text rows (where CHECK TABLE
+  reports corruption) were thrown away; they now show as a result.
+- A script that starts with a comment (`-- note` then `EXEC dbo.report`,
+  `CALL p()` or `SHOW …`) ran as a command and lost its result rows.
+- SQL Server: `UPDATE STATISTICS t` was governed as an UPDATE without WHERE;
+  it is now maintenance DDL like ALTER INDEX … REBUILD.
 - Elasticsearch: the schema browser listed an object or nested field as one
   "object" column and left out multi-fields; it now lists their subfields
   (address.city, lines.sku) and multi-fields (name.keyword) with their

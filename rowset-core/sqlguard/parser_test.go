@@ -487,3 +487,22 @@ func TestOnDuplicateKeyUpdateNamesNoSecondTable(t *testing.T) {
 		t.Fatalf("kind=%s tables=%v (err=%v)", info.Kind, info.Tables, err)
 	}
 }
+
+func TestUpdateStatisticsIsDDL(t *testing.T) {
+	for _, sql := range []string{"UPDATE STATISTICS dbo.orders", "UPDATE STATISTICS dbo.orders ix_orders WITH FULLSCAN"} {
+		for _, dialect := range []Dialect{DialectMSSQL, DialectGeneric} {
+			info, err := ParseDialect(dialect, sql)
+			if err != nil || info.Kind != DDL {
+				t.Fatalf("%s (%s) = %v %v, want ddl", sql, dialect, info.Kind, err)
+			}
+		}
+	}
+	for _, c := range []struct {
+		dialect Dialect
+		sql     string
+	}{{DialectMSSQL, "UPDATE statistics SET hits = 0"}, {DialectPostgres, "UPDATE statistics SET hits = 0 WHERE id = 1"}} {
+		if info, err := ParseDialect(c.dialect, c.sql); err != nil || info.Kind != Update {
+			t.Fatalf("%s = %v %v, want update", c.sql, info.Kind, err)
+		}
+	}
+}

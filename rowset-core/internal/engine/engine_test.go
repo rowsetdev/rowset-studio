@@ -23,12 +23,13 @@ func TestConnectionStringsDoNotLoseCredentials(t *testing.T) {
 }
 
 func TestStatementResultClassification(t *testing.T) {
-	for _, query := range []string{"SELECT 1", "with x as (select 1) select * from x", "SHOW TABLES", "UPDATE x SET y=1 RETURNING y", "CALL report_totals()", "call shop.p(1)"} {
+	for _, query := range []string{"SELECT 1", "with x as (select 1) select * from x", "SHOW TABLES", "UPDATE x SET y=1 RETURNING y", "CALL report_totals()", "call shop.p(1)",
+		"-- weekly report\nEXEC dbo.report", "/* note */ CALL p()", "ANALYZE TABLE `shop`.`orders`", "-- Maintenance\nANALYZE TABLE t;\n-- CHECK TABLE t;", "CHECK TABLE t", "optimize local table t", "REPAIR NO_WRITE_TO_BINLOG TABLE t", "CHECKSUM TABLE a, b"} {
 		if !returnsRows(query) {
 			t.Fatalf("should return rows: %s", query)
 		}
 	}
-	for _, query := range []string{"INSERT INTO x VALUES (1)", "UPDATE x SET y=1", "DELETE FROM x"} {
+	for _, query := range []string{"INSERT INTO x VALUES (1)", "UPDATE x SET y=1", "DELETE FROM x", "ANALYZE t", "ANALYZE VERBOSE public.t", "-- note\nVACUUM t", "-- only a comment", "/* unterminated"} {
 		if returnsRows(query) {
 			t.Fatalf("should be command: %s", query)
 		}

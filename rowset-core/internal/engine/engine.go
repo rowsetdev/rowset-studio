@@ -945,23 +945,57 @@ func ReturnsRows(query string) bool {
 			return false
 		}
 	}
-	query = strings.TrimSpace(strings.TrimLeft(query, "(\ufeff"))
-	fields := strings.Fields(query)
+	query = strings.TrimSpace(strings.TrimLeft(stripLeadingComments(query), "(\ufeff"))
+	fields := strings.Fields(strings.ToUpper(query))
 	if len(fields) == 0 {
 		return false
 	}
-	switch strings.ToUpper(fields[0]) {
+	switch fields[0] {
 	// CALL runs a procedure whose SELECTs (MySQL, MariaDB) or INOUT
 	// parameters (PostgreSQL) come back as results; run as a command, they
 	// were read and thrown away.
 	case "SELECT", "WITH", "SHOW", "EXPLAIN", "DESCRIBE", "DESC", "PRAGMA", "EXEC", "EXECUTE", "VALUES", "CALL":
 		return true
+	// MySQL and MariaDB table maintenance answers with a Table/Op/Msg_type/
+	// Msg_text row per table; that row is the result (CHECK TABLE reports
+	// corruption only there). PostgreSQL's ANALYZE has no TABLE keyword.
+	case "ANALYZE", "CHECK", "CHECKSUM", "OPTIMIZE", "REPAIR":
+		for _, field := range fields[1:min(len(fields), 4)] {
+			if field == "TABLE" || field == "TABLES" {
+				return true
+			}
+		}
+		return false
 	default:
 		return strings.Contains(strings.ToUpper(query), " RETURNING ") || strings.HasSuffix(strings.ToUpper(query), " RETURNING")
 	}
 }
 
 func returnsRows(query string) bool { return ReturnsRows(query) }
+
+// stripLeadingComments drops -- and /* */ comments before the first word, so
+// a script that opens with a note is classified by its statement.
+func stripLeadingComments(query string) string {
+	for {
+		query = strings.TrimLeft(query, " \t\r\n\ufeff")
+		switch {
+		case strings.HasPrefix(query, "--"):
+			end := strings.IndexByte(query, '\n')
+			if end < 0 {
+				return ""
+			}
+			query = query[end+1:]
+		case strings.HasPrefix(query, "/*"):
+			end := strings.Index(query, "*/")
+			if end < 0 {
+				return ""
+			}
+			query = query[end+2:]
+		default:
+			return query
+		}
+	}
+}
 
 // DiscoverHostKey dials the SSH server and returns its host key line, even if
 // the credentials are wrong, so it can be trusted before the connection is

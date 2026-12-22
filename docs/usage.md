@@ -509,6 +509,15 @@ constraint indexes do not offer a DROP script. A database may also reject a
 DROP for an index that belongs to a constraint; inspect its DDL in that case.
 The default `deny_drop` policy also applies to generated DROP scripts.
 
+Maintenance script on a table (PostgreSQL, MySQL, MariaDB, SQL Server,
+SQLite, ClickHouse) opens a new tab with the usual maintenance statement live
+and heavier ones commented out, as pgAdmin's Maintenance dialog and
+Workbench's Table Maintenance offer them: `VACUUM (ANALYZE, VERBOSE)` with
+ANALYZE, REINDEX and VACUUM FULL; `ANALYZE TABLE` with CHECK and OPTIMIZE;
+`UPDATE STATISTICS … WITH FULLSCAN` with index REORGANIZE/REBUILD and DBCC
+CHECKTABLE; SQLite ANALYZE/REINDEX/VACUUM; ClickHouse `OPTIMIZE TABLE … FINAL`.
+Nothing runs until you press Run, and every statement is DDL for policies.
+
 MongoDB collections show indexes and their original options on demand, including
 compound keys, uniqueness, TTL, sparse/hidden settings and partial filters.
 Opening the explorer does not scan indexes for every collection. Index script
