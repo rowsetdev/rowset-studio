@@ -22,12 +22,8 @@ import (
 // deleting an index is a DROP, mapping and settings changes are DDL, and
 // cluster administration is not run.
 func (s *Server) elasticsearchRequest(w http.ResponseWriter, r *http.Request) {
-	connection, ok := s.authorizedConnection(w, r)
+	connection, ok := s.familyConnection(w, r, elasticsearchEngines)
 	if !ok {
-		return
-	}
-	if connection.Engine != "elasticsearch" {
-		writeError(w, 400, "UNSUPPORTED", "this connection is not an Elasticsearch connection")
 		return
 	}
 	var input struct {

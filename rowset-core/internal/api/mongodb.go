@@ -15,12 +15,8 @@ import (
 )
 
 func (s *Server) mongoIndexes(w http.ResponseWriter, r *http.Request) {
-	connection, ok := s.authorizedConnection(w, r)
+	connection, ok := s.familyConnection(w, r, mongoEngines)
 	if !ok {
-		return
-	}
-	if connection.Engine != "mongodb" {
-		writeError(w, 400, "UNSUPPORTED", "this connection is not a MongoDB connection")
 		return
 	}
 	collection := r.URL.Query().Get("collection")
@@ -47,12 +43,8 @@ func (s *Server) mongoIndexes(w http.ResponseWriter, r *http.Request) {
 // how often each appears (Compass's Schema tab). It reads documents, so it
 // passes the same read policies as a find without a filter.
 func (s *Server) mongoAnalyzeSchema(w http.ResponseWriter, r *http.Request) {
-	connection, ok := s.authorizedConnection(w, r)
+	connection, ok := s.familyConnection(w, r, mongoEngines)
 	if !ok {
-		return
-	}
-	if connection.Engine != "mongodb" {
-		writeError(w, 400, "UNSUPPORTED", "this connection is not a MongoDB connection")
 		return
 	}
 	query := r.URL.Query()
@@ -103,12 +95,8 @@ func (s *Server) mongoAnalyzeSchema(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) mongoFind(w http.ResponseWriter, r *http.Request) {
-	connection, ok := s.authorizedConnection(w, r)
+	connection, ok := s.familyConnection(w, r, mongoEngines)
 	if !ok {
-		return
-	}
-	if connection.Engine != "mongodb" {
-		writeError(w, 400, "UNSUPPORTED", "this connection is not a MongoDB connection")
 		return
 	}
 	var input engine.MongoFindInput
@@ -167,12 +155,8 @@ func (s *Server) mongoFind(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) mongoAggregate(w http.ResponseWriter, r *http.Request) {
-	connection, ok := s.authorizedConnection(w, r)
+	connection, ok := s.familyConnection(w, r, mongoEngines)
 	if !ok {
-		return
-	}
-	if connection.Engine != "mongodb" {
-		writeError(w, 400, "UNSUPPORTED", "this connection is not a MongoDB connection")
 		return
 	}
 	var input engine.MongoAggregateInput
@@ -230,12 +214,8 @@ func (s *Server) mongoAggregate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) mongoInsert(w http.ResponseWriter, r *http.Request) {
-	connection, ok := s.authorizedConnection(w, r)
+	connection, ok := s.familyConnection(w, r, mongoEngines)
 	if !ok {
-		return
-	}
-	if connection.Engine != "mongodb" {
-		writeError(w, 400, "UNSUPPORTED", "this connection is not a MongoDB connection")
 		return
 	}
 	var input engine.MongoInsertInput
@@ -273,12 +253,8 @@ func (s *Server) mongoInsert(w http.ResponseWriter, r *http.Request) {
 // mongoInsertMany is mongoInsert for several documents in one write (up to
 // 10,000), the same "no bulk APIs" limit row backups and CSV import use.
 func (s *Server) mongoInsertMany(w http.ResponseWriter, r *http.Request) {
-	connection, ok := s.authorizedConnection(w, r)
+	connection, ok := s.familyConnection(w, r, mongoEngines)
 	if !ok {
-		return
-	}
-	if connection.Engine != "mongodb" {
-		writeError(w, 400, "UNSUPPORTED", "this connection is not a MongoDB connection")
 		return
 	}
 	var input engine.MongoInsertManyInput
@@ -326,15 +302,11 @@ func (s *Server) mongoInsertMany(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) mongoUpdate(w http.ResponseWriter, r *http.Request) {
-	connection, ok := s.authorizedConnection(w, r)
+	connection, ok := s.familyConnection(w, r, mongoEngines)
 	if !ok {
 		return
 	}
 	identity := identityFromContext(r.Context())
-	if connection.Engine != "mongodb" {
-		writeError(w, 400, "UNSUPPORTED", "this connection is not a MongoDB connection")
-		return
-	}
 	var input struct {
 		engine.MongoUpdateInput
 		Backup bool `json:"backup"`
@@ -388,15 +360,11 @@ func (s *Server) mongoUpdate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) mongoDelete(w http.ResponseWriter, r *http.Request) {
-	connection, ok := s.authorizedConnection(w, r)
+	connection, ok := s.familyConnection(w, r, mongoEngines)
 	if !ok {
 		return
 	}
 	identity := identityFromContext(r.Context())
-	if connection.Engine != "mongodb" {
-		writeError(w, 400, "UNSUPPORTED", "this connection is not a MongoDB connection")
-		return
-	}
 	var input struct {
 		engine.MongoDeleteInput
 		Backup bool `json:"backup"`

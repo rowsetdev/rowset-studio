@@ -12,12 +12,8 @@ import (
 )
 
 func (s *Server) redisScan(w http.ResponseWriter, r *http.Request) {
-	connection, ok := s.authorizedConnection(w, r)
+	connection, ok := s.familyConnection(w, r, redisEngines)
 	if !ok {
-		return
-	}
-	if connection.Engine != "redis" && connection.Engine != "valkey" {
-		writeError(w, 400, "UNSUPPORTED", "this connection is not a Redis or Valkey connection")
 		return
 	}
 	var input engine.RedisScanInput
@@ -68,15 +64,11 @@ func (s *Server) redisScan(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) redisWrite(w http.ResponseWriter, r *http.Request) {
-	connection, ok := s.authorizedConnection(w, r)
+	connection, ok := s.familyConnection(w, r, redisEngines)
 	if !ok {
 		return
 	}
 	identity := identityFromContext(r.Context())
-	if connection.Engine != "redis" && connection.Engine != "valkey" {
-		writeError(w, 400, "UNSUPPORTED", "this connection is not a Redis or Valkey connection")
-		return
-	}
 	var input struct {
 		engine.RedisWriteInput
 		Backup bool `json:"backup"`
@@ -124,12 +116,8 @@ func (s *Server) redisWrite(w http.ResponseWriter, r *http.Request) {
 // thousands of snapshots for one bulk write, which the SQL/Mongo bulk paths
 // don't do either.
 func (s *Server) redisBulkWrite(w http.ResponseWriter, r *http.Request) {
-	connection, ok := s.authorizedConnection(w, r)
+	connection, ok := s.familyConnection(w, r, redisEngines)
 	if !ok {
-		return
-	}
-	if connection.Engine != "redis" && connection.Engine != "valkey" {
-		writeError(w, 400, "UNSUPPORTED", "this connection is not a Redis or Valkey connection")
 		return
 	}
 	var input engine.RedisBulkWriteInput
@@ -169,15 +157,11 @@ func (s *Server) redisBulkWrite(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) redisDelete(w http.ResponseWriter, r *http.Request) {
-	connection, ok := s.authorizedConnection(w, r)
+	connection, ok := s.familyConnection(w, r, redisEngines)
 	if !ok {
 		return
 	}
 	identity := identityFromContext(r.Context())
-	if connection.Engine != "redis" && connection.Engine != "valkey" {
-		writeError(w, 400, "UNSUPPORTED", "this connection is not a Redis or Valkey connection")
-		return
-	}
 	var input struct {
 		engine.RedisDeleteInput
 		Backup bool `json:"backup"`

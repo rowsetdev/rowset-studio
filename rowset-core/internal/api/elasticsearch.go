@@ -11,12 +11,8 @@ import (
 )
 
 func (s *Server) elasticsearchSearch(w http.ResponseWriter, r *http.Request) {
-	connection, ok := s.authorizedConnection(w, r)
+	connection, ok := s.familyConnection(w, r, elasticsearchEngines)
 	if !ok {
-		return
-	}
-	if connection.Engine != "elasticsearch" {
-		writeError(w, 400, "UNSUPPORTED", "this connection is not an Elasticsearch connection")
 		return
 	}
 	var input engine.ElasticsearchSearchInput
@@ -69,12 +65,8 @@ func (s *Server) elasticsearchSearch(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) elasticsearchIndex(w http.ResponseWriter, r *http.Request) {
-	connection, ok := s.authorizedConnection(w, r)
+	connection, ok := s.familyConnection(w, r, elasticsearchEngines)
 	if !ok {
-		return
-	}
-	if connection.Engine != "elasticsearch" {
-		writeError(w, 400, "UNSUPPORTED", "this connection is not an Elasticsearch connection")
 		return
 	}
 	var input engine.ElasticsearchIndexInput
@@ -114,12 +106,8 @@ func (s *Server) elasticsearchIndex(w http.ResponseWriter, r *http.Request) {
 // _bulk request (up to 10,000), the same "no bulk APIs" limit row backups
 // and CSV import use.
 func (s *Server) elasticsearchBulkIndex(w http.ResponseWriter, r *http.Request) {
-	connection, ok := s.authorizedConnection(w, r)
+	connection, ok := s.familyConnection(w, r, elasticsearchEngines)
 	if !ok {
-		return
-	}
-	if connection.Engine != "elasticsearch" {
-		writeError(w, 400, "UNSUPPORTED", "this connection is not an Elasticsearch connection")
 		return
 	}
 	var input engine.ElasticsearchBulkIndexInput
@@ -163,15 +151,11 @@ func (s *Server) elasticsearchBulkIndex(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) elasticsearchUpdate(w http.ResponseWriter, r *http.Request) {
-	connection, ok := s.authorizedConnection(w, r)
+	connection, ok := s.familyConnection(w, r, elasticsearchEngines)
 	if !ok {
 		return
 	}
 	identity := identityFromContext(r.Context())
-	if connection.Engine != "elasticsearch" {
-		writeError(w, 400, "UNSUPPORTED", "this connection is not an Elasticsearch connection")
-		return
-	}
 	var input struct {
 		engine.ElasticsearchUpdateInput
 		Backup bool `json:"backup"`
@@ -214,15 +198,11 @@ func (s *Server) elasticsearchUpdate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) elasticsearchDelete(w http.ResponseWriter, r *http.Request) {
-	connection, ok := s.authorizedConnection(w, r)
+	connection, ok := s.familyConnection(w, r, elasticsearchEngines)
 	if !ok {
 		return
 	}
 	identity := identityFromContext(r.Context())
-	if connection.Engine != "elasticsearch" {
-		writeError(w, 400, "UNSUPPORTED", "this connection is not an Elasticsearch connection")
-		return
-	}
 	var input struct {
 		engine.ElasticsearchDeleteInput
 		Backup bool `json:"backup"`

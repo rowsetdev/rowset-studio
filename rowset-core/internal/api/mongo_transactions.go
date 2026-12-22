@@ -30,15 +30,11 @@ type mongoTxnEntry struct {
 }
 
 func (s *Server) mongoBeginTransaction(w http.ResponseWriter, r *http.Request) {
-	connection, ok := s.authorizedConnection(w, r)
+	connection, ok := s.familyConnection(w, r, mongoEngines)
 	if !ok {
 		return
 	}
 	identity := identityFromContext(r.Context())
-	if connection.Engine != "mongodb" {
-		writeError(w, 400, "UNSUPPORTED", "this connection is not a MongoDB connection")
-		return
-	}
 	var input struct {
 		Database string `json:"database"`
 	}

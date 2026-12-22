@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -754,6 +755,32 @@ func (s *Server) authorizedConnection(w http.ResponseWriter, r *http.Request) (d
 	}
 	writeError(w, http.StatusForbidden, "POLICY_DENIED", "role has no access to this connection")
 	return connection, false
+}
+
+// engineFamily names the engines one set of document/key handlers serves.
+type engineFamily struct {
+	engines []string
+	name    string // "a MongoDB", for "this connection is not a MongoDB connection"
+}
+
+var (
+	mongoEngines         = engineFamily{engines: []string{"mongodb"}, name: "a MongoDB"}
+	redisEngines         = engineFamily{engines: []string{"redis", "valkey"}, name: "a Redis or Valkey"}
+	elasticsearchEngines = engineFamily{engines: []string{"elasticsearch"}, name: "an Elasticsearch"}
+)
+
+// familyConnection is authorizedConnection for a handler that serves one
+// engine family: a connection of another engine gets 400 UNSUPPORTED.
+func (s *Server) familyConnection(w http.ResponseWriter, r *http.Request, family engineFamily) (domain.Connection, bool) {
+	connection, ok := s.authorizedConnection(w, r)
+	if !ok {
+		return connection, false
+	}
+	if !slices.Contains(family.engines, connection.Engine) {
+		writeError(w, 400, "UNSUPPORTED", "this connection is not "+family.name+" connection")
+		return connection, false
+	}
+	return connection, true
 }
 
 // connectionNameTaken checks names case-insensitively and trimmed, so

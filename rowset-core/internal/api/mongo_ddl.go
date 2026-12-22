@@ -14,12 +14,8 @@ import (
 // index tab and its collection buttons - as DDL under the same policies as
 // SQL: dropIndex and drop are DROPs, refused while "no DROP" is on.
 func (s *Server) mongoCollectionDDL(w http.ResponseWriter, r *http.Request) {
-	connection, ok := s.authorizedConnection(w, r)
+	connection, ok := s.familyConnection(w, r, mongoEngines)
 	if !ok {
-		return
-	}
-	if connection.Engine != "mongodb" {
-		writeError(w, 400, "UNSUPPORTED", "this connection is not a MongoDB connection")
 		return
 	}
 	var input engine.MongoCollectionDDLInput

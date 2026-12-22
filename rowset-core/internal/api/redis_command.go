@@ -19,15 +19,11 @@ import (
 // WHERE, refused unless that rule is turned off. Administration commands
 // are not run at all.
 func (s *Server) redisCommand(w http.ResponseWriter, r *http.Request) {
-	connection, ok := s.authorizedConnection(w, r)
+	connection, ok := s.familyConnection(w, r, redisEngines)
 	if !ok {
 		return
 	}
 	identity := identityFromContext(r.Context())
-	if connection.Engine != "redis" && connection.Engine != "valkey" {
-		writeError(w, 400, "UNSUPPORTED", "this connection is not a Redis or Valkey connection")
-		return
-	}
 	var input struct {
 		Database string   `json:"database"`
 		Args     []string `json:"args"`

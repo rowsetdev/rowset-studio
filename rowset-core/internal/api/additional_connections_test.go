@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -146,4 +147,34 @@ func (c recordedAdditionalClient) do(t *testing.T, method, path string, body any
 	w := httptest.NewRecorder()
 	c.handler.ServeHTTP(w, r)
 	return w.Code, w.Header(), w.Body.Bytes()
+}
+
+// Document and key endpoints refuse a connection of another engine family
+// before they reach the database.
+func TestNoSQLEndpointsRefuseOtherEngines(t *testing.T) {
+	t.Setenv("ROWSET_E2E_DESKTOP_DIR", "")
+	path := filepath.Join(t.TempDir(), "app.sqlite")
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c := newRecordedAdditionalClient(t)
+	code, _, body := c.do(t, "POST", "/api/connections", map[string]any{"name": "Local SQLite", "engine": "sqlite", "database": path, "tlsMode": "disable"})
+	if code != 201 {
+		t.Fatalf("create: %d %s", code, body)
+	}
+	var connection struct{ ID string }
+	if err := json.Unmarshal(body, &connection); err != nil {
+		t.Fatal(err)
+	}
+	for _, c2 := range []struct{ method, path, want string }{
+		{"POST", "/documents/find", "this connection is not a MongoDB connection"},
+		{"GET", "/documents/schema?collection=c", "this connection is not a MongoDB connection"},
+		{"POST", "/redis/command", "this connection is not a Redis or Valkey connection"},
+		{"POST", "/elasticsearch/request", "this connection is not an Elasticsearch connection"},
+	} {
+		code, _, body := c.do(t, c2.method, "/api/connections/"+connection.ID+c2.path, map[string]any{})
+		if code != 400 || !strings.Contains(string(body), c2.want) {
+			t.Fatalf("%s %s: %d %s", c2.method, c2.path, code, body)
+		}
+	}
 }
