@@ -70,6 +70,10 @@ func QuoteIdentifier(engineName, name string) string {
 
 func literal(value string) string { return "'" + strings.ReplaceAll(value, "'", "''") + "'" }
 
+// nliteral is literal for SQL Server: without the N prefix a name outside
+// the server's code page turns into "?" and the lookup finds nothing.
+func nliteral(value string) string { return "N" + literal(value) }
+
 // mysqlDDL asks MySQL and MariaDB for their own SHOW CREATE text.
 func mysqlDDL(ctx context.Context, db *sql.DB, kind, schemaName, name string) (string, error) {
 	statement := map[string]string{
@@ -219,7 +223,7 @@ func sqlServerDefinition(ctx context.Context, db *sql.DB, schemaName, name strin
 		schemaName = "dbo"
 	}
 	var definition sql.NullString
-	query := "SELECT OBJECT_DEFINITION(OBJECT_ID(" + literal(qualified("mssql", schemaName, name)) + "))"
+	query := "SELECT OBJECT_DEFINITION(OBJECT_ID(" + nliteral(qualified("mssql", schemaName, name)) + "))"
 	if err := db.QueryRowContext(ctx, query).Scan(&definition); err != nil {
 		return "", err
 	}
@@ -242,7 +246,7 @@ func sqlServerSequenceDDL(ctx context.Context, db *sql.DB, schemaName, name stri
 		+ CHAR(10) + '  MAXVALUE ' + CAST(q.maximum_value AS varchar(40))
 		+ CASE WHEN q.is_cycling = 1 THEN CHAR(10) + '  CYCLE' ELSE '' END + ';'
 		FROM sys.sequences q JOIN sys.schemas s ON s.schema_id = q.schema_id JOIN sys.types t ON t.user_type_id = q.user_type_id
-		WHERE s.name = ` + literal(schemaName) + ` AND q.name = ` + literal(name)
+		WHERE s.name = ` + nliteral(schemaName) + ` AND q.name = ` + nliteral(name)
 	var definition sql.NullString
 	if err := db.QueryRowContext(ctx, query).Scan(&definition); err != nil {
 		return "", err
@@ -257,7 +261,7 @@ func sqlServerTableDDL(ctx context.Context, db *sql.DB, schemaName, name string)
 	if schemaName == "" {
 		schemaName = "dbo"
 	}
-	target := literal(qualified("mssql", schemaName, name))
+	target := nliteral(qualified("mssql", schemaName, name))
 	columns, err := queryStrings(ctx, db, `SELECT '  ' + QUOTENAME(c.name) + ' ' +
 		CASE WHEN c.is_computed = 1 THEN 'AS ' + ISNULL(cc.definition, '')
 		ELSE UPPER(t.name)

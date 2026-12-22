@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"time"
@@ -220,6 +221,15 @@ func (s *Server) refreshConnectionTopology(ctx context.Context, connectionID str
 		wait.Add(1)
 		go func() {
 			defer wait.Done()
+			// A panicking driver must not take the Core down with a
+			// background health check nobody asked for.
+			defer func() {
+				if recovered := recover(); recovered != nil {
+					s.logger.Error("topology health check panicked", "connection_id", connection.ID, "node", node.Name, "panic", fmt.Sprint(recovered), "stack", string(debug.Stack()))
+					message := "internal error while checking the node"
+					_ = s.store.UpdateConnectionNodeStatus(context.WithoutCancel(ctx), node.ID, "unknown", "unreachable", true, &message)
+				}
+			}()
 			select {
 			case limit <- struct{}{}:
 				defer func() { <-limit }()
