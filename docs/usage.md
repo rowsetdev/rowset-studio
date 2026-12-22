@@ -204,6 +204,12 @@ Windows x64. The native Windows ARM64 build uses the portable Go build.
 Native `build-local-binary.sh` builds for supported DuckDB targets require a
 working C/C++ compiler. Studio only offers DuckDB when the server includes it.
 
+A DuckDB connection reaches only the folder its database file sits in:
+`read_csv`, `read_parquet`, `COPY` and `ATTACH` work on files in that folder
+and are refused elsewhere, extensions cannot be installed, and the setting is
+locked so a query cannot lift it. Put the files you want to query next to the
+database file.
+
 In a local workspace, open **Connections → Analyze a file** and choose a
 CSV, JSON, NDJSON or Parquet file up to 256 MiB. Rowset saves a DuckDB
 connection with a `data` table. Open that connection in Studio or with
@@ -444,7 +450,7 @@ release workflow, which tests, builds and publishes the assets.
 
 ## Build requirements
 
-- Go 1.25
+- Go 1.26
 - Node.js with npm (install Studio dependencies with `npm ci` in
   `rowset-studio`)
 - For the macOS app: Xcode command-line tools (`swiftc`, `codesign`)

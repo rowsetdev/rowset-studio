@@ -4,6 +4,7 @@ package engine
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -44,5 +45,45 @@ func TestDuckDBQuerySchemaDDLAndPrecision(t *testing.T) {
 	}
 	if r.Rows[0][0] != int64(9007199254740993) || r.Rows[0][1] != "12345678901234567890.123456" {
 		t.Fatalf("precision: %#v", r.Rows)
+	}
+}
+
+func TestDuckDBReachesOnlyItsOwnFolder(t *testing.T) {
+	folder, outside := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(folder, "nearby.csv"), []byte("x\n1\n2\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	secret := filepath.Join(outside, "rowset-community.env")
+	if err := os.WriteFile(secret, []byte("ROWSET_JWT_SECRET=x\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	db, err := openDuckDB(filepath.Join(folder, "local.duckdb"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(2)
+	quote := func(path string) string { return "'" + strings.ReplaceAll(path, "'", "''") + "'" }
+	var count int
+	if err := db.QueryRow("SELECT count(*) FROM read_csv_auto(" + quote(filepath.Join(folder, "nearby.csv")) + ")").Scan(&count); err != nil || count != 2 {
+		t.Fatalf("a file next to the database must stay readable: %d %v", count, err)
+	}
+	if _, err := db.Exec("COPY (SELECT 1 AS x) TO " + quote(filepath.Join(folder, "out.csv"))); err != nil {
+		t.Fatalf("COPY next to the database: %v", err)
+	}
+	for _, statement := range []string{
+		"SELECT * FROM read_text(" + quote(secret) + ")",
+		"ATTACH " + quote(filepath.Join(outside, "other.duckdb")),
+		"COPY (SELECT 1) TO " + quote(filepath.Join(outside, "out.csv")),
+		"SET enable_external_access=true",
+		"SET lock_configuration=false",
+		"SET allowed_directories=[" + quote(outside+string(filepath.Separator)) + "]",
+	} {
+		if _, err := db.Exec(statement); err == nil {
+			t.Errorf("%s: want refused", statement)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(outside, "out.csv")); err == nil {
+		t.Fatal("COPY wrote outside the database folder")
 	}
 }

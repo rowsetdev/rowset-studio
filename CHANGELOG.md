@@ -7,6 +7,10 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
 
 ## Unreleased
 
+- Security: a DuckDB connection can reach only the folder of its own
+  database file. Before, `read_text`, `COPY` or `ATTACH` could reach any
+  file the Core process could read, its rowset-community.env with the token
+  secret and encryption key included. Files next to the database still work.
 - Dependencies: govulncheck found five known vulnerabilities in code Core
   calls (brotli and zstd decompression, x/text, two SSH denial-of-service
   issues in x/crypto); brotli, klauspost/compress, x/text and x/crypto are
