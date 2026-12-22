@@ -16,9 +16,10 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
   network the saving is several round trips per request. An edited or
   deleted connection's client is closed, and an idle one after five
   minutes.
-- MongoDB: a connection with TLS on (the default) to a server without TLS
-  failed after 10 seconds with only "server selection error … Last error:
-  EOF"; the error now says the server closed the TLS handshake and to set
+- MongoDB and Elasticsearch: a connection with TLS on (the default) to a
+  server without TLS failed with only "server selection error … Last
+  error: EOF" (after 10 seconds) or "first record does not look like a TLS
+  handshake"; the error now says the server does not speak TLS and to set
   the TLS mode to disable if it runs without TLS.
 - PostgreSQL materialized views were missing from the schema browser and
   completion (information_schema has no columns for them), and Show DDL

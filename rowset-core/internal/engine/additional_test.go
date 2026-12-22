@@ -276,17 +276,21 @@ func TestMongoProjectionRejectsJavaScript(t *testing.T) {
 	}
 }
 
-func TestMongoTLSHintNamesAPlainServer(t *testing.T) {
+func TestPlainServerHintNamesAServerWithoutTLS(t *testing.T) {
 	plain := errors.New("server selection error: context deadline exceeded, current topology: { Type: Unknown, Servers: [{ Addr: 127.0.0.1:47017, Type: Unknown, Last error: EOF }, ] }")
 	tlsOn := Connection{TLS: TLSSettings{Mode: TLSVerifyFull}}
-	if err := mongoTLSHint(tlsOn, plain); !errors.Is(err, plain) || !strings.Contains(err.Error(), "TLS mode to disable") {
+	if err := plainServerHint(tlsOn, plain); !errors.Is(err, plain) || !strings.Contains(err.Error(), "TLS mode to disable") {
 		t.Fatalf("hint missing: %v", err)
 	}
-	if err := mongoTLSHint(Connection{TLS: TLSSettings{Mode: TLSDisable}}, plain); err != plain {
+	if err := plainServerHint(Connection{TLS: TLSSettings{Mode: TLSDisable}}, plain); err != plain {
 		t.Fatalf("TLS off got a hint: %v", err)
 	}
+	goTLS := errors.New("Head \"https://127.0.0.1:49200/\": tls: first record does not look like a TLS handshake")
+	if err := plainServerHint(tlsOn, goTLS); !strings.Contains(err.Error(), "TLS mode to disable") {
+		t.Fatalf("hint missing: %v", err)
+	}
 	refused := errors.New("server selection error: context deadline exceeded, current topology: { Servers: [{ Last error: dial tcp: connect: connection refused }] }")
-	if err := mongoTLSHint(tlsOn, refused); err != refused {
+	if err := plainServerHint(tlsOn, refused); err != refused {
 		t.Fatalf("a refused connection got the TLS hint: %v", err)
 	}
 }

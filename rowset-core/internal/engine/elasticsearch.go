@@ -111,7 +111,7 @@ func elasticsearchTest(ctx context.Context, connection Connection) error {
 	defer cleanup()
 	res, err := client.Ping(client.Ping.WithContext(ctx))
 	if err != nil {
-		return err
+		return plainServerHint(connection, err)
 	}
 	defer res.Body.Close()
 	if res.IsError() {

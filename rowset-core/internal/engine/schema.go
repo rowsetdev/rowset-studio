@@ -74,7 +74,7 @@ func (m *Manager) Databases(ctx context.Context, connection Connection) ([]strin
 func (m *Manager) Schema(ctx context.Context, connection Connection) (Schema, error) {
 	if connection.Engine == "mongodb" {
 		schema, err := mongoSchema(ctx, connection)
-		return schema, mongoTLSHint(connection, err)
+		return schema, plainServerHint(connection, err)
 	}
 	if connection.Engine == "redis" || connection.Engine == "valkey" {
 		return redisSchema(ctx, connection)
@@ -83,7 +83,8 @@ func (m *Manager) Schema(ctx context.Context, connection Connection) (Schema, er
 		return cassandraSchema(ctx, connection)
 	}
 	if connection.Engine == "elasticsearch" {
-		return elasticsearchSchema(ctx, connection)
+		schema, err := elasticsearchSchema(ctx, connection)
+		return schema, plainServerHint(connection, err)
 	}
 	db, err := m.database(connection)
 	if err != nil {

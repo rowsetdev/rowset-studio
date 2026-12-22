@@ -75,7 +75,7 @@ func mongoTest(ctx context.Context, connection Connection) error {
 		return err
 	}
 	defer cleanup()
-	return mongoTLSHint(connection, client.Ping(ctx, readpref.Primary()))
+	return plainServerHint(connection, client.Ping(ctx, readpref.Primary()))
 }
 func mongoDatabases(ctx context.Context, connection Connection) ([]string, error) {
 	client, cleanup, err := mongoClient(ctx, connection)
@@ -84,25 +84,9 @@ func mongoDatabases(ctx context.Context, connection Connection) ([]string, error
 	}
 	defer cleanup()
 	names, err := client.ListDatabaseNames(ctx, bson.D{})
-	return names, mongoTLSHint(connection, err)
+	return names, plainServerHint(connection, err)
 }
 
-// mongoTLSHint names the usual cause when a TLS connection finds no server:
-// a server without TLS closes the handshake, and the driver reports only a
-// server selection timeout whose last error is EOF.
-func mongoTLSHint(connection Connection, err error) error {
-	if err == nil || connection.TLS.Mode == "" || connection.TLS.Mode == TLSDisable {
-		return err
-	}
-	text := err.Error()
-	if !strings.Contains(text, "server selection error") {
-		return err
-	}
-	if strings.Contains(text, "Last error: EOF") || strings.Contains(text, "first record does not look like a TLS handshake") || strings.Contains(text, "connection reset by peer") {
-		return fmt.Errorf("%w; the server closed the TLS handshake: if it runs without TLS, set the connection's TLS mode to disable", err)
-	}
-	return err
-}
 func mongoSchema(ctx context.Context, connection Connection) (Schema, error) {
 	result := Schema{Tables: map[string][]Column{}, Indexes: map[string][]Index{}, Views: map[string]bool{}}
 	client, cleanup, err := mongoClient(ctx, connection)

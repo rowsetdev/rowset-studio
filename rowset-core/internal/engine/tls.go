@@ -102,3 +102,20 @@ func tlsConfig(settings TLSSettings, host string) (*tls.Config, error) {
 	}
 	return config, nil
 }
+
+// plainServerHint names the usual cause when a connection with TLS on meets
+// a server without TLS: Go reports "first record does not look like a TLS
+// handshake", and the MongoDB driver only a server selection timeout whose
+// last error is EOF.
+func plainServerHint(connection Connection, err error) error {
+	if err == nil || connection.TLS.Mode == "" || connection.TLS.Mode == TLSDisable {
+		return err
+	}
+	text := err.Error()
+	plain := strings.Contains(text, "first record does not look like a TLS handshake") ||
+		strings.Contains(text, "server selection error") && (strings.Contains(text, "Last error: EOF") || strings.Contains(text, "connection reset by peer"))
+	if !plain {
+		return err
+	}
+	return fmt.Errorf("%w; the server does not speak TLS: if it runs without TLS, set the connection's TLS mode to disable", err)
+}
