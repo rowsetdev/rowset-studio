@@ -146,28 +146,52 @@ func ParseMongoFilter(raw json.RawMessage) (bson.D, error) {
 		return nil, fmt.Errorf("filter must be an Extended JSON object: %w", err)
 	}
 	// This explorer only finds documents; server-side JavaScript is not needed.
-	var reject func(any) bool
-	reject = func(v any) bool {
-		switch x := v.(type) {
-		case bson.D:
-			for _, e := range x {
-				if e.Key == "$where" || e.Key == "$function" || e.Key == "$accumulator" || reject(e.Value) {
-					return true
-				}
-			}
-		case bson.A:
-			for _, e := range x {
-				if reject(e) {
-					return true
-				}
-			}
-		}
-		return false
-	}
-	if reject(filter) {
+	if mongoOperatorIn(filter, mongoJavaScriptOperators) != "" {
 		return nil, errors.New("server-side JavaScript is not supported in document filters")
 	}
 	return filter, nil
+}
+
+// ParseMongoProjection reads a find projection. Projections take
+// aggregation expressions, so $function would run JavaScript like a filter.
+func ParseMongoProjection(raw json.RawMessage) (bson.D, error) {
+	var project bson.D
+	if len(raw) == 0 {
+		return project, nil
+	}
+	if err := bson.UnmarshalExtJSON(raw, false, &project); err != nil {
+		return nil, errors.New("project must be an object of field names and 0 or 1")
+	}
+	if mongoOperatorIn(project, mongoJavaScriptOperators) != "" {
+		return nil, errors.New("server-side JavaScript is not supported in projections")
+	}
+	return project, nil
+}
+
+// mongoJavaScriptOperators run server-side JavaScript.
+var mongoJavaScriptOperators = map[string]bool{"$where": true, "$function": true, "$accumulator": true}
+
+// mongoOperatorIn returns the first key of operators found anywhere in v,
+// at any depth, or "".
+func mongoOperatorIn(v any, operators map[string]bool) string {
+	switch x := v.(type) {
+	case bson.D:
+		for _, e := range x {
+			if operators[e.Key] {
+				return e.Key
+			}
+			if found := mongoOperatorIn(e.Value, operators); found != "" {
+				return found
+			}
+		}
+	case bson.A:
+		for _, e := range x {
+			if found := mongoOperatorIn(e, operators); found != "" {
+				return found
+			}
+		}
+	}
+	return ""
 }
 
 type MongoInsertInput struct {
@@ -529,11 +553,12 @@ type MongoAggregateInput struct {
 	Limit      int             `json:"limit"`
 }
 
-// writeAggregationStages rejects stages that write ($out, $merge), run
-// server-side JavaScript ($function, $accumulator, $where) or read another
-// connection's data ($lookup, $graphLookup, $unionWith, $currentOp,
-// $listSessions, $planCacheStats). Aggregation here is read-only and scoped
-// to the one collection given.
+// forbiddenAggregationStages are refused anywhere in a pipeline, nested in
+// $facet or an expression included: stages that write ($out, $merge),
+// server-side JavaScript ($function, $accumulator, $where) and stages that
+// read other collections or the server's sessions ($lookup, $graphLookup,
+// $unionWith, $currentOp, $listSessions, $planCacheStats). Aggregation here
+// is read-only and scoped to the one collection given.
 var forbiddenAggregationStages = map[string]bool{
 	"$out": true, "$merge": true, "$function": true, "$accumulator": true, "$where": true,
 	"$lookup": true, "$graphLookup": true, "$unionWith": true,
@@ -549,15 +574,12 @@ func ValidateMongoPipeline(raw json.RawMessage) (bson.A, error) {
 		return nil, errors.New("pipeline must have at least one stage")
 	}
 	for _, stage := range pipeline {
-		doc, ok := stage.(bson.D)
-		if !ok {
+		if _, ok := stage.(bson.D); !ok {
 			return nil, errors.New("each pipeline stage must be an object")
 		}
-		for _, entry := range doc {
-			if forbiddenAggregationStages[entry.Key] {
-				return nil, fmt.Errorf("stage %s is not supported; aggregation here is read-only", entry.Key)
-			}
-		}
+	}
+	if found := mongoOperatorIn(pipeline, forbiddenAggregationStages); found != "" {
+		return nil, fmt.Errorf("%s is not supported; aggregation here is read-only and reads only this collection", found)
 	}
 	return pipeline, nil
 }
@@ -637,11 +659,9 @@ func mongoFindWith(ctx context.Context, client *mongo.Client, database string, i
 			return nil, false, errors.New("sort directions must be 1 or -1")
 		}
 	}
-	var project bson.D
-	if len(input.Project) > 0 {
-		if err = bson.UnmarshalExtJSON(input.Project, false, &project); err != nil {
-			return nil, false, errors.New("project must be an object of field names and 0 or 1")
-		}
+	project, err := ParseMongoProjection(input.Project)
+	if err != nil {
+		return nil, false, err
 	}
 	if input.Skip < 0 {
 		return nil, false, errors.New("skip must be zero or a positive integer")

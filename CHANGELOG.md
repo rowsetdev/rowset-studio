@@ -7,6 +7,11 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
 
 ## Unreleased
 
+- MongoDB: aggregation refused `$out`, `$lookup`, `$function` and the other
+  write, JavaScript and cross-collection stages only as top-level stages,
+  so `$function` inside `$addFields`, `$where` inside `$match` and
+  `$lookup` inside `$facet` ran. They are now refused at any depth, and a
+  find projection is checked for server-side JavaScript like a filter.
 - A saved snippet inserted into a non-empty editor starts on a new line;
   it was glued to the end of the last statement.
 - Studio's Snippets menu has built-in server diagnostics, as pgAdmin's

@@ -234,3 +234,43 @@ func TestLiveAdditionalServers(t *testing.T) {
 		})
 	}
 }
+
+// Aggregation is read-only and scoped to one collection: server-side
+// JavaScript and stages that read other collections are refused wherever
+// they sit, not only as a top-level stage. $function inside $addFields,
+// $where inside $match and $lookup inside $facet all ran before.
+func TestMongoPipelineRejectsNestedJavaScriptAndCrossCollectionStages(t *testing.T) {
+	for _, raw := range []string{
+		`[{"$out":"copy"}]`,
+		`[{"$addFields":{"x":{"$function":{"body":"function(){return 1}","args":[],"lang":"js"}}}}]`,
+		`[{"$match":{"$where":"sleep(1000) || true"}}]`,
+		`[{"$match":{"$expr":{"$eq":[1,1]}}},{"$group":{"_id":null,"x":{"$accumulator":{"init":"function(){}"}}}}]`,
+		`[{"$facet":{"other":[{"$lookup":{"from":"salaries","pipeline":[],"as":"s"}}]}}]`,
+		`[{"$facet":{"all":[{"$unionWith":"salaries"}]}}]`,
+	} {
+		if _, err := ValidateMongoPipeline(json.RawMessage(raw)); err == nil {
+			t.Fatalf("accepted %s", raw)
+		}
+	}
+	for _, raw := range []string{
+		`[{"$match":{"status":"open"}},{"$group":{"_id":"$region","n":{"$sum":1}}},{"$sort":{"n":-1}}]`,
+		`[{"$facet":{"byStatus":[{"$sortByCount":"$status"}],"total":[{"$count":"n"}]}}]`,
+		`[{"$project":{"label":{"$literal":"$where"}}}]`,
+	} {
+		if _, err := ValidateMongoPipeline(json.RawMessage(raw)); err != nil {
+			t.Fatalf("refused %s: %v", raw, err)
+		}
+	}
+}
+
+// A find projection takes aggregation expressions, $function included, so
+// it is checked like a filter.
+func TestMongoProjectionRejectsJavaScript(t *testing.T) {
+	if _, err := ParseMongoProjection(json.RawMessage(`{"x":{"$function":{"body":"function(){return 1}","args":[],"lang":"js"}}}`)); err == nil {
+		t.Fatal("accepted $function in a projection")
+	}
+	project, err := ParseMongoProjection(json.RawMessage(`{"name":1,"total":{"$add":["$a","$b"]}}`))
+	if err != nil || len(project) != 2 {
+		t.Fatalf("project=%v err=%v", project, err)
+	}
+}
