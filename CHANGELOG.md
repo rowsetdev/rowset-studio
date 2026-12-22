@@ -7,6 +7,13 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
 
 ## Unreleased
 
+- API: a `/query` call without `Accept: application/x-ndjson` answers with
+  one result. When a batch produced more (two SELECTs in one SQL Server
+  batch, a procedure returning several), the reply said nothing, and when
+  a later statement of the batch failed it still answered success. It now
+  sets `moreResultSets` with a notice, and reports a later statement's
+  error. Studio and the shell use the ndjson stream, which carries every
+  result, and were not affected.
 - Server diagnostics: the slowest statements (pg_stat_statements, MySQL
   and MariaDB statement digests, SQL Server top queries by CPU, ClickHouse
   query log), database sizes, PostgreSQL long and idle transactions and

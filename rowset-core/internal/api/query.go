@@ -351,8 +351,30 @@ func (s *Server) streamQueryResponse(w http.ResponseWriter, r *http.Request, con
 		first = false
 		rowCount++
 	}
+	// This reply holds one result. A batch (SQL Server, a MySQL CALL) can
+	// produce more, and a later statement's error only surfaces while its
+	// rows are read: say there is more, and read through the rest (the
+	// driver drains it on close anyway) to report such an error instead of
+	// answering success for part of what ran. The ndjson stream carries all.
+	moreResultSets := false
+	if writeErr == nil && streamErr == nil && !truncated {
+		if batch, ok := stream.(interface{ NextResultSet() (bool, error) }); ok {
+			more, err := batch.NextResultSet()
+			moreResultSets, streamErr = more, err
+			for more && streamErr == nil {
+				if _, ok, err := stream.Next(); err != nil {
+					streamErr = err
+				} else if !ok {
+					more, streamErr = batch.NextResultSet()
+				}
+			}
+		}
+	}
 	if writeErr == nil {
 		tail := fmt.Sprintf(`],"rowCount":%d,"truncated":%t,"durationMs":%d`, rowCount, truncated, stream.DurationMS())
+		if moreResultSets {
+			tail += `,"moreResultSets":true,"notice":"The batch returned more results; request Accept: application/x-ndjson to read every result."`
+		}
 		if truncated {
 			notice, _ := json.Marshal(limitNotice(annotations, rowLimit))
 			tail += fmt.Sprintf(`,"policyNotice":%s`, notice)
