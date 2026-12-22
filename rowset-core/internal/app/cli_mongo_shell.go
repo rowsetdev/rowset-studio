@@ -241,6 +241,18 @@ func parseMongoShell(source string) (string, map[string]json.RawMessage, error) 
 		return fail(fmt.Errorf("use db.collection.find(...) or db.getCollection('name').find(...)"))
 	}
 	collection := p.word()
+	if collection == "createCollection" {
+		args, err := p.args()
+		if err != nil {
+			return fail(err)
+		}
+		if len(args) != 1 || json.Unmarshal(args[0], &collection) != nil || collection == "" {
+			return fail(fmt.Errorf("createCollection needs one collection name"))
+		}
+		input := map[string]json.RawMessage{"operation": json.RawMessage(`"createCollection"`)}
+		input["collection"], _ = json.Marshal(collection)
+		return "/documents/ddl", input, nil
+	}
 	if collection == "getCollection" {
 		args, err := p.args()
 		if err != nil {
@@ -318,6 +330,28 @@ func parseMongoShell(source string) (string, map[string]json.RawMessage, error) 
 		if method == "updateMany" {
 			input["many"] = json.RawMessage("true")
 		}
+	case "createIndex":
+		if len(args) < 1 || len(args) > 2 {
+			return fail(fmt.Errorf("createIndex needs the keys and optional options"))
+		}
+		path = "/documents/ddl"
+		input["operation"], input["keys"] = json.RawMessage(`"createIndex"`), args[0]
+		if len(args) == 2 {
+			input["options"] = args[1]
+		}
+	case "dropIndex":
+		var name string
+		if len(args) != 1 || json.Unmarshal(args[0], &name) != nil {
+			return fail(fmt.Errorf("dropIndex needs the index name, as getIndexes lists it"))
+		}
+		path = "/documents/ddl"
+		input["operation"], input["name"] = json.RawMessage(`"dropIndex"`), args[0]
+	case "drop":
+		if len(args) != 0 {
+			return fail(fmt.Errorf("drop takes no arguments"))
+		}
+		path = "/documents/ddl"
+		input["operation"] = json.RawMessage(`"drop"`)
 	case "countDocuments", "estimatedDocumentCount":
 		// A $count stage returns no document when nothing matches;
 		// queryDocuments shows that as 0, the way mongosh does.
@@ -342,7 +376,7 @@ func parseMongoShell(source string) (string, map[string]json.RawMessage, error) 
 		path = "/documents/aggregate"
 		input["pipeline"] = json.RawMessage(`[{"$match":` + string(filter) + `},{"$group":{"_id":null,"values":{"$addToSet":` + string(fieldPath) + `}}},{"$project":{"_id":0,"values":1}}]`)
 	default:
-		return fail(fmt.Errorf("unsupported collection method %q; available: find, findOne, aggregate, countDocuments, estimatedDocumentCount, distinct, getIndexes, insertOne, insertMany, updateOne, updateMany, deleteOne, deleteMany", method))
+		return fail(fmt.Errorf("unsupported collection method %q; available: find, findOne, aggregate, countDocuments, estimatedDocumentCount, distinct, getIndexes, createIndex, dropIndex, drop, insertOne, insertMany, updateOne, updateMany, deleteOne, deleteMany", method))
 	}
 	for p.take(".") {
 		chain := p.word()

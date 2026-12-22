@@ -26,6 +26,9 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
   sql_mode.
 - A panic in a background node health check is logged and marks the node
   unreachable instead of stopping Core.
+- MongoDB: createIndex (unique, sparse, TTL, partial), dropIndex, drop and
+  createCollection in the shell and in Studio's editor, governed as DDL;
+  dropping is a DROP.
 - Elasticsearch: Kibana Dev Tools requests (`GET /orders/_search`, `POST
   /_bulk`, `POST /orders/_update/7`, `PUT /orders/_mapping`, `POST /_sql`,
   `GET /_cat/indices`) run in the shell and in Studio's editor under the

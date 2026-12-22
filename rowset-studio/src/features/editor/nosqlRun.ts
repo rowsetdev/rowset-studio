@@ -1,5 +1,5 @@
 import { api } from "../../lib/api";
-import { mongoAggregateRequest, mongoDeleteRequest, mongoRequest, mongoUpdateRequest, isMongoAggregateQuery, isMongoDeleteQuery, isMongoUpdateQuery } from "./mongoQuery";
+import { mongoAggregateRequest, mongoCollectionDDLRequest, mongoDeleteRequest, mongoRequest, mongoUpdateRequest, isMongoAggregateQuery, isMongoCollectionDDL, isMongoDeleteQuery, isMongoUpdateQuery } from "./mongoQuery";
 import { mongoDelete, mongoTxnDelete, mongoTxnUpdate, mongoUpdate, type QueryResult } from "./api";
 import { elasticsearchReplyRows, parseElasticsearchRequest } from "./elasticsearchRequest";
 import { isRedisCommand, redisCommandArgs, redisReplyRows } from "./redisCommand";
@@ -31,6 +31,11 @@ export function backupNotice(result: BackupFields): string | undefined {
 }
 
 export async function runMongo({ connectionId, source, database, backup, signal, txnId }: NoSqlRun): Promise<QueryResult> {
+  if (isMongoCollectionDDL(source)) {
+    if (txnId) throw new Error("Index and collection changes run outside a transaction; commit or roll back first.");
+    const response = await api<{ result: unknown; durationMs: number }>(`/connections/${connectionId}/documents/ddl`, { method: "POST", signal, body: mongoCollectionDDLRequest(source, database) });
+    return { columns: ["result"], rows: [[response.result]], rowCount: 1, durationMs: response.durationMs };
+  }
   const aggregate = isMongoAggregateQuery(source);
   if (!aggregate && isMongoUpdateQuery(source)) {
     const request = JSON.parse(mongoUpdateRequest(source, database, backup)) as { collection: string; filter: unknown; update: unknown; backup: boolean; database: string };

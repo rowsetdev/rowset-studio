@@ -600,6 +600,11 @@ insertOne, insertMany, updateOne, updateMany, deleteOne and deleteMany.
 updateMany and deleteMany need a filter, like UPDATE and DELETE need a WHERE,
 and with row backups on they back up every document they change (up to
 10,000). Studio's editor accepts the same updateMany and deleteMany calls.
+Indexes and collections are DDL, in the shell and in Studio's editor:
+`createIndex({"email": 1}, {"unique": true})` (options: name, unique, sparse,
+hidden, expireAfterSeconds, partialFilterExpression), `dropIndex("email_1")`,
+`drop()` and `db.createCollection("logs")`. dropIndex and drop are DROPs,
+refused while "no DROP" is on; the `_id` index is never dropped.
 Unsupported methods report an error.
 MongoDB shell calls use the same Core permissions and query policies.
 

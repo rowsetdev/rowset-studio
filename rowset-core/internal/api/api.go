@@ -251,6 +251,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/connections/{id}/documents/insertMany", s.authenticated(http.HandlerFunc(s.mongoInsertMany)))
 	mux.Handle("POST /api/connections/{id}/documents/update", s.authenticated(http.HandlerFunc(s.mongoUpdate)))
 	mux.Handle("POST /api/connections/{id}/documents/delete", s.authenticated(http.HandlerFunc(s.mongoDelete)))
+	mux.Handle("POST /api/connections/{id}/documents/ddl", s.authenticated(http.HandlerFunc(s.mongoCollectionDDL)))
 	mux.Handle("POST /api/connections/{id}/documents/txn/begin", s.authenticated(http.HandlerFunc(s.mongoBeginTransaction)))
 	mux.Handle("POST /api/connections/{id}/documents/txn/{txn_id}/insert", s.authenticated(http.HandlerFunc(s.mongoTxnInsert)))
 	mux.Handle("POST /api/connections/{id}/documents/txn/{txn_id}/update", s.authenticated(http.HandlerFunc(s.mongoTxnUpdate)))

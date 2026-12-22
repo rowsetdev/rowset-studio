@@ -456,11 +456,22 @@ func (s *cliSession) queryDocuments(ctx context.Context, path, engine, database,
 		MatchedCount  int64
 		ModifiedCount int64
 		DeletedCount  int64
+		Result        any
 	}
 	if err := s.postCLIQuery(ctx, path, input, &response); err != nil {
 		return cliResult{}, err
 	}
 	result := cliResult{DurationMS: response.DurationMS, Truncated: response.Truncated}
+	if strings.HasSuffix(path, "/documents/ddl") {
+		// createIndex prints the index name, the rest { ok: 1 }, as mongosh does.
+		result.Columns, result.Rows, result.RowCount = []string{"result"}, [][]any{{response.Result}}, 1
+		if name, ok := response.Result.(string); ok {
+			result.displayText = name + "\n"
+		} else {
+			result.displayText = "{ ok: 1 }\n"
+		}
+		return result, nil
+	}
 	if !read {
 		switch {
 		case strings.HasSuffix(path, "/insert"):

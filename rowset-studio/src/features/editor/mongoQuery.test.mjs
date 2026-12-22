@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mongoQuery, mongoRequest, formatMongoQuery, mongoShellToRequest, isMongoShellQuery, mongoShellToParts, mongoPartsToShell, mongoRequestToParts, mongoSourceToParts, isMongoAggregateQuery, mongoAggregateRequest, mongoAggregateRequestToParts, mongoAggregateSourceToParts, isMongoUpdateQuery, mongoUpdateRequest, isMongoDeleteQuery, mongoDeleteRequest } from './mongoQuery.ts';
+import { mongoQuery, mongoRequest, formatMongoQuery, mongoShellToRequest, isMongoShellQuery, mongoShellToParts, mongoPartsToShell, mongoRequestToParts, mongoSourceToParts, isMongoAggregateQuery, mongoAggregateRequest, mongoAggregateRequestToParts, mongoAggregateSourceToParts, isMongoUpdateQuery, mongoUpdateRequest, isMongoDeleteQuery, mongoDeleteRequest, isMongoCollectionDDL, mongoCollectionDDLRequest } from './mongoQuery.ts';
 test('MongoDB request and formatting preserve raw integers and decimals', () => {
   const source = '{"collection":"items","filter":{"count":9007199254740993,"n":1.12345678901234567890,"text":"a, {b}: c"},"sort":{},"limit":100}';
   assert(mongoRequest(source,'test').includes('9007199254740993'));
@@ -114,4 +114,15 @@ test('updateMany and deleteMany change every matching document', () => {
   assert.deepEqual(JSON.parse(mongoDeleteRequest('db.orders.deleteMany({"status":"old"})', 'shop', false)), { collection: 'orders', filter: { status: 'old' }, many: true, backup: false, database: 'shop' });
   assert.equal(JSON.parse(mongoDeleteRequest('{"collection":"orders","filter":{"a":1},"delete":true,"many":false}', 'shop', false)).many, undefined);
   assert.throws(() => mongoDeleteRequest('{"collection":"orders","filter":{"a":1},"delete":true,"many":"yes"}', 'shop', false), /many must be/);
+});
+
+test("Index and collection DDL reads as a /documents/ddl request", () => {
+  assert.ok(isMongoCollectionDDL('db.users.createIndex({"email": 1})'));
+  assert.ok(!isMongoCollectionDDL('db.users.find({})'));
+  assert.equal(mongoCollectionDDLRequest('db.users.createIndex({"b": 1, "a": -1}, {"unique": true});', "app"), '{"database":"app","operation":"createIndex","collection":"users","keys":{"b": 1, "a": -1},"options":{"unique":true}}');
+  assert.deepEqual(JSON.parse(mongoCollectionDDLRequest('db.users.dropIndex("email_1")', "app")), { database: "app", operation: "dropIndex", collection: "users", name: "email_1" });
+  assert.deepEqual(JSON.parse(mongoCollectionDDLRequest("db.users.drop()", "app")), { database: "app", operation: "drop", collection: "users" });
+  assert.deepEqual(JSON.parse(mongoCollectionDDLRequest('db.createCollection("logs")', "app")), { database: "app", operation: "createCollection", collection: "logs" });
+  assert.throws(() => mongoCollectionDDLRequest("db.users.dropIndex()", "app"), /index name/);
+  assert.throws(() => mongoCollectionDDLRequest("db.users.drop(1)", "app"), /no arguments/);
 });

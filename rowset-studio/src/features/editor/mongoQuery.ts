@@ -431,3 +431,39 @@ export function formatMongoQuery(source: string): string {
   });
   return result;
 }
+
+const DDL_SHELL_QUERY = /^\s*db\s*\.\s*(?:([A-Za-z0-9_$]+)\s*\.\s*(createIndex|dropIndex|drop)|(createCollection))\s*\(/;
+
+export function isMongoCollectionDDL(source: string): boolean {
+  return DDL_SHELL_QUERY.test(source);
+}
+
+// createIndex(keys, options), dropIndex(name), drop() and
+// db.createCollection(name), as Compass's index and collection buttons do
+// them. The request goes to /documents/ddl, where dropping is a DROP.
+export function mongoCollectionDDLRequest(source: string, database: string): string {
+  const match = DDL_SHELL_QUERY.exec(source);
+  if (!match) throw new Error("Use createIndex, dropIndex, drop or db.createCollection.");
+  const { args, endIdx } = extractCall(source, match[0].length - 1);
+  const rest = source.slice(endIdx).trim().replace(/;$/, "").trim();
+  if (rest) throw new Error(`Unsupported query syntax: ${rest}`);
+  const parts = splitTopLevelArgs(args);
+  const operation = match[3] ?? match[2];
+  const request: Record<string, unknown> = { database, operation, collection: match[1] };
+  if (operation === "createCollection") {
+    const name: unknown = parts.length === 1 ? parseMongoJSON(parts[0]) : undefined;
+    if (typeof name !== "string" || !name) throw new Error('createCollection needs the collection name: db.createCollection("orders").');
+    request.collection = name;
+  } else if (operation === "createIndex") {
+    if (parts.length < 1 || parts.length > 2) throw new Error('createIndex needs the keys and optional options: createIndex({"email": 1}, {"unique": true}).');
+    const keys: unknown = parseMongoJSON(parts[0]);
+    if (!keys || typeof keys !== "object" || Array.isArray(keys)) throw new Error("The index keys must be a JSON object.");
+    // Raw text, not reparsed objects: key order is the index's order.
+    return `{"database":${JSON.stringify(database)},"operation":"createIndex","collection":${JSON.stringify(match[1])},"keys":${parts[0]}${parts[1] ? `,"options":${JSON.stringify(parseMongoJSON(parts[1]))}` : ""}}`;
+  } else if (operation === "dropIndex") {
+    const name: unknown = parts.length === 1 ? parseMongoJSON(parts[0]) : undefined;
+    if (typeof name !== "string" || !name) throw new Error('dropIndex needs the index name, as getIndexes lists it: dropIndex("email_1").');
+    request.name = name;
+  } else if (parts.length) throw new Error("drop() takes no arguments.");
+  return JSON.stringify(request);
+}
