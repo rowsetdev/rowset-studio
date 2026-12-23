@@ -286,8 +286,8 @@ rowset open
 
 The [rowsetdev/tap](https://github.com/rowsetdev/homebrew-tap) formula installs
 the `rowset` and `rowsetsh` commands from the same release archives, checked
-against the release's SHA256SUMS; the tap picks up a new release within the
-hour. Update with `brew upgrade rowset` and remove with `brew uninstall
+against the release's SHA256SUMS; the release workflow updates the tap as
+soon as a release is published. Update with `brew upgrade rowset` and remove with `brew uninstall
 rowset`; your connections, notebooks and keys stay in the data directory. The
 formula installs the commands only, not `Rowset Studio.app`. Use one install
 method at a time: the installer's `~/.local/bin/rowset` and Homebrew's

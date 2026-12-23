@@ -1,0 +1,64 @@
+name: Homebrew tap
+
+# Writes Formula/rowset.rb in github.com/rowsetdev/homebrew-tap for a
+# published release. release.yml calls it right after publishing; run it by
+# hand to rewrite the formula for an existing release. A formula that is
+# already current is not committed, but the push access is still checked.
+# The tap tests every pushed formula, and its hourly update.yml stays as the
+# fallback if this job fails.
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+    secrets:
+      HOMEBREW_TAP_DEPLOY_KEY:
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag, for example v0.1.17
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  formula:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+          path: source
+      - name: Render the formula from the release's SHA256SUMS
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p SHA256SUMS
+          sh source/scripts/homebrew-formula.sh "${TAG#v}" SHA256SUMS > rowset.rb
+          ruby -c rowset.rb
+      - uses: actions/checkout@v4
+        with:
+          repository: rowsetdev/homebrew-tap
+          ssh-key: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+          path: tap
+      - name: Commit and push
+        working-directory: tap
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          mkdir -p Formula
+          cp ../rowset.rb Formula/rowset.rb
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Formula/rowset.rb
+          if git diff --cached --quiet; then
+            echo "Formula/rowset.rb is already ${TAG#v}; checking push access only"
+            git push --dry-run origin HEAD:main
+            exit 0
+          fi
+          git commit -m "rowset ${TAG#v}"
+          git push origin HEAD:main

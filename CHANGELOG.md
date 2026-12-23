@@ -11,7 +11,8 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
   before, "stopped at statement N" named the last one that finished.
 - Homebrew: `brew install rowsetdev/tap/rowset` on macOS and Linux. The
   release workflow checks that `scripts/homebrew-formula.sh` renders the
-  formula; the tap rebuilds and tests it from each new release.
+  formula and updates the tap as soon as a release is published; the tap
+  tests every new formula.
 
 ## 0.1.17 — 2026-12-22
 
