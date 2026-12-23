@@ -112,6 +112,9 @@ export function aggregateQuery(sql: string, engine: string | undefined, config: 
   if (!measures.length) return { reason: "Choose a column to measure." };
   if (measures.some(series => series.agg === "none")) return { reason: "Choose an aggregate (sum, average, count…) for every series to chart the full result." };
   const q = (name: string) => quoteIdentifier(dialect, name);
+  // Source columns are qualified: the output keeps their names as aliases,
+  // and ClickHouse would otherwise read "order_date" in GROUP BY as the alias.
+  const source = (name: string) => `rowset_chart.${q(name)}`;
   const select: string[] = [];
   const groupBy: string[] = [];
   // The aggregated columns keep the names the user knows: the X and group
@@ -120,7 +123,7 @@ export function aggregateQuery(sql: string, engine: string | undefined, config: 
   const alias = (name: string) => { let unique = name, n = 2; while (used.has(unique.toLowerCase())) unique = `${name} (${n++})`; used.add(unique.toLowerCase()); return unique; };
   let x: string | null = null, group: string | null = null;
   if (config.x) {
-    const expression = xKind === "time" ? bucketExpression(dialect, q(config.x), bucket) : q(config.x);
+    const expression = xKind === "time" ? bucketExpression(dialect, source(config.x), bucket) : source(config.x);
     x = alias(config.x);
     select.push(`${expression} AS ${q(x)}`);
     groupBy.push(expression);
@@ -128,12 +131,12 @@ export function aggregateQuery(sql: string, engine: string | undefined, config: 
   const second = config.type === "heatmap" ? config.roles.y : config.type === "pie" || config.type === "donut" ? null : config.groupBy;
   if (second) {
     group = alias(second);
-    select.push(`${q(second)} AS ${q(group)}`);
-    groupBy.push(q(second));
+    select.push(`${source(second)} AS ${q(group)}`);
+    groupBy.push(source(second));
   }
   const series: string[] = [];
   for (const measure of measures) {
-    const expression = aggregateExpression(dialect, measure.agg, measure.column ? q(measure.column) : null);
+    const expression = aggregateExpression(dialect, measure.agg, measure.column ? source(measure.column) : null);
     if (!expression) return { reason: `${measure.agg === "median" ? "Median" : "This aggregate"} isn't available in this engine's SQL; chart the loaded rows instead.` };
     const name = alias(seriesLabel(measure));
     select.push(`${expression} AS ${q(name)}`);
@@ -175,5 +178,6 @@ export function timeSpanQuery(sql: string, engine: string | undefined, column: s
   const wrapped = wrappableQuery(sql, engine);
   if (!dialect || "reason" in wrapped) return null;
   const q = (name: string) => quoteIdentifier(dialect, name);
-  return `SELECT MIN(${q(column)}) AS ${q("low")}, MAX(${q(column)}) AS ${q("high")}, COUNT(DISTINCT ${q(column)}) AS ${q("distinct_count")}\nFROM (\n${wrapped.query}\n) AS rowset_chart`;
+  const source = `rowset_chart.${q(column)}`;
+  return `SELECT MIN(${source}) AS ${q("low")}, MAX(${source}) AS ${q("high")}, COUNT(DISTINCT ${source}) AS ${q("distinct_count")}\nFROM (\n${wrapped.query}\n) AS rowset_chart`;
 }

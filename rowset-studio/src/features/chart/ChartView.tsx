@@ -12,6 +12,7 @@ import { adaptConfig, aggregationLabels, autoBucket, buildChart, columnKinds, re
 import { chartCSV, chartOption, palette } from "./chartOption";
 import { aggregatedConfig, aggregateQuery, chartDialect, timeSpanQuery, type AggregateQuery } from "./chartSql";
 import { chartKey, loadChart, saveChart } from "./chartStore";
+import { documentRows } from "./chartDocuments";
 
 echarts.use([BarChart, LineChart, ScatterChart, PieChart, BoxplotChart, HeatmapChart, CandlestickChart, GridComponent, TooltipComponent, LegendComponent, TitleComponent, DataZoomComponent, VisualMapComponent, CanvasRenderer, SVGRenderer, LabelLayout]);
 
@@ -84,8 +85,10 @@ function bucketForSpan(low: number, high: number, distinct: number): Exclude<Tim
   return autoBucket([low, high, ...Array.from({ length: 401 }, (_, i) => low + ((high - low) * i) / 400)]);
 }
 
-export default function ChartView({ result, engine, source, filtered, onSplit, split }: { result: QueryResult; engine?: string; source?: ChartSource; filtered?: boolean; split?: boolean; onSplit?: (split: boolean) => void }) {
+export default function ChartView({ result: raw, engine, source, filtered, onSplit, split }: { result: QueryResult; engine?: string; source?: ChartSource; filtered?: boolean; split?: boolean; onSplit?: (split: boolean) => void }) {
   const dark = useDarkMode();
+  // Document engines return one column of documents; the chart sees their fields.
+  const result = useMemo(() => documentRows(raw) ?? raw, [raw]);
   const storageKey = useMemo(() => chartKey(engine ?? "", source?.sql ?? `columns:${result.columns.join(",")}`), [engine, source?.sql, result.columns]);
   const kinds = useMemo(() => columnKinds(result), [result]);
   const stored = useMemo(() => loadChart(storageKey), [storageKey]);

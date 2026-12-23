@@ -15,8 +15,11 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
   zoom. On DuckDB, PostgreSQL, CockroachDB, SQLite, MySQL, MariaDB, SQL
   Server and ClickHouse a result the row limit cut short is aggregated in
   full in the database. Split view beside the grid, PNG/SVG/CSV export,
-  dark theme, and each query's chart remembered. The chart library
-  (ECharts, Apache-2.0) loads only when a chart opens.
+  dark theme, and each query's chart remembered. MongoDB and Elasticsearch
+  documents chart by their fields. The chart library (ECharts, Apache-2.0)
+  loads only when a chart opens.
+- Redis: sorted-set replies `WITHSCORES` (ZRANGE, ZREVRANGE, ZPOPMIN…) show
+  member and score columns instead of pairs in one column.
 
 - Run all statements: a cancelled run names the statement it did not get to;
   before, "stopped at statement N" named the last one that finished.

@@ -16,6 +16,10 @@ test("A list reply shows one item per row", () => {
   assert.deepEqual(redisReplyRows(3), { columns: ["result"], rows: [[3]] });
   assert.deepEqual(redisReplyRows({ age: "36", name: "Ada" }), { columns: ["field", "value"], rows: [["age", "36"], ["name", "Ada"]] });
   assert.deepEqual(redisReplyRows(null), { columns: ["result"], rows: [[null]] });
+  // Sorted sets WITHSCORES: member and score columns, from RESP3 pairs or a RESP2 flat list.
+  assert.deepEqual(redisReplyRows([["a", 1.5], ["b", 2]], ["ZRANGE", "k", "0", "-1", "WITHSCORES"]), { columns: ["#", "member", "score"], rows: [[1, "a", 1.5], [2, "b", 2]] });
+  assert.deepEqual(redisReplyRows(["a", "1.5", "b", "2"], ["zrevrange", "k", "0", "-1", "withscores"]), { columns: ["#", "member", "score"], rows: [[1, "a", 1.5], [2, "b", 2]] });
+  assert.deepEqual(redisReplyRows(["a", "b"], ["ZRANGE", "k", "0", "-1"]), { columns: ["#", "value"], rows: [[1, "a"], [2, "b"]] });
 });
 
 test("INFO, CLIENT LIST and SLOWLOG GET read as tables", () => {

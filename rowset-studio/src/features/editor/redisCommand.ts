@@ -58,9 +58,25 @@ export function redisReplyRows(result: unknown, args: string[] = []): { columns:
   if (command[0] === "INFO" && typeof result === "string") return infoRows(result);
   if (command[0] === "CLIENT" && command[1] === "LIST" && typeof result === "string") return clientRows(result);
   if (command[0] === "SLOWLOG" && command[1] === "GET" && Array.isArray(result)) return slowlogRows(result);
+  if (Array.isArray(result) && withScores(args)) return scoredRows(result);
   if (Array.isArray(result)) return { columns: ["#", "value"], rows: result.map((item, position) => [position + 1, item]) };
   if (result && typeof result === "object") return { columns: ["field", "value"], rows: Object.entries(result) };
   return { columns: ["result"], rows: [[result]] };
+}
+
+// Sorted-set replies WITHSCORES: one row per member, its score a number.
+const SCORED = new Set(["ZRANGE", "ZREVRANGE", "ZRANGEBYSCORE", "ZREVRANGEBYSCORE", "ZPOPMIN", "ZPOPMAX", "ZRANDMEMBER", "ZUNION", "ZINTER", "ZDIFF"]);
+function withScores(args: string[]) {
+  return SCORED.has((args[0] ?? "").toUpperCase()) && args.some(arg => arg.toUpperCase() === "WITHSCORES");
+}
+
+// RESP3 sends [member, score] pairs; RESP2 a flat member, score, member… list.
+function scoredRows(result: unknown[]) {
+  const pairs = result.every(item => Array.isArray(item) && item.length === 2)
+    ? (result as unknown[][])
+    : Array.from({ length: Math.floor(result.length / 2) }, (_, index) => [result[index * 2], result[index * 2 + 1]]);
+  const score = (value: unknown) => (typeof value === "string" && value.trim() !== "" && Number.isFinite(Number(value)) ? Number(value) : value);
+  return { columns: ["#", "member", "score"], rows: pairs.map(([member, value], position) => [position + 1, member, score(value)]) };
 }
 
 // "# Server\r\nredis_version:7.4.1\r\n..." as section, field, value.

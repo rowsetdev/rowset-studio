@@ -256,7 +256,10 @@ it through the connection's policies like any query, so a result the row
 limit cut short is charted in full; **Show SQL** shows the query. It is the
 default for a cut-short result on DuckDB, PostgreSQL, CockroachDB, SQLite,
 MySQL, MariaDB, SQL Server and ClickHouse, and needs a single SELECT outside
-a transaction with no grid filters. Other engines, and chart types that
+a transaction with no grid filters. MongoDB and Elasticsearch documents
+chart by their fields (nested ones as `address.city`); an `aggregate()`
+pipeline or an aggregation is how they chart all their data. Other
+engines, and chart types that
 plot single rows (scatter, bubble, histogram, box plot, stock, range area), use the loaded
 rows. Each query's chart is remembered in this browser.
 

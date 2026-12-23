@@ -7,6 +7,7 @@
 // DuckDB by default (a dataset made from a generated CSV). Another engine:
 //   node e2e/charts.mjs --csv sales.csv          writes the same data as CSV, to load it there
 //   CHART_CONNECTION='{"name":"…","engine":"postgres",…}' CHART_TABLE=sales node e2e/charts.mjs
+// Engines without SQL aggregation: CHART_QUERY='<query>' CHART_EXPECT='<regex in its result>'.
 // CHART_SHOTS=<dir> saves screenshots there; CHART_ENGINE_LABEL names the engine in them.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -99,7 +100,7 @@ try {
     await page.keyboard.press("Backspace");
     await page.keyboard.insertText(sql);
     await page.getByRole("button", { name: /^Run/ }).first().click();
-    try { await page.getByText(expectText, { exact: true }).first().waitFor({ timeout: 20000 }); }
+    try { await page.getByText(expectText, { exact: typeof expectText === "string" }).first().waitFor({ timeout: 20000 }); }
     catch (error) { console.log("query diagnostics:", (await page.locator("body").innerText()).slice(-1500)); throw error; }
   }
   const status = page.getByTestId("chart-status");
@@ -131,6 +132,63 @@ try {
   const sumCSV = (text, from = 1) => text.trim().split("\n").slice(1).reduce((sum, line) => sum + line.split(",").slice(from).reduce((s, v) => s + (Number(v) || 0), 0), 0);
   const close = (a, b, label) => assert.ok(Math.abs(a - b) <= Math.max(0.5, Math.abs(b) * 1e-6), `${label}: ${a} vs ${b}`);
 
+  // Document engines: the chart opens each document into its fields and
+  // charts the loaded documents; a pipeline aggregates in the database.
+  async function documentScenario() {
+    await run("db.sales.find({}).limit(5000)", /numberDouble/);
+    await page.getByRole("button", { name: "Chart", exact: true }).click();
+    await status.filter({ hasText: "of 5,000 loaded rows charted" }).waitFor();
+    assert.equal(await page.getByRole("radio", { name: "Line", exact: true }).getAttribute("aria-checked"), "true", "a date field and numbers suggest a line");
+    assert.equal(await page.getByLabel("X axis").inputValue(), "order_date");
+    assert.equal(await page.getByLabel("Chart data").locator('option[value="database"]').evaluate(option => option.disabled), true, "no full-result aggregation without SQL");
+    assert.ok(await drawn() > 500);
+    await page.getByLabel("Series 1 column").selectOption("revenue");
+    for (let i = await page.getByTestId("series-row").count(); i > 1; i--) await page.getByRole("button", { name: `Remove series ${i}` }).click();
+    await page.getByLabel("Split by").selectOption("region");
+    await page.getByLabel("Time bucket").selectOption("month");
+    assert.ok(await drawn() > 500);
+    await shot("line-documents");
+    await chooseType("Scatter");
+    assert.ok(await drawn() > 300);
+    await chooseType("Histogram");
+    assert.ok(await drawn() > 300);
+    await chooseType("Box plot");
+    assert.ok(await drawn() > 300);
+
+    await run('db.sales.aggregate([{ "$group": { "_id": "$region", "total_revenue": { "$sum": "$revenue" }, "orders": { "$sum": 1 } } }])', /total_revenue/);
+    await page.getByRole("button", { name: "Chart", exact: true }).click();
+    assert.equal(await page.getByRole("radio", { name: "Bar", exact: true }).getAttribute("aria-checked"), "true", "a category and numbers suggest bars");
+    const bars = await exportCSVText();
+    for (const region of regions) close(Number(bars.split("\n").find(line => line.startsWith(`${region},`)).split(",")[1]), revenueByRegion[region], `pipeline ${region}`);
+    await page.getByLabel("Series 2 axis").selectOption("right");
+    await page.getByLabel("Series 2 type").selectOption("line");
+    assert.ok(await drawn() > 500);
+    await shot("bar-line-pipeline");
+    await chooseType("Donut");
+    assert.ok(await drawn() > 500);
+    await shot("donut-pipeline");
+  }
+
+  // Other engines (Elasticsearch, Cassandra, Redis): one query whose loaded
+  // rows chart as suggested, then as bars and a pie.
+  async function rowsScenario() {
+    await run(process.env.CHART_QUERY, new RegExp(process.env.CHART_EXPECT));
+    await page.getByRole("button", { name: "Chart", exact: true }).click();
+    await status.filter({ hasText: "loaded row" }).waitFor();
+    assert.ok(await drawn() > 300, "suggested chart drew");
+    // CHART_CSV_EXPECT: a regex the suggested chart's data must match.
+    if (process.env.CHART_CSV_EXPECT) assert.match(await exportCSVText(), new RegExp(process.env.CHART_CSV_EXPECT));
+    await shot("suggested");
+    await chooseType("Bar");
+    assert.ok(await drawn() > 300, "bar chart drew");
+    await shot("bar");
+    await chooseType("Pie");
+    assert.ok(await drawn() > 300, "pie chart drew");
+  }
+
+  if (engine === "mongodb") await documentScenario();
+  else if (process.env.CHART_QUERY) await rowsScenario();
+  else {
   // 1. Revenue over time per region, from 30,000 rows the 10,000-row limit cuts short:
   //    the chart opens on the full result, aggregated in the database.
   await run(`SELECT order_date, region, revenue FROM ${table}`, "order_date");
@@ -198,10 +256,10 @@ try {
   await shot("boxplot-category");
 
   // 4. Stock and range charts from a daily summary.
-  await run(`SELECT order_date AS day, AVG(cost) * 1.9 AS open, MAX(revenue) AS high, MIN(cost) AS low, AVG(revenue) AS close FROM ${table} WHERE order_date >= '2025-10-01' GROUP BY order_date ORDER BY order_date`, "close");
+  await run(`SELECT order_date AS day, AVG(cost) * 1.9 AS open_price, MAX(revenue) AS high_price, MIN(cost) AS low_price, AVG(revenue) AS close_price FROM ${table} WHERE order_date >= '2025-10-01' GROUP BY order_date ORDER BY order_date`, "close_price");
   await page.getByRole("button", { name: "Chart", exact: true }).click();
   await chooseType("Stock (OHLC)");
-  assert.equal(await page.getByLabel("open", { exact: true }).inputValue(), "open");
+  assert.equal(await page.getByLabel("open", { exact: true }).inputValue(), "open_price");
   assert.ok(await drawn() > 300);
   await shot("candlestick");
   await chooseType("Range area");
@@ -226,7 +284,7 @@ try {
   await shot("split-range");
   await page.getByRole("button", { name: "Grid", exact: true }).click();
   await page.getByTestId("chart-canvas").waitFor({ state: "detached" });
-  await run(`SELECT order_date AS day, AVG(cost) * 1.9 AS open, MAX(revenue) AS high, MIN(cost) AS low, AVG(revenue) AS close FROM ${table} WHERE order_date >= '2025-10-01' GROUP BY order_date ORDER BY order_date;`, "close");
+  await run(`SELECT order_date AS day, AVG(cost) * 1.9 AS open_price, MAX(revenue) AS high_price, MIN(cost) AS low_price, AVG(revenue) AS close_price FROM ${table} WHERE order_date >= '2025-10-01' GROUP BY order_date ORDER BY order_date;`, "close_price");
   await page.getByRole("button", { name: "Chart", exact: true }).click();
   assert.equal(await page.getByRole("radio", { name: "Range area", exact: true }).getAttribute("aria-checked"), "true", "the query's chart is remembered");
 
@@ -247,6 +305,7 @@ try {
   await run(`SELECT region FROM ${table} WHERE 1 = 0`, "region");
   await page.getByRole("button", { name: "Chart", exact: true }).click();
   await page.getByText(/no rows|Nothing to chart|No rows/i).first().waitFor();
+  }
   console.log(`charts e2e passed on ${label}`);
 } finally {
   await browser?.close();

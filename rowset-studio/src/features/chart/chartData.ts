@@ -613,7 +613,7 @@ export function suggestChart(input: ChartInput): ChartConfig {
   const numbers = input.columns.filter((_, index) => kinds[index] === "number");
   const times = input.columns.filter((_, index) => kinds[index] === "time");
   const categories = input.columns.filter((_, index) => kinds[index] === "category");
-  const idLike = (column: string) => /(^|_)(id|key|pk|uuid)$/i.test(column) || /^id$/i.test(column);
+  const idLike = (column: string) => /(^|_)(id|key|pk|uuid)$/i.test(column) || /^(id|#)$/i.test(column);
   const measures = numbers.filter(column => !idLike(column) && !/(^|_)(year|month|day|hour|week|quarter)$/i.test(column));
   const distinctCount = (column: string) => new Set(input.rows.map(row => categoryText(row[input.columns.indexOf(column)]))).size;
   const repeats = (column: string) => distinctCount(column) < input.rows.length;

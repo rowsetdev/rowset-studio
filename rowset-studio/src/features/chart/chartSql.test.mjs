@@ -35,27 +35,27 @@ test('only a single read-only query is wrapped', () => {
 
 test('DuckDB groups the whole result with date_trunc', () => {
   const query = aggregateQuery('SELECT * FROM sales;', 'duckdb', config({ type: 'line', x: 'order_date', series: [{ column: 'revenue', agg: 'sum' }], groupBy: 'region' }), 'time', 'month');
-  assert.equal(query.sql, `SELECT date_trunc('month', "order_date") AS "order_date", "region" AS "region", SUM("revenue") AS "Sum of revenue"\nFROM (\nSELECT * FROM sales\n) AS rowset_chart\nGROUP BY date_trunc('month', "order_date"), "region"\nORDER BY "order_date"`);
+  assert.equal(query.sql, `SELECT date_trunc('month', rowset_chart."order_date") AS "order_date", rowset_chart."region" AS "region", SUM(rowset_chart."revenue") AS "Sum of revenue"\nFROM (\nSELECT * FROM sales\n) AS rowset_chart\nGROUP BY date_trunc('month', rowset_chart."order_date"), rowset_chart."region"\nORDER BY "order_date"`);
   assert.deepEqual([query.x, query.group, query.series], ['order_date', 'region', ['Sum of revenue']]);
 });
 
 test('every dialect has its own bucket and aggregate syntax', () => {
   const monthly = (engine) => aggregateQuery('SELECT * FROM t', engine, config({ type: 'line', x: 'd', series: [{ column: 'v', agg: 'avg' }] }), 'time', 'month').sql;
-  assert.match(monthly('postgres'), /date_trunc\('month', "d"\)/);
-  assert.match(monthly('clickhouse'), /toStartOfMonth\(`d`\)/);
-  assert.match(monthly('sqlite'), /strftime\('%Y-%m-01', "d"\)/);
-  assert.match(monthly('mysql'), /DATE_FORMAT\(`d`, '%Y-%m-01'\)/);
-  assert.match(monthly('sqlserver'), /DATEFROMPARTS\(YEAR\(\[d\]\), MONTH\(\[d\]\), 1\)/);
-  assert.match(monthly('sqlserver'), /AVG\(CAST\(\[v\] AS float\)\)/);
+  assert.match(monthly('postgres'), /date_trunc\('month', rowset_chart\."d"\)/);
+  assert.match(monthly('clickhouse'), /toStartOfMonth\(rowset_chart\.`d`\)/);
+  assert.match(monthly('sqlite'), /strftime\('%Y-%m-01', rowset_chart\."d"\)/);
+  assert.match(monthly('mysql'), /DATE_FORMAT\(rowset_chart\.`d`, '%Y-%m-01'\)/);
+  assert.match(monthly('sqlserver'), /DATEFROMPARTS\(YEAR\(rowset_chart\.\[d\]\), MONTH\(rowset_chart\.\[d\]\), 1\)/);
+  assert.match(monthly('sqlserver'), /AVG\(CAST\(rowset_chart\.\[v\] AS float\)\)/);
   assert.match(monthly('sqlserver'), /GROUP BY DATEFROMPARTS/, 'SQL Server groups by the expression, not its alias');
   const counted = aggregateQuery('SELECT * FROM t', 'mysql', byRegion, 'category', 'none').sql;
-  assert.match(counted, /SUM\(`revenue`\) AS `Sum of revenue`, COUNT\(\*\) AS `Count`/);
+  assert.match(counted, /SUM\(rowset_chart\.`revenue`\) AS `Sum of revenue`, COUNT\(\*\) AS `Count`/);
 });
 
 test('median exists only where the engine has it', () => {
   const median = config({ type: 'bar', x: 'region', series: [{ column: 'v', agg: 'median' }] });
-  assert.match(aggregateQuery('SELECT * FROM t', 'duckdb', median, 'category', 'none').sql, /median\("v"\)/);
-  assert.match(aggregateQuery('SELECT * FROM t', 'postgres', median, 'category', 'none').sql, /percentile_cont\(0\.5\) WITHIN GROUP \(ORDER BY "v"\)/);
+  assert.match(aggregateQuery('SELECT * FROM t', 'duckdb', median, 'category', 'none').sql, /median\(rowset_chart\."v"\)/);
+  assert.match(aggregateQuery('SELECT * FROM t', 'postgres', median, 'category', 'none').sql, /percentile_cont\(0\.5\) WITHIN GROUP \(ORDER BY rowset_chart\."v"\)/);
   assert.match(aggregateQuery('SELECT * FROM t', 'mysql', median, 'category', 'none').reason, /Median/);
 });
 
@@ -67,14 +67,14 @@ test('raw-row charts and unaggregated measures stay on the loaded rows', () => {
 
 test('heatmap groups by X and Y; pie by its categories only', () => {
   const heat = aggregateQuery('SELECT * FROM t', 'duckdb', config({ type: 'heatmap', x: 'day', roles: { y: 'hour' }, series: [{ column: 'v', agg: 'sum' }] }), 'category', 'none');
-  assert.match(heat.sql, /GROUP BY "day", "hour"/);
+  assert.match(heat.sql, /GROUP BY rowset_chart\."day", rowset_chart\."hour"/);
   const pie = aggregateQuery('SELECT * FROM t', 'duckdb', config({ type: 'pie', x: 'region', groupBy: 'channel', series: [{ column: 'v', agg: 'sum' }, { column: 'w', agg: 'sum' }] }), 'category', 'none');
   assert.equal(pie.group, null);
   assert.deepEqual(pie.series, ['Sum of v']);
 });
 
 test('time span query for picking a bucket', () => {
-  assert.equal(timeSpanQuery('SELECT * FROM t;', 'duckdb', 'd'), 'SELECT MIN("d") AS "low", MAX("d") AS "high", COUNT(DISTINCT "d") AS "distinct_count"\nFROM (\nSELECT * FROM t\n) AS rowset_chart');
+  assert.equal(timeSpanQuery('SELECT * FROM t;', 'duckdb', 'd'), 'SELECT MIN(rowset_chart."d") AS "low", MAX(rowset_chart."d") AS "high", COUNT(DISTINCT rowset_chart."d") AS "distinct_count"\nFROM (\nSELECT * FROM t\n) AS rowset_chart');
   assert.equal(timeSpanQuery('SELECT 1', 'redis', 'd'), null);
 });
 
