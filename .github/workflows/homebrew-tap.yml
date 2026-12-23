@@ -28,9 +28,11 @@ jobs:
   formula:
     runs-on: ubuntu-latest
     steps:
+      # The script comes from the commit this workflow runs on: the tag during
+      # a release, the chosen branch when run by hand (tags before 0.1.18
+      # predate the script).
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.tag }}
           path: source
       - name: Render the formula from the release's SHA256SUMS
         env:
