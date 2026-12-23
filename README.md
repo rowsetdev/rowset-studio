@@ -21,6 +21,7 @@ Backups cover supported operations, not arbitrary database changes or dropped sc
 | --- | --- |
 | Browser + terminal | Studio opens in the default browser; `rowsetsh` uses the selected database's supported native syntax. macOS, Windows and Linux launchers. |
 | SQL editor | Syntax colors, schema-aware table/column and alias autocomplete, formatting, parameters, statement/selection/script execution, cancellation and multiple results. |
+| Result charts | Twelve chart types from any result, with grouping, time buckets, stacking and PNG/SVG/CSV export; a result the row limit cut short is aggregated in full in the database on the SQL engines. |
 | Shell workspace | Connection/database switching, tabs, background queries, completion, result export, help/status and a scrollable transcript. Native SQL for schema changes. |
 | Persistent work | Restored tabs and query drafts; per-connection searchable history and named queries shared between Studio and shell. |
 | Execution plans | Estimated plans and supported actual-plan analysis, with Studio visualization where available. |

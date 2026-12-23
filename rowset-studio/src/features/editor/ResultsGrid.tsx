@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, memo, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "../../components/Icon";
 import { useActiveExtensions } from "../../app/extensions";
 import { Modal } from "../../components/ui";
@@ -14,6 +14,11 @@ import { filteredIndexes, type ResultFilter, type FilterOperator } from "./resul
 import { autoColumnWidths, densities, densityOrder, formatXml, gridWindow, isXmlColumn, type GridDensity } from "./gridLayout";
 import { gridDensity, setGridDensity } from "../../lib/preferences";
 import { sortRowIndexes } from "./resultSort";
+import type { ChartSource } from "../chart/ChartView";
+
+// The chart library is loaded the first time a chart opens, so the grid
+// doesn't carry it.
+const ChartView = lazy(() => import("../chart/ChartView"));
 
 // Renders a query result set. Values are rendered as text; NULL is shown
 // explicitly. Sorting and exports cover the currently received, bounded rows.
@@ -31,7 +36,7 @@ function cellText(value: unknown) {
   return value == null ? "" : typeof value === "object" ? JSON.stringify(value) : String(value);
 }
 
-function ResultsGrid({ result, editing, engine, onFilteredCount, onExportParquet }: { result: QueryResult; editing?: ResultEditing; engine?: string; onFilteredCount?: (shown: number, total: number) => void; onExportParquet?: () => Promise<void> }) {
+function ResultsGrid({ result, editing, engine, onFilteredCount, onExportParquet, chartSource }: { result: QueryResult; editing?: ResultEditing; engine?: string; onFilteredCount?: (shown: number, total: number) => void; onExportParquet?: () => Promise<void>; chartSource?: ChartSource }) {
   const [filters, setFilters] = useState<ResultFilter[]>([]);
   // How tightly the grid packs its rows and columns, remembered per browser.
   const [density, setDensity] = useState<GridDensity>(() => gridDensity());
@@ -59,7 +64,10 @@ function ResultsGrid({ result, editing, engine, onFilteredCount, onExportParquet
   // JSON than as a grid with a single stringified column, so it's the default
   // view for them. Every other engine still opens as Grid.
   const jsonByDefault = engine === "mongodb" || engine === "elasticsearch";
-  const [view, setView] = useState<"grid" | "text" | "json">(jsonByDefault ? "json" : "grid");
+  const [view, setView] = useState<"grid" | "text" | "json" | "chart">(jsonByDefault ? "json" : "grid");
+  // The chart can sit beside the grid, so a filter typed in the grid redraws it.
+  const [split, setSplit] = useState(false);
+  const filtering = debouncedFilters.some(filter => filter.column >= 0);
   const target = useMemo(() => (editing ? editTarget(result.columnOrigins, editing.primaryKey) : null), [editing, result.columnOrigins]);
   const [editMode, setEditMode] = useState(false);
   const [edits, setEdits] = useState<CellEdits>(() => new Map());
@@ -129,9 +137,10 @@ function ResultsGrid({ result, editing, engine, onFilteredCount, onExportParquet
     <div className="flex h-full flex-col">
       <div className="flex min-h-9 flex-wrap items-center gap-2 border-b border-slate-200 bg-white px-2 py-1 text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-950">
         <div className="flex items-center gap-0.5 rounded-md border border-slate-200 p-0.5 dark:border-slate-800">
-          <ViewToggle active={view === "grid"} onClick={() => setView("grid")} icon="grid" label="Grid" />
-          <ViewToggle active={view === "text"} onClick={() => setView("text")} icon="text" label="Text" />
-          <ViewToggle active={view === "json"} onClick={() => setView("json")} icon="braces" label="JSON" />
+          <ViewToggle active={view === "grid" && !split} onClick={() => { setSplit(false); setView("grid"); }} icon="grid" label="Grid" />
+          <ViewToggle active={view === "text" && !split} onClick={() => { setSplit(false); setView("text"); }} icon="text" label="Text" />
+          <ViewToggle active={view === "json" && !split} onClick={() => { setSplit(false); setView("json"); }} icon="braces" label="JSON" />
+          <ViewToggle active={view === "chart" || split} onClick={() => setView("chart")} icon="chart" label="Chart" />
         </div>
         <span className="h-4 w-px bg-slate-200 dark:bg-slate-800" />
         {editing && (
@@ -223,11 +232,26 @@ function ResultsGrid({ result, editing, engine, onFilteredCount, onExportParquet
           Add condition
         </button>
       </div>}
-      <div className="min-h-0 flex-1 overflow-auto">
-        {view === "grid" ? (
-          <GridView result={result} indexes={indexes} filterKey={filters} density={density} editable={editMode ? target : null} edits={edits} onEdit={setCell} drafts={drafts} onDraftEdit={setDraftCell} deletions={deletions} onToggleDelete={toggleDeletion} />
-        ) : view === "text" ? <TextView result={visibleResult} /> : <JsonView result={visibleResult} />}
-      </div>
+      {view === "chart" || split ? (
+        <div className={`flex min-h-0 flex-1 ${split ? "divide-x divide-slate-200 dark:divide-slate-800" : ""}`}>
+          {split && (
+            <div className="min-h-0 w-[42%] min-w-[260px] shrink-0 overflow-auto" data-testid="chart-split-grid">
+              <GridView result={result} indexes={indexes} filterKey={filters} density={density} editable={editMode ? target : null} edits={edits} onEdit={setCell} drafts={drafts} onDraftEdit={setDraftCell} deletions={deletions} onToggleDelete={toggleDeletion} />
+            </div>
+          )}
+          <div className="min-h-0 min-w-0 flex-1">
+            <Suspense fallback={<p className="p-3 text-xs text-slate-500">Loading the chart…</p>}>
+              <ChartView result={visibleResult} engine={engine} source={chartSource} filtered={filtering} split={split} onSplit={next => { setSplit(next); setView(next ? "grid" : "chart"); }} />
+            </Suspense>
+          </div>
+        </div>
+      ) : (
+        <div className="min-h-0 flex-1 overflow-auto">
+          {view === "grid" ? (
+            <GridView result={result} indexes={indexes} filterKey={filters} density={density} editable={editMode ? target : null} edits={edits} onEdit={setCell} drafts={drafts} onDraftEdit={setDraftCell} deletions={deletions} onToggleDelete={toggleDeletion} />
+          ) : view === "text" ? <TextView result={visibleResult} /> : <JsonView result={visibleResult} />}
+        </div>
+      )}
       {reviewing && editing && (
         <Modal title="Apply changes" onClose={() => setReviewing(false)} size="lg">
           <div className="space-y-3">
@@ -565,7 +589,7 @@ function JsonView({ result }: { result: QueryResult }) {
   return <WindowedText text={json} colorize={colorizeJson} />;
 }
 
-function ViewToggle({ active, onClick, icon, label }: { active: boolean; onClick: () => void; icon: "grid" | "text" | "braces"; label: string }) {
+function ViewToggle({ active, onClick, icon, label }: { active: boolean; onClick: () => void; icon: "grid" | "text" | "braces" | "chart"; label: string }) {
   return (
     <button
       onClick={onClick}

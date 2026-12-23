@@ -234,6 +234,32 @@ combine with AND. Numeric comparisons preserve decimal and integer
 precision. Grid, text and CSV/JSON exports use the filtered rows; edits
 retain their original row identity.
 
+### Charts
+
+**Chart** in the result toolbar draws the result. Studio picks a chart from
+the columns (a date and numbers make a line, a category and numbers make
+bars, two numbers make a scatter, one number makes a histogram); **Auto**
+picks again. The type strip offers bar, line, area, scatter, bubble, pie,
+donut, histogram, box plot, heatmap, stock (open/high/low/close) and range
+area. **Settings** choose the X axis, measures with their aggregate (sum,
+average, min, max, median, count, count distinct), a per-series type and
+left/right axis, a split column, the time bucket (automatic, minute to
+year), sort, top N with the rest folded into Other, stacking (stacked or
+to 100%), horizontal bars, smooth lines, data labels, log scale, legend,
+zoom and a title. **Split** shows the grid beside the chart, and grid
+filters redraw it. **Export** saves a PNG (2×), an SVG, the chart's data as
+CSV, or copies the image.
+
+**Data** chooses what the chart counts. *Loaded rows* are the rows in the
+grid. *Full result in <engine>* wraps the statement in a `GROUP BY` and runs
+it through the connection's policies like any query, so a result the row
+limit cut short is charted in full; **Show SQL** shows the query. It is the
+default for a cut-short result on DuckDB, PostgreSQL, CockroachDB, SQLite,
+MySQL, MariaDB, SQL Server and ClickHouse, and needs a single SELECT outside
+a transaction with no grid filters. Other engines, and chart types that
+plot single rows (scatter, bubble, histogram, box plot, stock, range area), use the loaded
+rows. Each query's chart is remembered in this browser.
+
 SQL queries can use `{{name}}` value placeholders outside strings and
 comments. The editor shows a parameter field for each name, with Text,
 Number, Boolean and NULL types. Values live only in the current session.

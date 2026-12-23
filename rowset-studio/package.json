@@ -1,17 +1,18 @@
 {
   "name": "rowset-studio",
   "private": true,
-  "version": "0.1.17",
+  "version": "0.1.18",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "test": "node --experimental-strip-types --test src/features/editor/*.test.mjs src/features/plan/*.test.mjs src/features/notifications/*.test.mjs src/features/connections/*.test.mjs src/features/notebooks/*.test.mjs src/features/schedules/*.test.mjs src/app/*.test.mjs src/components/*.test.mjs",
+    "test": "node --experimental-strip-types --test src/features/editor/*.test.mjs src/features/plan/*.test.mjs src/features/notifications/*.test.mjs src/features/connections/*.test.mjs src/features/notebooks/*.test.mjs src/features/schedules/*.test.mjs src/app/*.test.mjs src/components/*.test.mjs src/features/chart/*.test.mjs",
     "test:e2e": "node e2e/desktop.mjs",
     "test:e2e:data-compare": "node e2e/data-compare.mjs",
     "test:e2e:script-results": "node e2e/script-results.mjs",
     "test:e2e:plan-sqlserver": "node e2e/plan-sqlserver.mjs",
     "test:e2e:idle": "node e2e/idle.mjs",
+    "test:e2e:charts": "node e2e/charts.mjs",
     "test:e2e:postgres": "node e2e/postgres.mjs",
     "test:e2e:mysql": "node e2e/mysql.mjs",
     "test:e2e:redis": "node e2e/redis.mjs",
@@ -25,6 +26,7 @@
   "dependencies": {
     "@monaco-editor/react": "^4.6.0",
     "@tanstack/react-query": "^5.59.0",
+    "echarts": "^6.1.0",
     "monaco-editor": "^0.53.0",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",

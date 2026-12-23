@@ -1102,6 +1102,7 @@ function EditorWorkspace({ snapshot, initial }: { snapshot: WorkspaceSnapshot; i
               onStopMultiRun={() => multiControllers.current[activeTabId]?.abort()}
               rowEditing={rowEditing}
               onSelectResult={(index) => patchRun(activeTabId, { activeResult: index })}
+              chartRunner={activeConnectionId && !transactionIDs[activeTabId] ? (sql, signal) => runQuery(activeConnectionId, sql, selectedDb || undefined, selectedNodeRole, signal) : undefined}
               onExportParquet={capabilities.parquetExport && activeConnectionId && !transactionIDs[activeTabId] ? (sql) =>
                 exportTable(activeConnectionId, { database: selectedDb || undefined, sql, format: "parquet" }).then(({ blob, rows, truncated }) => {
                   const url = URL.createObjectURL(blob);
@@ -1305,6 +1306,7 @@ function BottomPanel({
   onExportAllRows,
   onExportParquet,
   onAskAssistant,
+  chartRunner,
 }: {
   activeTab: BottomTab;
   onChange: (tab: BottomTab) => void;
@@ -1325,6 +1327,8 @@ function BottomPanel({
   onExportParquet?: (sql: string) => Promise<void>;
   /** Opens the assistant beside the editor, on the error just shown. */
   onAskAssistant?: () => void;
+  /** Runs the GROUP BY a chart builds over the full result. Absent inside a transaction. */
+  chartRunner?: (sql: string, signal: AbortSignal) => Promise<QueryResult>;
 }) {
   // Several statements ran: show one result at a time, picked from a strip.
   const results = run.results && run.results.length > 1 ? run.results : undefined;
@@ -1345,6 +1349,12 @@ function BottomPanel({
   // fresh editing prop each time would defeat that.
   const editedSql = selected ? selected.sql : run.sql;
   const editing = useMemo(() => editingFor(rowEditing, editedSql), [rowEditing, editedSql]);
+  // Kept in a ref so the chart source keeps its identity across renders; a
+  // new one would re-run the chart's database query.
+  const chartRunnerRef = useRef(chartRunner);
+  chartRunnerRef.current = chartRunner;
+  const hasChartRunner = Boolean(chartRunner);
+  const chartSource = useMemo(() => (editedSql && hasChartRunner ? { sql: editedSql, run: (sql: string, signal: AbortSignal) => chartRunnerRef.current!(sql, signal) } : undefined), [editedSql, hasChartRunner]);
   const shownRun: TabRunState = selected ? { ...run, status: selected.status, data: selected.data, error: selected.error } : run;
   // The plan tab appears once Explain has produced one, and goes away with
   // the next run.
@@ -1398,7 +1408,7 @@ function BottomPanel({
             {(shownRun.status === "error" || shownRun.status === "pending") && shownRun.error ? (
               <PolicyBanner error={shownRun.error} context={denialContext} />
             ) : shownRun.data ? (
-              <ResultsGrid key={`${run.startedAt}:${activeResult}`} result={shownRun.data} editing={editing} engine={engine} onFilteredCount={reportFilteredCount} onExportParquet={onExportParquet && editedSql && shownRun.status === "success" ? () => onExportParquet(editedSql) : undefined} />
+              <ResultsGrid key={`${run.startedAt}:${activeResult}`} result={shownRun.data} editing={editing} engine={engine} onFilteredCount={reportFilteredCount} onExportParquet={onExportParquet && editedSql && shownRun.status === "success" ? () => onExportParquet(editedSql) : undefined} chartSource={chartSource} />
             ) : (
               run.status !== "running" && (
                 <EmptyState title="No results yet" text="Run a query to populate the result grid." />

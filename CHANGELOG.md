@@ -7,6 +7,17 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
 
 ## Unreleased
 
+- Result charts: **Chart** in the result toolbar draws any result as a bar,
+  line, area, scatter, bubble, pie, donut, histogram, box plot, heatmap,
+  stock (OHLC) or range area chart, picked from the columns and adjustable:
+  measures with aggregates, per-series type and axis, split by a column,
+  time buckets, sort and top N, stacking, horizontal, labels, log scale and
+  zoom. On DuckDB, PostgreSQL, CockroachDB, SQLite, MySQL, MariaDB, SQL
+  Server and ClickHouse a result the row limit cut short is aggregated in
+  full in the database. Split view beside the grid, PNG/SVG/CSV export,
+  dark theme, and each query's chart remembered. The chart library
+  (ECharts, Apache-2.0) loads only when a chart opens.
+
 - Run all statements: a cancelled run names the statement it did not get to;
   before, "stopped at statement N" named the last one that finished.
 - Homebrew: `brew install rowsetdev/tap/rowset` on macOS and Linux. The

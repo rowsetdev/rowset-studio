@@ -41,6 +41,19 @@ export type IconName =
   | "sort"
   | "key"
   | "bell"
+  | "chart"
+  | "chart-line"
+  | "chart-area"
+  | "chart-scatter"
+  | "chart-bubble"
+  | "chart-pie"
+  | "chart-donut"
+  | "chart-histogram"
+  | "chart-boxplot"
+  | "chart-heatmap"
+  | "chart-candlestick"
+  | "chart-range"
+  | "split"
   | "pencil"
   | "copy"
   | "refresh"
@@ -245,6 +258,96 @@ const paths: Record<IconName, ReactNode> = {
     <>
       <path d="M4.5 7a3.5 3.5 0 017 0c0 2.5.8 3.6 1.3 4.2.3.3.1.8-.3.8H3.5c-.4 0-.6-.5-.3-.8C3.7 10.6 4.5 9.5 4.5 7z" />
       <path d="M6.8 13.5a1.4 1.4 0 002.4 0" />
+    </>
+  ),
+  // Charts: "chart" is the bar chart and stands for charts in general.
+  chart: (
+    <>
+      <path d="M2.5 13.5h11" />
+      <path d="M4.5 13.5V8.5M8 13.5V4M11.5 13.5V6.5" />
+    </>
+  ),
+  "chart-line": (
+    <>
+      <path d="M2.5 13.5h11" />
+      <path d="M2.5 10.5l3.5-4 3 2.5 4.5-5.5" />
+    </>
+  ),
+  "chart-area": (
+    <>
+      <path d="M2.5 13.5h11" />
+      <path d="M2.5 11l3.5-4 3 2.5 4.5-5V13.5h-11z" />
+    </>
+  ),
+  "chart-scatter": (
+    <>
+      <path d="M2.5 2.5v11h11" />
+      <circle cx="6" cy="9.5" r=".9" />
+      <circle cx="8.5" cy="6.5" r=".9" />
+      <circle cx="11" cy="8.5" r=".9" />
+      <circle cx="12" cy="4.5" r=".9" />
+    </>
+  ),
+  "chart-bubble": (
+    <>
+      <path d="M2.5 2.5v11h11" />
+      <circle cx="6.5" cy="9" r="1.8" />
+      <circle cx="11" cy="5.5" r="2.3" />
+      <circle cx="11" cy="11" r=".9" />
+    </>
+  ),
+  "chart-pie": (
+    <>
+      <circle cx="8" cy="8" r="5.5" />
+      <path d="M8 2.5V8h5.5" />
+    </>
+  ),
+  "chart-donut": (
+    <>
+      <circle cx="8" cy="8" r="5.5" />
+      <circle cx="8" cy="8" r="2.5" />
+      <path d="M8 2.5v3M13.5 8h-3" />
+    </>
+  ),
+  "chart-histogram": (
+    <>
+      <path d="M2.5 13.5h11" />
+      <path d="M3 13.5V9h2.5v4.5M5.5 13.5V5H8v8.5M8 13.5V7h2.5v6.5M10.5 13.5v-3H13v3" />
+    </>
+  ),
+  "chart-boxplot": (
+    <>
+      <path d="M5 2.5v3M5 10.5v3M3.5 2.5h3M3.5 13.5h3" />
+      <rect x="3" y="5.5" width="4" height="5" rx=".5" />
+      <path d="M3 8h4M11 4v2.5M11 11v1.5M9.5 4h3M9.5 12.5h3" />
+      <rect x="9" y="6.5" width="4" height="4.5" rx=".5" />
+    </>
+  ),
+  "chart-heatmap": (
+    <>
+      <rect x="2.5" y="2.5" width="11" height="11" rx="1" />
+      <path d="M2.5 6.2h11M2.5 9.8h11M6.2 2.5v11M9.8 2.5v11" />
+      <path d="M3 3h3v3H3zM9.8 6.2h3.5v3.6H9.8zM6.2 9.8h3.6V13H6.2z" fill="currentColor" stroke="none" opacity=".45" />
+    </>
+  ),
+  "chart-candlestick": (
+    <>
+      <path d="M5 2.5v2M5 11v2.5M11 4v2M11 12v1.5" />
+      <rect x="3.5" y="4.5" width="3" height="6.5" rx=".5" />
+      <rect x="9.5" y="6" width="3" height="6" rx=".5" />
+    </>
+  ),
+  "chart-range": (
+    <>
+      <path d="M2.5 13.5h11" />
+      <path d="M2.5 7l3.5-2.5 3 1.5 4.5-3M2.5 11l3.5-2 3 1 4.5-2.5" />
+      <path d="M2.5 9l3.5-2.3 3 1.3 4.5-2.8" strokeDasharray="1.5 1.5" />
+    </>
+  ),
+  split: (
+    <>
+      <rect x="2.5" y="3" width="11" height="10" rx="1" />
+      <path d="M8 3v10" />
     </>
   ),
 };
