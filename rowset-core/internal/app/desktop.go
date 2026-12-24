@@ -203,6 +203,7 @@ func launchStudio() error {
 		return err
 	}
 	fmt.Fprintln(os.Stdout, base)
+	showMenuBarApp()
 	if os.Getenv("ROWSET_DESKTOP_NO_BROWSER") == "1" {
 		return nil
 	}
@@ -217,6 +218,7 @@ func startDesktop() error {
 	base, _, err := localService()
 	if err == nil {
 		fmt.Fprintln(os.Stdout, base)
+		showMenuBarApp()
 	}
 	return err
 }

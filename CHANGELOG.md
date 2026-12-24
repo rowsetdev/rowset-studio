@@ -91,8 +91,12 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
 - Table inspector: columns, indexes and references are compact tables, the
   definition fills the dialog, and every tab has the same height. The type
   of an index is shown when it is not the default.
+- SQLite and DuckDB databases are named by their file, not its full path.
 - Opening a connection again returns to its empty tab instead of adding
   another, and the active tab is scrolled into view.
+- macOS: `rowset open` and `rowset start` from the installed app show its
+  menu-bar icon too, and the icon leaves when Rowset stops. Before, only
+  opening the app itself showed it.
 - Analyze a file says what it does and takes a dropped file. Account uses
   the full width. Below 1000 pixels the navigation starts collapsed.
 

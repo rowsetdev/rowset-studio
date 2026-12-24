@@ -3,6 +3,8 @@ import Cocoa
 final class RowsetApp: NSObject, NSApplicationDelegate {
     var status: NSStatusItem!
     var stopping = false
+    var seenRunning = false
+    var missing = 0
     var executable: URL { Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/rowset") }
 
     // Draw the Rowset mark as a template so macOS handles light/dark menu bars
@@ -40,13 +42,37 @@ final class RowsetApp: NSObject, NSApplicationDelegate {
         let quit = menu.addItem(withTitle: "Quit Rowset…", action: #selector(quitRowset), keyEquivalent: "q")
         quit.target = self
         status.menu = menu
-        openRowset()
+        // `rowset open` in a terminal starts the app for its icon alone; the
+        // browser is already on its way.
+        if !CommandLine.arguments.contains("--icon-only") { openRowset() }
+        Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { _ in self.leaveWhenStopped() }
+    }
+
+    // Rowset can stop without this menu, from Studio's Shutdown or
+    // `rowset stop`. The icon then goes too, after long enough for a restart.
+    private func leaveWhenStopped() {
+        let directory = ProcessInfo.processInfo.environment["ROWSET_DESKTOP_DIR"]
+            ?? NSHomeDirectory() + "/Library/Application Support/Rowset/Community"
+        guard let data = FileManager.default.contents(atPath: directory + "/instance.json"),
+              let state = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let port = state["port"] as? Int,
+              let url = URL(string: "http://127.0.0.1:\(port)/healthz") else { return }
+        URLSession.shared.dataTask(with: URLRequest(url: url, timeoutInterval: 4)) { _, response, error in
+            // A slow answer is not a stopped Rowset; a refused connection is.
+            let stopped = (error as? URLError)?.code == .cannotConnectToHost
+            DispatchQueue.main.async {
+                if response != nil { self.seenRunning = true }
+                self.missing = stopped ? self.missing + 1 : 0
+                if self.seenRunning && self.missing >= 4 && !self.stopping { NSApplication.shared.terminate(nil) }
+            }
+        }.resume()
     }
 
     @objc func openRowset() {
         let process = Process()
         process.executableURL = executable
         process.arguments = ["open"]
+        process.environment = ProcessInfo.processInfo.environment.merging(["ROWSET_MENU_BAR": "1"]) { _, new in new }
         process.terminationHandler = { child in
             if child.terminationStatus != 0 {
                 DispatchQueue.main.async {

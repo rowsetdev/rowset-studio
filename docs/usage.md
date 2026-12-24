@@ -378,7 +378,9 @@ the error.
 
 **Shutdown Rowset** at the bottom of the sidebar stops the server. On macOS
 the menu-bar icon also offers **Open Rowset** and **Quit**; quitting asks to
-roll back open transactions.
+roll back open transactions. The icon belongs to Rowset Studio.app: it appears
+when the app is opened or its `rowset open` or `rowset start` runs, and leaves
+when Rowset stops. A Homebrew installation has no app and no icon.
 
 ### Terminal workspace
 

@@ -1,3 +1,4 @@
+import { databaseLabel } from "./databaseLabel";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -128,8 +129,8 @@ export default function RunToolbar({
   const isDocumentEngine = isMongo || current?.engine === "redis" || current?.engine === "valkey" || current?.engine === "elasticsearch";
   const fileExtension = isDocumentEngine ? "json" : current?.engine === "cassandra" ? "cql" : "sql";
   const dbOptions = databases.length ? databases : current ? [current.database] : [];
-  const longestDatabaseName = Math.max(database.length, ...dbOptions.map((item) => item.length), 14);
-  const databaseWidth = Math.min(560, Math.max(160, longestDatabaseName * 8.5 + 48));
+  const longestDatabaseName = Math.max(...[database, ...dbOptions].map((item) => databaseLabel(current?.engine, item).length), 14);
+  const databaseWidth = Math.min(320, Math.max(160, longestDatabaseName * 8.5 + 48));
   const runLabel = running ? "Running…" : selectionStatements > 1 ? `Run ${selectionStatements} statements` : selectionStatements === 1 ? "Run selected" : "Run";
   const runTitle = selectionStatements > 1
     ? "Run the selected statements one after another; each gets its own result (⌘↵)"
@@ -169,7 +170,7 @@ export default function RunToolbar({
           value={database || current?.database || ""}
           disabled={!connectionId || running || transactionOpen || transactionBusy}
           onChange={onDatabaseChange}
-          options={dbOptions.map((db) => ({ value: db, label: db }))}
+          options={dbOptions.map((db) => ({ value: db, label: databaseLabel(current?.engine, db) }))}
         />
       </div>
 

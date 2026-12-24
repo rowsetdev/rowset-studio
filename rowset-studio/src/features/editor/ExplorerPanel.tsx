@@ -7,6 +7,7 @@ import { EnvBadge, envKind, envRail } from "../../components/EnvBadge";
 import RowMenu from "../../components/RowMenu";
 import EngineLogo, { engineLabel } from "../../components/EngineLogo";
 import SchemaBrowser from "./SchemaBrowser";
+import { databaseLabel } from "./databaseLabel";
 import SchemaEditor from "./SchemaEditor";
 import { useEngineCapabilities } from "../../lib/instance";
 import { useConnections } from "../connections/useConnections";
@@ -339,7 +340,7 @@ function DatabaseBranch({
         <TreeChevron open={open} onClick={() => onTreeStateChange((current) => ({ ...current, [treeKey]: !open }))} />
         <button type="button" onClick={() => { onSelect(); if (!open) onTreeStateChange((current) => ({ ...current, [treeKey]: true })); }} className="flex min-w-0 flex-1 items-center gap-2 text-left">
           <Icon name="database" size={13} className={`shrink-0 ${active ? "text-slate-600 dark:text-slate-300" : "text-slate-400"}`} />
-          <span className={`truncate ${active ? "font-medium" : ""}`}>{name}</span>
+          <span className={`truncate ${active ? "font-medium" : ""}`} title={name}>{databaseLabel(engine, name)}</span>
         </button>
         <RowMenu
           label={`${name} actions`}
