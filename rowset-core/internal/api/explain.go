@@ -54,6 +54,17 @@ func (s *Server) explainQuery(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "BAD_REQUEST", "This statement has no execution plan")
 		return
 	}
+	// The plan is asked for by putting EXPLAIN in front of the statement, so
+	// a statement that starts with ANALYZE or EXPLAIN would turn the request
+	// into EXPLAIN ANALYZE: on DuckDB and CockroachDB that runs it, a DELETE
+	// included, past every policy.
+	if len(info.Tokens) > 0 && !info.Tokens[0].Quoted {
+		switch info.Tokens[0].Lower {
+		case "analyze", "analyse", "explain", "describe", "desc":
+			writeError(w, http.StatusBadRequest, "BAD_REQUEST", "Explain the statement itself, without EXPLAIN or ANALYZE in front of it; use Actual plan to run it and measure.")
+			return
+		}
+	}
 	if input.Analyze && info.Kind != sqlguard.Select {
 		writeError(w, http.StatusBadRequest, "BAD_REQUEST", "Only SELECT statements can be explained with actual rows, because they run")
 		return
