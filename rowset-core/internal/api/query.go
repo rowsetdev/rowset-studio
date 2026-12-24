@@ -294,9 +294,6 @@ func (s *Server) executeQuery(w http.ResponseWriter, r *http.Request, connection
 		}
 		s.discardRowBackup(identity, annotations)
 		s.recordActivity(r, connection.ID, input.SQL, "error", 0, duration, normalized, queryHash, auditMeta{decision: "allow", reference: reference, errorMessage: err.Error()})
-		s.notify(func() {
-			s.notifyLongStatement(identity.UserID, connection.Name, input.SQL, 0, time.Duration(duration)*time.Millisecond, err.Error())
-		})
 		writeStatementError(w, err, effectiveSQL, transaction)
 		return
 	}
@@ -324,9 +321,6 @@ func (s *Server) executeQuery(w http.ResponseWriter, r *http.Request, connection
 	s.forgetSchemaAfter(info.Kind, connection.ID)
 	rowCount := result.RowsAffected
 	s.recordActivity(r, connection.ID, input.SQL, "success", rowCount, result.DurationMS, normalized, queryHash, auditMeta{decision: "allow", reference: reference, command: true})
-	s.notify(func() {
-		s.notifyLongStatement(identity.UserID, connection.Name, input.SQL, rowCount, time.Duration(result.DurationMS)*time.Millisecond, "")
-	})
 	response := map[string]any{"columns": []string{}, "rows": [][]any{}, "rowCount": rowCount, "rowsAffected": result.RowsAffected, "durationMs": result.DurationMS, "truncated": false}
 	writeJSON(w, http.StatusOK, annotations.addTo(response))
 }
@@ -443,11 +437,6 @@ func (s *Server) streamQueryResponse(w http.ResponseWriter, r *http.Request, con
 		}
 	}
 	s.recordActivity(r, connection.ID, sql, status, rowCount, stream.DurationMS(), normalized, hash, auditMeta{decision: "allow", reference: reference, errorMessage: errorMessage})
-	userID := identityFromContext(r.Context()).UserID
-	duration := time.Duration(stream.DurationMS()) * time.Millisecond
-	s.notify(func() {
-		s.notifyLongStatement(userID, connection.Name, sql, rowCount, duration, errorMessage)
-	})
 }
 
 func (s *Server) resolvePolicies(r *http.Request, identity domain.Identity, connection domain.Connection) (map[string]bool, map[string]bool, int, int, error) {
@@ -598,6 +587,13 @@ func (s *Server) recordActivity(r *http.Request, connectionID, sql, status strin
 		entry.RowsReturnedSet = true
 	}
 	_ = s.activity.WriteAudit(r.Context(), entry)
+	// Every engine and path records here, so a long statement is announced
+	// wherever it ran. A scheduled run has its own message.
+	if meta.decision == "allow" && (status == "success" || status == "truncated" || status == "error") && r.URL.Path != scheduledRequestPath {
+		s.notify(func() {
+			s.notifyLongStatement(identity.UserID, connectionID, sql, rows, time.Duration(duration)*time.Millisecond, meta.errorMessage)
+		})
+	}
 }
 
 func (s *Server) queryHistory(w http.ResponseWriter, r *http.Request) {

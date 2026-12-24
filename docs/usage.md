@@ -125,6 +125,10 @@ below for exact limits.
   backup restored once asks before it is restored again.
 - **Schedules** — run a SELECT at set times in your time zone and save each
   result as a CSV or JSON file, while Rowset Studio is running.
+- **Slack notifications** (Account) — paste an incoming webhook address and
+  Rowset posts scheduled runs (all, or failures only) and any statement or
+  export that took longer than the threshold you set, on every engine. Rows
+  are never sent; the first three lines of the statement are.
 - **Activity** — your statements across every connection, plus
   per-connection history in the editor.
 - **Policies** — default guardrails (block `DELETE`/`UPDATE` without

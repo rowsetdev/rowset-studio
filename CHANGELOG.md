@@ -32,6 +32,10 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
     index a request reaches: lists, patterns, `/_search`, escaped names, and
     names inside `_bulk`, `_mget`, `_msearch`, `_aliases` and `_sql` bodies.
   - A `_bulk` body that deletes counts as a DELETE.
+- Slack notifications: a long statement is announced on every engine and for
+  exports, not only for SQL in the editor; text from statements and errors is
+  escaped, so `<!channel>` in a statement no longer pings a channel; a
+  message Slack refuses is written to the log.
 - Elasticsearch: `POST /_query` (ES|QL) runs.
 - Cassandra: a batch or an INSERT run with a backup says that it is not
   backed up.

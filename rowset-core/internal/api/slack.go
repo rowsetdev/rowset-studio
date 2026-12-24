@@ -136,23 +136,23 @@ func (s *Server) notifyScheduledRun(userID, name string, rows int64, duration ti
 	if err != nil {
 		return
 	}
-	_ = postSlack(ctx, url, scheduledRunMessage(name, rows, duration, path, failure))
+	s.postNotification(ctx, url, scheduledRunMessage(name, rows, duration, path, failure))
 }
 
 func scheduledRunMessage(name string, rows int64, duration time.Duration, path string, failure error) string {
 	if failure != nil {
-		return fmt.Sprintf(":x: Scheduled query *%s* failed after %s.\n%s", name, roundedDuration(duration), failure.Error())
+		return fmt.Sprintf(":x: Scheduled query *%s* failed after %s.\n%s", slackText(name), roundedDuration(duration), slackText(clip(failure.Error(), 1500)))
 	}
-	message := fmt.Sprintf(":white_check_mark: Scheduled query *%s* wrote %d row(s) in %s.", name, rows, roundedDuration(duration))
+	message := fmt.Sprintf(":white_check_mark: Scheduled query *%s* wrote %d row(s) in %s.", slackText(name), rows, roundedDuration(duration))
 	if path != "" {
-		message += "\nFile: `" + path + "`"
+		message += "\nFile: `" + slackText(path) + "`"
 	}
 	return message
 }
 
-// notifyLongStatement posts when a statement in the editor took longer than
+// notifyLongStatement posts when a statement or an export took longer than
 // the user's threshold, so a long report can be left running.
-func (s *Server) notifyLongStatement(userID, connection, sql string, rows int64, duration time.Duration, failure string) {
+func (s *Server) notifyLongStatement(userID, connectionID, sql string, rows int64, duration time.Duration, failure string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	settings, err := s.store.SlackSettings(ctx, userID)
@@ -163,15 +163,41 @@ func (s *Server) notifyLongStatement(userID, connection, sql string, rows int64,
 	if err != nil {
 		return
 	}
-	_ = postSlack(ctx, url, longStatementMessage(connection, sql, rows, duration, failure))
+	name := connectionID
+	if connection, err := s.store.Connection(ctx, connectionID); err == nil {
+		name = connection.Name
+	}
+	s.postNotification(ctx, url, longStatementMessage(name, sql, rows, duration, failure))
+}
+
+// postNotification posts a message nobody waits for; a refusal is logged,
+// since nothing on screen would say it.
+func (s *Server) postNotification(ctx context.Context, url, text string) {
+	if err := postSlack(ctx, url, text); err != nil {
+		// The address is a secret and an http error can quote it.
+		s.logger.Warn("Slack notification not delivered", "error", strings.ReplaceAll(err.Error(), url, "the webhook address"))
+	}
 }
 
 func longStatementMessage(connection, sql string, rows int64, duration time.Duration, failure string) string {
-	headline := fmt.Sprintf(":hourglass_flowing_sand: Statement on *%s* finished in %s with %d row(s).", connection, roundedDuration(duration), rows)
+	headline := fmt.Sprintf(":hourglass_flowing_sand: Statement on *%s* finished in %s with %d row(s).", slackText(connection), roundedDuration(duration), rows)
 	if failure != "" {
-		headline = fmt.Sprintf(":x: Statement on *%s* failed after %s.\n%s", connection, roundedDuration(duration), failure)
+		headline = fmt.Sprintf(":x: Statement on *%s* failed after %s.\n%s", slackText(connection), roundedDuration(duration), slackText(clip(failure, 1500)))
 	}
-	return headline + "\n```" + firstLines(sql, 3) + "```"
+	return headline + "\n```" + strings.ReplaceAll(slackText(clip(firstLines(sql, 3), 1500)), "```", "'''") + "```"
+}
+
+// slackText escapes Slack's control characters, so text from a statement or
+// an error cannot mention a channel (<!channel>) or turn into a link.
+func slackText(text string) string {
+	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(text)
+}
+
+func clip(text string, limit int) string {
+	if runes := []rune(text); len(runes) > limit {
+		return string(runes[:limit]) + "…"
+	}
+	return text
 }
 
 func firstLines(text string, limit int) string {
@@ -189,6 +215,9 @@ func roundedDuration(duration time.Duration) string {
 	return duration.Round(time.Millisecond).String()
 }
 
+// slackTransport carries the messages; tests replace it.
+var slackTransport http.RoundTripper = http.DefaultTransport
+
 func postSlack(ctx context.Context, url, text string) error {
 	body, err := json.Marshal(map[string]string{"text": text})
 	if err != nil {
@@ -199,7 +228,7 @@ func postSlack(ctx context.Context, url, text string) error {
 		return err
 	}
 	request.Header.Set("Content-Type", "application/json")
-	response, err := (&http.Client{Timeout: 20 * time.Second}).Do(request)
+	response, err := (&http.Client{Timeout: 20 * time.Second, Transport: slackTransport}).Do(request)
 	if err != nil {
 		return err
 	}

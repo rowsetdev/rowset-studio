@@ -115,6 +115,9 @@ func (s *Server) runScheduled(ctx context.Context, item store.ScheduledQuery, tr
 	}
 }
 
+// scheduledRequestPath marks the request a scheduled run checks access with.
+const scheduledRequestPath = "/scheduled"
+
 // executeScheduledQuery is the run a schedule performs; tests replace it.
 var executeScheduledQuery = (*Server).executeScheduled
 
@@ -156,7 +159,7 @@ func (s *Server) executeScheduled(ctx context.Context, item store.ScheduledQuery
 		return 0, "", errors.New("scheduled queries are not available for this engine")
 	}
 	identity := domain.Identity{UserID: user.ID, OrgID: user.OrgID, Email: user.Email, Role: role.Name}
-	r, err := http.NewRequestWithContext(ctx, http.MethodPost, "/scheduled", nil)
+	r, err := http.NewRequestWithContext(ctx, http.MethodPost, scheduledRequestPath, nil)
 	if err != nil {
 		return 0, "", err
 	}
