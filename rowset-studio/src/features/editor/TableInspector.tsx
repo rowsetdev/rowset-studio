@@ -1,6 +1,7 @@
-import { useContext, useEffect, useState } from "react";
+import { useContext, useEffect, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Button, Field, Input, Modal, Select } from "../../components/ui";
+import { Badge, Button, Field, Input, Modal, SecondaryButton, Select } from "../../components/ui";
+import { Icon, type IconName } from "../../components/Icon";
 import { useEngineCapabilities } from "../../lib/instance";
 import { collectionIndexes, collectionSchema, getSchema, objectDDL, type MongoIndexInfo, type TableInfo } from "./api";
 import { createIndexSQL, dropIndexSQL, supportsIndexSQL } from "./indexSQL";
@@ -14,9 +15,11 @@ import { fieldPresence, fieldTypes, indexUsage, type MongoIndexStat, type MongoS
 
 type Section = "Columns" | "Schema" | "Indexes" | "References" | "DDL";
 type IndexColumn = { name: string; direction: "ASC" | "DESC" };
-const cell = "border-b border-slate-100 px-3 py-2 text-left align-top dark:border-slate-800";
+const cell = "px-3 py-1.5 align-top";
+const head = "sticky top-0 z-10 whitespace-nowrap border-b border-slate-200 bg-slate-50 px-3 py-2 font-medium text-slate-500 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400";
+const frame = "overflow-auto rounded-md border border-slate-200 dark:border-slate-800";
+const quiet = "text-slate-400 dark:text-slate-500";
 const box = "rounded-md border border-slate-200 p-3 dark:border-slate-800";
-const secondary = "h-8 rounded-md border border-slate-200 px-3 text-[13px] text-slate-600 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800";
 const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
 function bsonScalar(value: unknown): string {
   if (value && typeof value === "object") {
@@ -25,6 +28,15 @@ function bsonScalar(value: unknown): string {
   }
   return JSON.stringify(value) ?? "";
 }
+
+function Grid({ label, columns, children }: { label: string; columns: string[]; children: ReactNode }) {
+  return <div className={`${frame} max-h-full`}><table aria-label={label} className="w-full text-left text-[12px] text-slate-700 dark:text-slate-300">
+    <thead><tr>{columns.map((column, index) => <th key={column || index} className={head}>{column}</th>)}</tr></thead>
+    <tbody className="divide-y divide-slate-100 [&>tr:hover]:bg-slate-50 dark:divide-slate-800 dark:[&>tr:hover]:bg-slate-900/60">{children}</tbody>
+  </table></div>;
+}
+const Empty = ({ children }: { children: ReactNode }) => <p className="rounded-md border border-dashed border-slate-200 p-6 text-center text-[13px] text-slate-500 dark:border-slate-800">{children}</p>;
+const RowButton = ({ icon, label, onClick }: { icon: IconName; label: string; onClick: () => void }) => <button type="button" title={label} aria-label={label} onClick={onClick} className="rounded p-1 text-slate-400 transition hover:bg-slate-200 hover:text-slate-800 dark:hover:bg-slate-700 dark:hover:text-slate-100"><Icon name={icon} size={13} /></button>;
 
 export default function TableInspector({ engine, schemaName, table, connectionId, database, readOnly, view, initialSection = "Columns", onClose }: {
   engine: string; schemaName: string; table: TableInfo; connectionId: string; database?: string; readOnly: boolean; view: boolean; initialSection?: "Columns" | "Indexes"; onClose: () => void;
@@ -91,6 +103,8 @@ export default function TableInspector({ engine, schemaName, table, connectionId
     [result[position], result[position + direction]] = [result[position + direction], result[position]];
     return result;
   });
+  // Only an index type other than the engine's default is reported.
+  const showMethod = (table.indexes ?? []).some(index => index.method);
   const search = filter.trim().toLowerCase();
   const refreshMetadata = () => {
     setError(""); setRefresh(value => value + 1);
@@ -101,53 +115,72 @@ export default function TableInspector({ engine, schemaName, table, connectionId
   };
 
   return <Modal title={`${mongo ? "Collection" : view ? "View" : "Table"}: ${schemaName}.${table.name}`} size="xl" onClose={onClose}>
-    <div className="mb-4 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+    {/* One height for every tab, so switching does not resize the dialog, and
+        the definition fills it. */}
+    <div className="flex h-[72dvh] min-h-0 flex-col">
+    <div className="mb-2 flex shrink-0 flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
       <span>{engine} · {database || schemaName}{readOnly && " · Read-only"}</span>
       <div className="flex gap-2">
-        <button className={secondary} onClick={refreshMetadata} disabled={loading || refreshing || isFetching}>{loading || refreshing || isFetching ? "Refreshing…" : "Refresh metadata"}</button>
-        <button className={secondary} onClick={() => openScript(tableSelect(engine, schemaName, table.name, table.columns.map(column => column.name)))}>Open query</button>
+        <SecondaryButton onClick={refreshMetadata} disabled={loading || refreshing || isFetching}>{loading || refreshing || isFetching ? "Refreshing…" : "Refresh metadata"}</SecondaryButton>
+        <SecondaryButton onClick={() => openScript(tableSelect(engine, schemaName, table.name, table.columns.map(column => column.name)))}>Open query</SecondaryButton>
       </div>
     </div>
-    <div role="tablist" aria-label="Object details" className="mb-4 flex gap-1 border-b border-slate-200 dark:border-slate-800">
+    <div role="tablist" aria-label="Object details" className="mb-3 flex shrink-0 gap-1 overflow-x-auto border-b border-slate-200 dark:border-slate-800">
       {sections.map(value => <button key={value} role="tab" aria-selected={section === value} onClick={() => { setSection(value); setFilter(""); setPreview(""); setCreating(false); setError(""); }} className={`border-b-2 px-3 py-2 text-[13px] ${section === value ? "border-brand-500 font-medium text-brand-600 dark:text-brand-400" : "border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"}`}>{value}{value === "Indexes" && ` (${mongo ? mongoIndexes.length : table.indexes?.length ?? 0})`}</button>)}
     </div>
     {schema?.warnings?.map(warning => <p key={warning} className="mb-2 text-xs text-amber-700 dark:text-amber-400">{warning}</p>)}
     {error && <p role="alert" className="mb-3 text-[13px] text-rose-600 dark:text-rose-400">{error}</p>}
-    {section !== "DDL" && <Input aria-label="Filter object details" placeholder={`Filter ${section.toLowerCase()}…`} value={filter} onChange={event => setFilter(event.target.value)} className="mb-3" />}
-    {section === "Columns" && canEdit && <div className="mb-3 flex flex-wrap gap-2">
-      <button className={secondary} onClick={() => setEditing({ operation: "add-column" })}>Add column SQL…</button>
-      <button className={secondary} onClick={() => setEditing({ operation: "rename-table" })}>Rename table SQL…</button>
-      <button className={secondary} onClick={() => setEditing({ operation: "drop-table" })}>Drop table SQL…</button>
+    {section !== "DDL" && <div className="mb-3 flex shrink-0 flex-wrap items-center gap-2">
+      <Input aria-label="Filter object details" placeholder={`Filter ${section.toLowerCase()}…`} value={filter} onChange={event => setFilter(event.target.value)} className="!w-auto min-w-40 flex-1" />
+      {section === "Columns" && canEdit && <>
+        <SecondaryButton onClick={() => setEditing({ operation: "add-column" })}>Add column SQL…</SecondaryButton>
+        <SecondaryButton onClick={() => setEditing({ operation: "rename-table" })}>Rename table SQL…</SecondaryButton>
+        <SecondaryButton onClick={() => setEditing({ operation: "drop-table" })}>Drop table SQL…</SecondaryButton>
+      </>}
+      {section === "Indexes" && canManage && <SecondaryButton onClick={() => { setCreating(value => !value); setPreview(""); }}>{creating ? "Close index builder" : "Create index SQL…"}</SecondaryButton>}
     </div>}
-    {section === "Columns" && <div className="overflow-x-auto"><table className="w-full text-xs"><thead><tr>{["Column", "Type", "Keys / nullability", "Default / generated", "Comment"].map(label => <th key={label} className={cell}>{label}</th>)}</tr></thead><tbody>
-      {table.columns.filter(column => `${column.name} ${column.dataType} ${column.comment ?? ""}`.toLowerCase().includes(search)).map(column => <tr key={column.name}><td className={`${cell} font-mono`}>{column.name}</td><td className={cell}>{column.dataType}</td><td className={cell}>{[column.pk && "PRIMARY KEY", column.references && "FOREIGN KEY", column.nullable ? "NULL" : "NOT NULL"].filter(Boolean).join(" · ")}</td><td className={`${cell} whitespace-pre-wrap font-mono`}>{[column.default, column.generated].filter(Boolean).join(" · ") || "—"}</td><td className={cell}>{column.comment || "—"}{canEdit && <div className="mt-2 flex gap-3"><button className="text-xs underline" onClick={() => setEditing({ operation: "rename-column", column: column.name })}>Rename {column.name}…</button><button className="text-xs underline" onClick={() => setEditing({ operation: "drop-column", column: column.name })}>Drop {column.name}…</button></div>}</td></tr>)}
-    </tbody></table></div>}
-    {section === "References" && <div className="space-y-4 text-xs">
-      <section><h3 className="mb-2 font-semibold">Foreign keys from this table</h3>{table.columns.filter(column => column.references && `${column.name} ${column.references}`.toLowerCase().includes(search)).map(column => <p key={column.name} className={`${box} mb-2 font-mono`}>{column.name} → {column.references}</p>)}{!table.columns.some(column => column.references) && <p className="text-slate-500">No foreign keys reported.</p>}</section>
-      <section><h3 className="mb-2 font-semibold">Referenced by</h3>{incoming.filter(item => `${item.source} ${item.column} ${item.reference}`.toLowerCase().includes(search)).map(item => <p key={item.key} className={`${box} mb-2 font-mono`}>{item.source}.{item.column} → {item.reference}</p>)}{!incoming.length && <p className="text-slate-500">No incoming references reported.</p>}</section>
+    <div className="min-h-0 flex-1 overflow-y-auto">
+    {section === "Columns" && <Grid label="Columns" columns={["Column", "Type", "Nullable", "Default", "Comment", ...(canEdit ? [""] : [])]}>
+      {table.columns.filter(column => `${column.name} ${column.dataType} ${column.comment ?? ""}`.toLowerCase().includes(search)).map(column => <tr key={column.name}>
+        <td className={`${cell} font-mono text-slate-900 dark:text-slate-100`}><span className="inline-flex flex-wrap items-center gap-1.5">{column.name}{column.pk && <Badge tone="warn">PK</Badge>}{column.references && <span title={`References ${column.references}`}><Badge tone="info">FK</Badge></span>}</span></td>
+        <td className={`${cell} font-mono`}>{column.dataType}</td>
+        <td className={cell}>{column.nullable ? "Yes" : <span className={quiet}>No</span>}</td>
+        <td className={`${cell} max-w-72 whitespace-pre-wrap break-words font-mono`}>{[column.default, column.generated].filter(Boolean).join(" · ") || <span className={quiet}>—</span>}</td>
+        <td className={`${cell} max-w-72 break-words`}>{column.comment || <span className={quiet}>—</span>}</td>
+        {canEdit && <td className={`${cell} whitespace-nowrap text-right`}><RowButton icon="pencil" label={`Rename ${column.name}…`} onClick={() => setEditing({ operation: "rename-column", column: column.name })} /><RowButton icon="close" label={`Drop ${column.name}…`} onClick={() => setEditing({ operation: "drop-column", column: column.name })} /></td>}
+      </tr>)}
+    </Grid>}
+    {section === "References" && <div className="space-y-4">
+      <section><h3 className="mb-2 text-[13px] font-medium text-slate-900 dark:text-slate-100">This table points to</h3>{table.columns.some(column => column.references)
+        ? <Grid label="Foreign keys from this table" columns={["Column", "References"]}>{table.columns.filter(column => column.references && `${column.name} ${column.references}`.toLowerCase().includes(search)).map(column => <tr key={column.name}><td className={`${cell} font-mono text-slate-900 dark:text-slate-100`}>{column.name}</td><td className={`${cell} font-mono`}>{column.references}</td></tr>)}</Grid>
+        : <Empty>No foreign keys reported.</Empty>}</section>
+      <section><h3 className="mb-2 text-[13px] font-medium text-slate-900 dark:text-slate-100">Referenced by</h3>{incoming.length
+        ? <Grid label="Referenced by" columns={["Table", "Column", "References"]}>{incoming.filter(item => `${item.source} ${item.column} ${item.reference}`.toLowerCase().includes(search)).map(item => <tr key={item.key}><td className={`${cell} font-mono text-slate-900 dark:text-slate-100`}>{item.source}</td><td className={`${cell} font-mono`}>{item.column}</td><td className={`${cell} font-mono`}>{item.reference}</td></tr>)}</Grid>
+        : <Empty>No incoming references reported.</Empty>}</section>
     </div>}
     {section === "Schema" && <div className="space-y-3 text-xs">
       {loading && <p className="text-slate-500">Sampling documents…</p>}
       {analysis && <p className="text-slate-500">{analysis.sampled ? `Fields of ${analysis.sampled.toLocaleString()} randomly sampled documents.` : "The collection is empty."}{analysis.truncated && " Only the first 1,000 distinct fields are listed."}</p>}
-      {analysis && analysis.sampled > 0 && <div className="overflow-x-auto"><table className="w-full"><thead><tr>{["Field", "Type", "Present in"].map(label => <th key={label} className={cell}>{label}</th>)}</tr></thead><tbody>
+      {analysis && analysis.sampled > 0 && <Grid label="Fields" columns={["Field", "Type", "Present in"]}>
         {analysis.fields.filter(field => `${field.path} ${field.types.map(item => item.type).join(" ")}`.toLowerCase().includes(search)).map(field => <tr key={field.path}>
           <td className={`${cell} font-mono`} style={{ paddingLeft: `${0.75 + (field.path.split(".").length - 1)}rem` }}>{field.path}</td>
           <td className={cell}>{fieldTypes(field)}</td>
           <td className={cell}><span className="inline-flex items-center gap-2"><span className="h-1.5 w-16 overflow-hidden rounded bg-slate-100 dark:bg-slate-800"><span className="block h-full bg-brand-500" style={{ width: `${(field.count / analysis.sampled) * 100}%` }} /></span>{fieldPresence(field, analysis.sampled)}</span></td>
         </tr>)}
-      </tbody></table></div>}
+      </Grid>}
     </div>}
     {section === "Indexes" && <div className="space-y-3">
-      {canManage && <button className={secondary} onClick={() => { setCreating(value => !value); setPreview(""); }}>{creating ? "Close index builder" : "Create index SQL…"}</button>}
       {loading && <p className="text-xs text-slate-500">Loading indexes…</p>}
-      {!mongo && (table.indexes ?? []).filter(index => `${index.name} ${index.columns?.join(" ") ?? ""} ${index.includedColumns?.join(" ") ?? ""} ${index.filter ?? ""} ${index.method ?? ""}`.toLowerCase().includes(search)).map(index => <div key={index.name} className={box}>
-        <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-mono text-[13px] font-medium">{index.name}</h3><span className="text-xs text-slate-500">{index.primary ? "PRIMARY KEY" : index.unique ? "UNIQUE" : "INDEX"}</span></div>
-        <p className="mt-2 whitespace-pre-wrap font-mono text-xs">({index.columns?.join(", ") || "Key columns not reported"})</p>
-        {!!index.includedColumns?.length && <p className="mt-2 font-mono text-xs">INCLUDE ({index.includedColumns.join(", ")})</p>}
-        {index.method && <p className="mt-2 font-mono text-xs">TYPE {index.method}</p>}
-        {index.filter && <p className="mt-2 whitespace-pre-wrap font-mono text-xs">WHERE {index.filter}</p>}
-        {canManage && !index.primary && (engine !== "sqlite" || !index.name.startsWith("sqlite_autoindex_")) && <button onClick={() => { setCreating(false); setPreview(dropIndexSQL(engine, schemaName, table.name, index.name)); }} className="mt-3 text-xs text-slate-500 underline hover:text-rose-600">Preview DROP INDEX SQL…</button>}
-      </div>)}
+      {!mongo && !!table.indexes?.length && !creating && <Grid label="Indexes" columns={["Index", "Columns", "Kind", ...(showMethod ? ["Type"] : []), "Details", ...(canManage ? [""] : [])]}>
+        {table.indexes.filter(index => `${index.name} ${index.columns?.join(" ") ?? ""} ${index.includedColumns?.join(" ") ?? ""} ${index.filter ?? ""} ${index.method ?? ""}`.toLowerCase().includes(search)).map(index => <tr key={index.name}>
+          <td className={cell}><h3 className="break-all font-mono text-slate-900 dark:text-slate-100">{index.name}</h3></td>
+          <td className={`${cell} font-mono`}>({index.columns?.join(", ") || "Key columns not reported"})</td>
+          <td className={cell}>{index.primary ? <Badge tone="warn">Primary key</Badge> : index.unique ? <Badge tone="info">Unique</Badge> : <Badge>Index</Badge>}</td>
+          {showMethod && <td className={`${cell} font-mono`}>{index.method || <span className={quiet}>—</span>}</td>}
+          <td className={`${cell} max-w-80 break-words font-mono`}>{!!index.includedColumns?.length && <p>INCLUDE ({index.includedColumns.join(", ")})</p>}{index.filter && <p className="whitespace-pre-wrap">WHERE {index.filter}</p>}{!index.includedColumns?.length && !index.filter && <span className={quiet}>—</span>}</td>
+          {canManage && <td className={`${cell} whitespace-nowrap text-right`}>{!index.primary && (engine !== "sqlite" || !index.name.startsWith("sqlite_autoindex_")) && <RowButton icon="close" label="Preview DROP INDEX SQL…" onClick={() => { setCreating(false); setPreview(dropIndexSQL(engine, schemaName, table.name, index.name)); }} />}</td>}
+        </tr>)}
+      </Grid>}
       {mongo && mongoIndexStats.statsError && mongoIndexes.length > 0 && <p className="text-xs text-slate-500" title={mongoIndexStats.statsError}>Usage and sizes are not shown: the server refused $indexStats for this user (it needs the indexStats privilege).</p>}
       {mongo && mongoIndexes.filter(index => `${index.name} ${JSON.stringify(index.key)}`.toLowerCase().includes(search)).map(index => <div key={index.name} className={box}>
         <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-mono text-[13px] font-medium">{index.name}</h3><span className="text-xs text-slate-500">{[index.name === "_id_" ? "PRIMARY" : index.unique && "UNIQUE", index.sparse && "SPARSE", index.hidden && "HIDDEN"].filter(Boolean).join(" · ")}</span></div>
@@ -157,7 +190,7 @@ export default function TableInspector({ engine, schemaName, table, connectionId
         {index.partialFilterExpression !== undefined && <div className="mt-2 text-xs"><span className="font-medium">Partial filter</span><pre className="mt-1 overflow-x-auto whitespace-pre-wrap break-all">{JSON.stringify(index.partialFilterExpression, null, 2)}</pre></div>}
         <details className="mt-3 text-xs text-slate-500"><summary className="cursor-pointer">Full index definition</summary><pre className="mt-2 overflow-x-auto whitespace-pre-wrap break-all">{JSON.stringify(index, null, 2)}</pre></details>
       </div>)}
-      {!loading && !error && (mongo ? mongoIndexes.length === 0 : !table.indexes?.length) && <p className="text-xs text-slate-500">No indexes reported. Refresh metadata after changing the table.</p>}
+      {!loading && !error && (mongo ? mongoIndexes.length === 0 : !table.indexes?.length) && !creating && <Empty>No indexes reported. Refresh metadata after changing the table.</Empty>}
       {creating && <div className={`${box} space-y-3`}>
         <h3 className="text-sm font-semibold">New index</h3>
         <Field label="Index name"><Input value={name} onChange={event => setName(event.target.value)} /></Field>
@@ -167,7 +200,13 @@ export default function TableInspector({ engine, schemaName, table, connectionId
         {validation && <p className="text-xs text-slate-500">{validation}</p>}
       </div>}
     </div>}
-    {(section === "DDL" || preview || generated) && <div className="mt-4 space-y-3"><SqlCode sql={section === "DDL" ? ddl || "-- Loading…" : generated || preview} className="max-h-[45vh] overflow-auto rounded-md border border-slate-200 bg-slate-50 p-3 dark:border-slate-800 dark:bg-slate-900" /><div className="flex items-center justify-between gap-3"><span className="text-xs text-slate-500">Open the script in a new query tab to review and run it.</span><Button disabled={section === "DDL" ? !ddl || loading || !!error : !generated && !preview} onClick={() => openScript(section === "DDL" ? ddl : generated || preview)}>Open script in editor</Button></div></div>}
+    {section === "DDL" && <SqlCode sql={ddl || (error ? "" : "-- Loading…")} className="h-full rounded-md border border-slate-200 bg-slate-50 p-3 dark:border-slate-800 dark:bg-slate-900" />}
+    </div>
+    {(section === "DDL" || preview || generated) && <div className="mt-3 shrink-0 space-y-2">
+      {section !== "DDL" && <SqlCode sql={generated || preview} className="max-h-[20vh] rounded-md border border-slate-200 bg-slate-50 p-3 dark:border-slate-800 dark:bg-slate-900" />}
+      <div className="flex flex-wrap items-center justify-between gap-2"><span className="text-xs text-slate-500">Open the script in a new query tab to review and run it.</span><Button disabled={section === "DDL" ? !ddl || loading || !!error : !generated && !preview} onClick={() => openScript(section === "DDL" ? ddl : generated || preview)}>Open script in editor</Button></div>
+    </div>}
+    </div>
     {editing && <SchemaEditor connectionId={connectionId} database={database} schemaName={schemaName} table={table.name} column={editing.column} operation={editing.operation} onOpened={onClose} onClose={() => setEditing(null)} />}
   </Modal>;
 }

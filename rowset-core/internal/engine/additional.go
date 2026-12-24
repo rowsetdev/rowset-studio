@@ -69,7 +69,7 @@ func openAdditional(connection Connection, tunnel *ssh.Client) (*sql.DB, error) 
 }
 
 func additionalSchema(ctx context.Context, db *sql.DB, connection Connection) (Schema, error) {
-	result := Schema{Tables: map[string][]Column{}, Indexes: map[string][]Index{}, Views: map[string]bool{}}
+	result := Schema{Tables: map[string][]Column{}, Indexes: map[string][]Index{}, Views: map[string]bool{}, Materialized: map[string]bool{}}
 	if connection.Engine == "sqlite" {
 		return sqliteSchema(ctx, db, result)
 	}
@@ -96,9 +96,9 @@ func additionalSchema(ctx context.Context, db *sql.DB, connection Connection) (S
 	if err != nil {
 		return result, err
 	}
-	viewQuery := `SELECT table_schema,table_name FROM information_schema.views WHERE table_catalog=current_database()`
+	viewQuery := `SELECT table_schema,table_name,0 FROM information_schema.views WHERE table_catalog=current_database()`
 	if connection.Engine == "clickhouse" {
-		viewQuery = `SELECT database,name FROM system.tables WHERE database=currentDatabase() AND engine IN ('View','MaterializedView','LiveView','WindowView')`
+		viewQuery = `SELECT database,name,toInt64(engine='MaterializedView') FROM system.tables WHERE database=currentDatabase() AND engine IN ('View','MaterializedView','LiveView','WindowView')`
 	}
 	views, err := db.QueryContext(ctx, viewQuery)
 	if err != nil {
@@ -107,10 +107,14 @@ func additionalSchema(ctx context.Context, db *sql.DB, connection Connection) (S
 	defer views.Close()
 	for views.Next() {
 		var schema, name string
-		if err := views.Scan(&schema, &name); err != nil {
+		var materialized int64
+		if err := views.Scan(&schema, &name, &materialized); err != nil {
 			return result, err
 		}
 		result.Views[tableKey(schema, name)] = true
+		if materialized == 1 {
+			result.Materialized[tableKey(schema, name)] = true
+		}
 	}
 	if err := views.Err(); err != nil {
 		return result, err
@@ -122,6 +126,9 @@ func additionalSchema(ctx context.Context, db *sql.DB, connection Connection) (S
 		if err := loadDuckDBIndexes(ctx, db, &result); err != nil {
 			result.Warnings = append(result.Warnings, metadataWarning("index", err))
 		}
+		if err := loadDuckDBObjects(ctx, db, &result); err != nil {
+			result.Warnings = append(result.Warnings, metadataWarning("macro, sequence and type", err))
+		}
 	}
 	if connection.Engine == "clickhouse" {
 		// ClickHouse has no enforced foreign keys, so there's nothing missing
@@ -132,8 +139,54 @@ func additionalSchema(ctx context.Context, db *sql.DB, connection Connection) (S
 		if err := loadClickHouseSkippingIndexes(ctx, db, &result); err != nil {
 			result.Warnings = append(result.Warnings, metadataWarning("data skipping index", err))
 		}
+		if err := loadClickHouseFunctions(ctx, db, connection.Database, &result); err != nil {
+			result.Warnings = append(result.Warnings, metadataWarning("function", err))
+		}
 	}
 	return result, nil
+}
+
+// loadDuckDBObjects lists macros (as functions), sequences and types.
+func loadDuckDBObjects(ctx context.Context, db *sql.DB, result *Schema) error {
+	routines, err := db.QueryContext(ctx, `SELECT DISTINCT schema_name,function_name,array_to_string(parameters,', '),CASE WHEN function_type='table_macro' THEN 1 ELSE 0 END FROM duckdb_functions() WHERE NOT internal AND database_name=current_database() AND function_type IN ('macro','table_macro') ORDER BY 1,2,3`)
+	if err != nil {
+		return err
+	}
+	defer routines.Close()
+	for routines.Next() {
+		item := Routine{Kind: "function"}
+		var arguments sql.NullString
+		var table int
+		if err := routines.Scan(&item.Schema, &item.Name, &arguments, &table); err != nil {
+			return err
+		}
+		item.Arguments, item.Table = arguments.String, table == 1
+		result.Routines = append(result.Routines, item)
+	}
+	if err := routines.Err(); err != nil {
+		return err
+	}
+	objects, err := queryObjects(ctx, db, `SELECT schema_name,'sequence',sequence_name,'' FROM duckdb_sequences() WHERE database_name=current_database()
+		UNION ALL SELECT schema_name,'type',type_name,CASE WHEN labels IS NOT NULL THEN 'enum: '||array_to_string(labels,', ') ELSE lower(logical_type) END FROM duckdb_types() WHERE NOT internal AND database_name=current_database()
+		ORDER BY 1,2,3`)
+	for _, item := range objects {
+		if item.Kind == "sequence" {
+			result.Sequences = append(result.Sequences, Sequence{Schema: item.Schema, Name: item.Name})
+		} else {
+			result.Objects = append(result.Objects, item)
+		}
+	}
+	return err
+}
+
+// loadClickHouseFunctions lists CREATE FUNCTION definitions. They belong to
+// the server, not to a database, so every database shows them.
+func loadClickHouseFunctions(ctx context.Context, db *sql.DB, database string, result *Schema) error {
+	functions, err := queryStrings(ctx, db, `SELECT name FROM system.functions WHERE origin='SQLUserDefined' ORDER BY name`)
+	for _, name := range functions {
+		result.Routines = append(result.Routines, Routine{Schema: database, Name: name, Kind: "function"})
+	}
+	return err
 }
 
 // loadDuckDBConstraints fills in primary keys (Column.PrimaryKey) and foreign
@@ -438,12 +491,30 @@ func additionalDDL(ctx context.Context, db *sql.DB, connection Connection, kind,
 		query := `SELECT sql FROM duckdb_tables() WHERE database_name=current_database() AND schema_name=? AND table_name=?`
 		if kind == "view" {
 			query = `SELECT sql FROM duckdb_views() WHERE database_name=current_database() AND schema_name=? AND view_name=?`
-		} else if kind != "table" {
-			return "", errors.New("DDL is available for tables and views")
+		}
+		switch kind {
+		case "table", "view":
+		case "sequence":
+			query = `SELECT sql FROM duckdb_sequences() WHERE database_name=current_database() AND schema_name=? AND sequence_name=?`
+		case "function":
+			target := strings.ReplaceAll(qualified("duckdb", schema, name), "'", "''")
+			query = `SELECT string_agg('CREATE OR REPLACE MACRO ` + target + `('||array_to_string(parameters,', ')||') AS '||CASE WHEN function_type='table_macro' THEN 'TABLE ' ELSE '' END||macro_definition||';', chr(10)) FROM duckdb_functions() WHERE NOT internal AND database_name=current_database() AND schema_name=? AND function_name=?`
+		case "type":
+			target := strings.ReplaceAll(qualified("duckdb", schema, name), "'", "''")
+			query = `SELECT 'CREATE TYPE ` + target + ` AS ENUM ('||array_to_string(list_transform(labels, lambda x: chr(39)||replace(x,chr(39),chr(39)||chr(39))||chr(39)),', ')||');' FROM duckdb_types() WHERE database_name=current_database() AND schema_name=? AND type_name=? AND labels IS NOT NULL`
+		default:
+			return "", errors.New("no definition available for " + kind + " objects")
 		}
 		err := db.QueryRowContext(ctx, query, schema, name).Scan(&statement)
+		if errors.Is(err, sql.ErrNoRows) {
+			err = errors.New("the database has no definition to show for this object")
+		}
 		return statement, err
 	case "clickhouse":
+		if kind == "function" {
+			err := db.QueryRowContext(ctx, `SELECT create_query FROM system.functions WHERE origin='SQLUserDefined' AND name=?`, name).Scan(&statement)
+			return statement, err
+		}
 		if kind != "table" && kind != "view" {
 			return "", errors.New("DDL is available for tables and views")
 		}

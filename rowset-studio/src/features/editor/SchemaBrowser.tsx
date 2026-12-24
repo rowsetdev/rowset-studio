@@ -2,15 +2,16 @@ import { useContext, useEffect, useState } from "react";
 import { Icon, type IconName } from "../../components/Icon";
 import { ApiError } from "../../lib/api";
 import { useSchema } from "./useEditor";
-import { ColumnInfo, RoutineInfo, TableInfo, TriggerInfo, exportTable, exportTruncatedNote, objectDDL } from "./api";
+import { ColumnInfo, ObjectInfo, RoutineInfo, TableInfo, TriggerInfo, exportTable, exportTruncatedNote, objectDDL } from "./api";
 import { SchemaActions, tableSelect } from "./schemaActions";
 import { quoteIdentifier } from "./rowEdits.ts";
+import { routineCall } from "./routineCall.ts";
 import CsvImportDialog from "./CsvImportDialog";
 import { useEngineCapabilities } from "../../lib/instance";
 import { useConnections } from "../connections/useConnections";
 import SqlCode from "./SqlCode";
 import { formatDefinition } from "./ddlFormat";
-import RowMenu from "../../components/RowMenu";
+import RowMenu, { type RowMenuItem } from "../../components/RowMenu";
 import { Button, Modal } from "../../components/ui";
 import TableInspector from "./TableInspector";
 import { foldSchemaSearch, tableMatchesSearch } from "./schemaSearch";
@@ -165,6 +166,10 @@ export default function SchemaBrowser({
           if (schemaFilter && schema.name !== schemaFilter) continue;
           for (const sequence of schema.sequences ?? []) sequences.push({ key: qualifyName(engine, schema.name, sequence.name), name: sequence.name, schemaName: schema.name });
         }
+        const visibleObjects = (data.schemas ?? [])
+          .filter((schema) => !schemaFilter || schema.name === schemaFilter)
+          .flatMap((schema) => (schema.objects ?? []).map((object) => ({ key: qualifyName(engine, schema.name, object.name), schemaName: schema.name, object })))
+          .filter((item) => matches(item.key));
         const visibleSequences = sequences.filter(s => matches(s.key));
         const filteredTables = tables
           .filter((item) => tableMatchesSearch(item.schemaName,item.table,needle) || (triggersOf(item) ?? []).some((trigger) => matches(trigger.name)))
@@ -212,31 +217,34 @@ export default function SchemaBrowser({
               ))}
               {filteredTables.length === 0 && <li className="px-1 py-1 text-[11px] text-slate-400">No matching tables.</li>}
             </ObjectGroup>
-            {visibleViews.length > 0 && (
-              <ObjectGroup label="Views" count={visibleViews.length}>
-                {visibleViews.map((t) => (
-                  <TableItem key={t.key} engine={engine} schemaName={t.schemaName} table={t.table} triggers={triggersOf(t)} icon="grid" connectionId={connectionId} database={database} readOnly={readOnly} />
-                ))}
-              </ObjectGroup>
-            )}
+            {([["Views", false], ["Materialized views", true]] as const).map(([label, materialized]) => {
+              const items = visibleViews.filter((t) => Boolean(t.table.materialized) === materialized);
+              return items.length > 0 && (
+                <ObjectGroup key={label} label={label} count={items.length}>
+                  {items.map((t) => (
+                    <TableItem key={t.key} engine={engine} schemaName={t.schemaName} table={t.table} triggers={triggersOf(t)} icon="grid" connectionId={connectionId} database={database} readOnly={readOnly} />
+                  ))}
+                </ObjectGroup>
+              );
+            })}
             {visibleProcedures.length > 0 && (
               <ObjectGroup label="Procedures" count={visibleProcedures.length}>
                 {visibleProcedures.map((r) => (
-                  <RoutineItem key={r.key} engine={engine} schemaName={r.schemaName} routine={r.routine} connectionId={connectionId} database={database} />
+                  <RoutineItem key={`${r.key}(${r.routine.arguments ?? ""})`} engine={engine} schemaName={r.schemaName} routine={r.routine} connectionId={connectionId} database={database} />
                 ))}
               </ObjectGroup>
             )}
             {visibleFunctions.length > 0 && (
               <ObjectGroup label="Functions" count={visibleFunctions.length}>
                 {visibleFunctions.map((r) => (
-                  <RoutineItem key={r.key} engine={engine} schemaName={r.schemaName} routine={r.routine} connectionId={connectionId} database={database} />
+                  <RoutineItem key={`${r.key}(${r.routine.arguments ?? ""})`} engine={engine} schemaName={r.schemaName} routine={r.routine} connectionId={connectionId} database={database} />
                 ))}
               </ObjectGroup>
             )}
             {visibleEvents.length > 0 && (
               <ObjectGroup label="Events" count={visibleEvents.length}>
                 {visibleEvents.map((r) => (
-                  <RoutineItem key={r.key} engine={engine} schemaName={r.schemaName} routine={r.routine} connectionId={connectionId} database={database} />
+                  <RoutineItem key={`${r.key}(${r.routine.arguments ?? ""})`} engine={engine} schemaName={r.schemaName} routine={r.routine} connectionId={connectionId} database={database} />
                 ))}
               </ObjectGroup>
             )}
@@ -247,6 +255,17 @@ export default function SchemaBrowser({
                 ))}
               </ObjectGroup>
             )}
+            {OBJECT_GROUPS.map(({ kind, label, icon }) => {
+              const items = visibleObjects.filter((item) => item.object.kind === kind);
+              return items.length > 0 && (
+                <ObjectGroup key={kind} label={label} count={items.length}>
+                  {items.map(({ key, schemaName, object }) => (
+                    <ObjectRow key={key} icon={icon} label={kind === "extension" ? object.name : key} title={[`${kind} ${key}`, object.detail].filter(Boolean).join(" · ")} engine={engine} connectionId={connectionId} database={database} schemaName={schemaName} kind={kind} name={object.name}
+                      trailing={object.detail ? <span className="min-w-0 flex-1 basis-0 truncate text-right text-[10px] text-slate-400">{object.detail}</span> : undefined} />
+                  ))}
+                </ObjectGroup>
+              );
+            })}
             {visibleTriggers.length > 0 && (
               <ObjectGroup label="Triggers" count={visibleTriggers.length}>
                 {visibleTriggers.map((t) => (
@@ -260,6 +279,12 @@ export default function SchemaBrowser({
     </div>
   );
 }
+
+const OBJECT_GROUPS: { kind: ObjectInfo["kind"]; label: string; icon: IconName }[] = [
+  { kind: "type", label: "Types", icon: "braces" },
+  { kind: "synonym", label: "Synonyms", icon: "copy" },
+  { kind: "extension", label: "Extensions", icon: "plug" },
+];
 
 // Shows what an object is, as the database itself describes it.
 function DDLViewer({ engine, connectionId, database, schemaName, kind, name, onClose }: { engine: string; connectionId: string; database?: string; schemaName: string; kind: string; name: string; onClose: () => void }) {
@@ -292,15 +317,17 @@ function DDLViewer({ engine, connectionId, database, schemaName, kind, name, onC
   );
 }
 
-// One non-table object: its name, and a menu that shows its definition.
-function ObjectRow({ icon, label, title, engine, connectionId, database, schemaName, kind, name, trailing }: { icon: IconName; label: string; title: string; engine: string; connectionId: string; database?: string; schemaName: string; kind: string; name: string; trailing?: React.ReactNode }) {
+// One non-table object: its name, and a menu that shows its definition, copies
+// its name and offers what else its kind can do.
+function ObjectRow({ icon, label, title, engine, connectionId, database, schemaName, kind, name, trailing, actions = [] }: { icon: IconName; label: string; title: string; engine: string; connectionId: string; database?: string; schemaName: string; kind: string; name: string; trailing?: React.ReactNode; actions?: RowMenuItem[] }) {
   const [showing, setShowing] = useState(false);
   return (
     <li className="group flex h-6 items-center gap-2 rounded px-1 pl-[22px] text-slate-600 dark:text-slate-400" title={title}>
       <Icon name={icon} size={12} className="shrink-0 text-slate-400" />
-      <span className="min-w-0 flex-1 truncate">{label}</span>
+      {/* The name keeps its room; the detail gets what is left of the row. */}
+      <span className={`min-w-0 truncate ${trailing ? "" : "flex-1"}`}>{label}</span>
       {trailing}
-      <RowMenu label={`More actions for ${name}`} className="h-5 w-5 opacity-0 group-hover:opacity-100" items={[{ label: "Show DDL", onSelect: () => setShowing(true) }]} />
+      <RowMenu label={`More actions for ${name}`} className="h-5 w-5 opacity-0 group-hover:opacity-100" items={[...actions, { label: "Show DDL", onSelect: () => setShowing(true) }, { label: "Copy name", onSelect: () => void navigator.clipboard.writeText([kind === "extension" ? "" : schemaName, name].filter(Boolean).map((part) => quoteIdentifier(engine, part)).join(".")).catch(() => undefined) }]} />
       {showing && <DDLViewer engine={engine} connectionId={connectionId} database={database} schemaName={schemaName} kind={kind} name={name} onClose={() => setShowing(false)} />}
     </li>
   );
@@ -333,12 +360,16 @@ function ObjectGroup({ label, count, children, forceOpen = false }: { label: str
 }
 
 function RoutineItem({ engine, schemaName, routine, connectionId, database }: { engine: string; schemaName: string; routine: RoutineInfo; connectionId: string; database?: string }) {
+  const action = useContext(SchemaActions);
   const qualifiedName = qualifyName(engine, schemaName, routine.name);
+  const signature = routine.kind === "event" ? "" : `(${routine.arguments ?? ""})`;
   return (
     <ObjectRow
       icon={routine.kind === "procedure" ? "play" : routine.kind === "event" ? "clock" : "wand"}
       label={qualifiedName}
-      title={`${routine.kind} ${qualifiedName}`}
+      title={`${routine.kind} ${qualifiedName}${signature}`}
+      trailing={routine.arguments ? <span className="min-w-0 flex-1 basis-0 truncate text-right text-[10px] text-slate-400">{signature}</span> : undefined}
+      actions={routine.kind === "event" ? [] : [{ label: "Call script", onSelect: () => action({ connectionId, database, sql: routineCall(engine, schemaName, routine), title: routine.name }) }]}
       engine={engine}
       connectionId={connectionId}
       database={database}
@@ -362,7 +393,7 @@ function TriggerItem({ engine, schemaName, trigger, connectionId, database }: { 
       schemaName={schemaName}
       kind="trigger"
       name={trigger.name}
-      trailing={trigger.table ? <span className="max-w-[45%] shrink-0 truncate text-right text-[10px] text-slate-400">{qualifiedTable}</span> : undefined}
+      trailing={trigger.table ? <span className="min-w-0 flex-1 basis-0 truncate text-right text-[10px] text-slate-400">{qualifiedTable}</span> : undefined}
     />
   );
 }

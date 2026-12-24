@@ -21,6 +21,16 @@ export function Button({ className = "", ...props }: ButtonHTMLAttributes<HTMLBu
   );
 }
 
+export function SecondaryButton({ className = "", ...props }: ButtonHTMLAttributes<HTMLButtonElement>) {
+  return (
+    <button
+      type="button"
+      className={`inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-slate-200 bg-white px-3 text-[13px] font-medium text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100 ${className}`}
+      {...props}
+    />
+  );
+}
+
 export function Input({ className = "", ...props }: InputHTMLAttributes<HTMLInputElement>) {
   return (
     <input
@@ -197,6 +207,7 @@ export function Modal({
   closeOnBackdrop = false,
   showCloseButton = true,
   size = "md",
+  footer,
 }: {
   title: string;
   onClose: () => void;
@@ -204,6 +215,8 @@ export function Modal({
   closeOnBackdrop?: boolean;
   showCloseButton?: boolean;
   size?: "md" | "lg" | "xl";
+  /** Stays in view below the scrolling content. */
+  footer?: ReactNode;
 }) {
   const widths = {
     md: "max-w-md",
@@ -212,14 +225,16 @@ export function Modal({
   };
   return createPortal(
     <div
-      className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-slate-950/40 p-4"
+      // Anchored near the top, not centered: a dialog whose content changes
+      // height (another engine, another tab) then grows downwards only.
+      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/40 p-2 sm:p-4 sm:pt-[7vh]"
       onClick={closeOnBackdrop ? onClose : undefined}
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className={`flex max-h-[calc(100dvh-2rem)] w-full ${widths[size]} flex-col rounded-lg border border-slate-200 bg-white p-4 shadow-xl dark:border-slate-800 dark:bg-slate-950`}
+        className={`flex max-h-[calc(100dvh-1rem)] w-full sm:max-h-[calc(93dvh-1rem)] ${widths[size]} flex-col rounded-lg border border-slate-200 bg-white p-4 shadow-xl dark:border-slate-800 dark:bg-slate-950`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-4 flex shrink-0 items-center justify-between">
@@ -235,7 +250,8 @@ export function Modal({
             </button>
           )}
         </div>
-        <div className="min-h-0 overflow-y-auto overscroll-contain pr-1">{children}</div>
+        <div className="min-h-0 overflow-y-auto overscroll-contain pr-1 [scrollbar-gutter:stable]">{children}</div>
+        {footer && <div className="mt-3 flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-slate-200 pt-3 dark:border-slate-800">{footer}</div>}
       </div>
     </div>,
     document.body,

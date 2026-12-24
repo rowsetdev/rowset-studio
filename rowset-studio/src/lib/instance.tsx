@@ -48,7 +48,9 @@ export function useShared() {
 // Waits for the server profile before rendering pages that depend on it.
 export function InstanceBoundary({ children }: { children: ReactNode }) {
   const { data, isError } = useInstance();
-  if (isError) return <div role="alert" className="p-5">Unable to load Rowset. Reload to try again.</div>;
+  // A failed refresh keeps the profile already loaded: taking the page away
+  // for it would close the editor under the user's hands.
+  if (!data && isError) return <div role="alert" className="p-5">Unable to load Rowset. Reload to try again.</div>;
   if (!data) return <div className="p-5">Loading workspace…</div>;
   return children;
 }

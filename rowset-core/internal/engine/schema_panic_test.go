@@ -28,10 +28,11 @@ func TestSchemaMetadataPanicBecomesAWarning(t *testing.T) {
 	defer db.Close()
 	enrichments := loadSchemaEnrichments(context.Background(), db, "mysql", true)
 	seen := map[string]bool{}
-	for range 7 {
+	for range 8 {
 		enrichment := <-enrichments
-		// MySQL has no sequences, so that read never reaches the driver.
-		if enrichment.name == "sequences" && enrichment.err == nil {
+		// MySQL has no sequences or user-defined types, so those reads
+		// never reach the driver.
+		if (enrichment.name == "sequences" || enrichment.name == "types") && enrichment.err == nil {
 			seen[enrichment.name] = true
 			continue
 		}
@@ -40,7 +41,7 @@ func TestSchemaMetadataPanicBecomesAWarning(t *testing.T) {
 		}
 		seen[enrichment.name] = true
 	}
-	if len(seen) != 7 {
+	if len(seen) != 8 {
 		t.Fatalf("kinds reported: %v", seen)
 	}
 }

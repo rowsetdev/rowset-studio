@@ -1032,7 +1032,7 @@ func schemaJSON(schema engine.Schema) map[string]any {
 	type schemaNode struct {
 		Tables, Views      []map[string]any
 		Routines, Triggers []map[string]any
-		Sequences          []map[string]any
+		Sequences, Objects []map[string]any
 	}
 	bySchema := map[string]*schemaNode{}
 	names := make([]string, 0)
@@ -1061,6 +1061,7 @@ func schemaJSON(schema engine.Schema) map[string]any {
 		}
 		entry := map[string]any{"name": tableName, "columns": columnJSON, "indexes": schema.Indexes[key]}
 		if schema.Views[key] {
+			entry["materialized"] = schema.Materialized[key]
 			bySchema[schemaName].Views = append(bySchema[schemaName].Views, entry)
 		} else {
 			bySchema[schemaName].Tables = append(bySchema[schemaName].Tables, entry)
@@ -1075,7 +1076,18 @@ func schemaJSON(schema engine.Schema) map[string]any {
 			bySchema[name] = &schemaNode{}
 			names = append(names, name)
 		}
-		bySchema[name].Routines = append(bySchema[name].Routines, map[string]any{"name": routine.Name, "kind": routine.Kind})
+		bySchema[name].Routines = append(bySchema[name].Routines, map[string]any{"name": routine.Name, "kind": routine.Kind, "arguments": routine.Arguments, "table": routine.Table})
+	}
+	for _, object := range schema.Objects {
+		name := object.Schema
+		if name == "" {
+			name = "default"
+		}
+		if bySchema[name] == nil {
+			bySchema[name] = &schemaNode{}
+			names = append(names, name)
+		}
+		bySchema[name].Objects = append(bySchema[name].Objects, map[string]any{"name": object.Name, "kind": object.Kind, "detail": object.Detail})
 	}
 	for _, trigger := range schema.Triggers {
 		name := trigger.Schema
@@ -1118,7 +1130,10 @@ func schemaJSON(schema engine.Schema) map[string]any {
 		if node.Sequences == nil {
 			node.Sequences = []map[string]any{}
 		}
-		output = append(output, map[string]any{"name": name, "tables": node.Tables, "views": node.Views, "routines": node.Routines, "triggers": node.Triggers, "sequences": node.Sequences})
+		if node.Objects == nil {
+			node.Objects = []map[string]any{}
+		}
+		output = append(output, map[string]any{"name": name, "objects": node.Objects, "tables": node.Tables, "views": node.Views, "routines": node.Routines, "triggers": node.Triggers, "sequences": node.Sequences})
 	}
 	warnings := schema.Warnings
 	if warnings == nil {

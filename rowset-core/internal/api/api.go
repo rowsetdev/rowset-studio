@@ -239,6 +239,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/connections", s.requireAdmin(http.HandlerFunc(s.createConnection)))
 	mux.Handle("PUT /api/connections/{id}", s.requireAdmin(http.HandlerFunc(s.updateConnection)))
 	mux.Handle("DELETE /api/connections/{id}", s.requireAdmin(http.HandlerFunc(s.deleteConnection)))
+	mux.Handle("POST /api/connections/test", s.requireAdmin(http.HandlerFunc(s.testConnectionDraft)))
 	mux.Handle("POST /api/connections/{id}/test", s.requireAdmin(http.HandlerFunc(s.testConnection)))
 	mux.Handle("POST /api/connections/ssh/host-key", s.requireAdmin(http.HandlerFunc(s.discoverSSHHostKey)))
 	mux.Handle("POST /api/connections/{id}/schema/script", s.authenticated(http.HandlerFunc(s.connectionSchemaScript)))

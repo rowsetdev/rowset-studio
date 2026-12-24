@@ -133,8 +133,8 @@ func (m *Manager) Schema(ctx context.Context, connection Connection) (Schema, er
 	defer cancelEnrichment()
 	enrichments := loadSchemaEnrichments(enrichmentCtx, db, engine, connection.Engine != "cockroachdb")
 	// One read per loader in loadSchemaEnrichments: primary keys, foreign
-	// keys, indexes, views, routines, triggers and sequences.
-	for range 7 {
+	// keys, indexes, views, routines, triggers, sequences and other objects.
+	for range 8 {
 		enrichment := <-enrichments
 		if enrichment.err != nil {
 			result.Warnings = append(result.Warnings, metadataWarning(enrichment.name, enrichment.err))
@@ -148,13 +148,21 @@ func (m *Manager) Schema(ctx context.Context, connection Connection) (Schema, er
 		case "indexes":
 			result.Indexes = enrichment.indexes
 		case "views":
-			result.Views = enrichment.views
+			result.Views, result.Materialized = enrichment.views, enrichment.materialized
 		case "routines":
 			result.Routines = enrichment.routines
 		case "triggers":
 			result.Triggers = enrichment.triggers
 		case "sequences":
 			result.Sequences = enrichment.sequences
+			if engine == "mariadb" {
+				// MariaDB lists a sequence among its tables as well.
+				for _, item := range result.Sequences {
+					delete(result.Tables, tableKey(item.Schema, item.Name))
+				}
+			}
+		case "types":
+			result.Objects = enrichment.objects
 		}
 	}
 	return result, nil
@@ -218,19 +226,21 @@ func schemaColumnsQuery(engine string) (string, error) {
 }
 
 type schemaEnrichment struct {
-	name        string
-	primaryKeys map[string]bool
-	foreignKeys map[string]string
-	indexes     map[string][]Index
-	views       map[string]bool
-	routines    []Routine
-	triggers    []Trigger
-	sequences   []Sequence
-	err         error
+	name         string
+	primaryKeys  map[string]bool
+	foreignKeys  map[string]string
+	indexes      map[string][]Index
+	views        map[string]bool
+	materialized map[string]bool
+	objects      []Object
+	routines     []Routine
+	triggers     []Trigger
+	sequences    []Sequence
+	err          error
 }
 
 func loadSchemaEnrichments(ctx context.Context, db *sql.DB, engine string, postgresDetails bool) <-chan schemaEnrichment {
-	output := make(chan schemaEnrichment, 7)
+	output := make(chan schemaEnrichment, 8)
 	// At most two catalog reads run together, so a slow object kind does not
 	// consume the entire deadline while small database pools remain usable.
 	limit := make(chan struct{}, 2)
@@ -249,13 +259,13 @@ func loadSchemaEnrichments(ctx context.Context, db *sql.DB, engine string, postg
 			return schemaEnrichment{name: "indexes", indexes: value.Indexes, err: err}
 		},
 		func() schemaEnrichment {
-			value := Schema{Views: map[string]bool{}}
+			value := Schema{Views: map[string]bool{}, Materialized: map[string]bool{}}
 			err := loadViews(ctx, db, engine, &value)
-			return schemaEnrichment{name: "views", views: value.Views, err: err}
+			return schemaEnrichment{name: "views", views: value.Views, materialized: value.Materialized, err: err}
 		},
 		func() schemaEnrichment {
 			value := Schema{}
-			err := loadRoutines(ctx, db, engine, &value)
+			err := loadRoutines(ctx, db, engine, &value, postgresDetails)
 			return schemaEnrichment{name: "routines", routines: value.Routines, err: err}
 		},
 		func() schemaEnrichment {
@@ -268,8 +278,12 @@ func loadSchemaEnrichments(ctx context.Context, db *sql.DB, engine string, postg
 			err := loadSequences(ctx, db, engine, &value)
 			return schemaEnrichment{name: "sequences", sequences: value.Sequences, err: err}
 		},
+		func() schemaEnrichment {
+			items, err := loadObjects(ctx, db, engine, postgresDetails)
+			return schemaEnrichment{name: "types", objects: items, err: err}
+		},
 	}
-	names := []string{"primary keys", "foreign keys", "indexes", "views", "routines", "triggers", "sequences"}
+	names := []string{"primary keys", "foreign keys", "indexes", "views", "routines", "triggers", "sequences", "types"}
 	for index, loader := range loaders {
 		go func() {
 			limit <- struct{}{}
@@ -384,7 +398,7 @@ func loadIndexes(ctx context.Context, db *sql.DB, engine string, schema *Schema,
 		details := ""
 		definition := "pg_get_indexdef(ix.indexrelid,pos.ordinality::int,true)"
 		if postgresDetails {
-			details = ",(pos.ordinality > COALESCE((to_jsonb(ix)->>'indnkeyatts')::int,ix.indnatts)),pg_get_expr(ix.indpred,ix.indrelid)"
+			details = ",(pos.ordinality > COALESCE((to_jsonb(ix)->>'indnkeyatts')::int,ix.indnatts)),pg_get_expr(ix.indpred,ix.indrelid),(SELECT CASE WHEN am.amname='btree' THEN '' ELSE am.amname::text END FROM pg_am am WHERE am.oid=i.relam)"
 			definition += ` || CASE WHEN pg_index_column_has_property(ix.indexrelid,pos.ordinality::int,'desc') THEN ' DESC' ELSE '' END
 			|| CASE WHEN pg_index_column_has_property(ix.indexrelid,pos.ordinality::int,'nulls_first') AND NOT pg_index_column_has_property(ix.indexrelid,pos.ordinality::int,'desc') THEN ' NULLS FIRST'
 			WHEN NOT pg_index_column_has_property(ix.indexrelid,pos.ordinality::int,'nulls_first') AND pg_index_column_has_property(ix.indexrelid,pos.ordinality::int,'desc') THEN ' NULLS LAST' ELSE '' END`
@@ -409,8 +423,11 @@ func loadIndexes(ctx context.Context, db *sql.DB, engine string, schema *Schema,
 		var unique, primary bool
 		var included bool
 		var filter sql.NullString
+		var method sql.NullString
 		var err error
-		if engine == "mssql" || engine == "sqlserver" || engine == "postgres" && postgresDetails {
+		if engine == "postgres" && postgresDetails {
+			err = rows.Scan(&schemaName, &table, &name, &unique, &primary, &columnValue, &included, &filter, &method)
+		} else if engine == "mssql" || engine == "sqlserver" {
 			err = rows.Scan(&schemaName, &table, &name, &unique, &primary, &columnValue, &included, &filter)
 		} else {
 			err = rows.Scan(&schemaName, &table, &name, &unique, &primary, &columnValue)
@@ -436,7 +453,7 @@ func loadIndexes(ctx context.Context, db *sql.DB, engine string, schema *Schema,
 			}
 		}
 		if !found {
-			item := Index{Name: name, Unique: unique, Primary: primary, Filter: filter.String}
+			item := Index{Name: name, Unique: unique, Primary: primary, Filter: filter.String, Method: method.String}
 			if included {
 				item.IncludedColumns = []string{column}
 			} else {
@@ -449,13 +466,13 @@ func loadIndexes(ctx context.Context, db *sql.DB, engine string, schema *Schema,
 }
 
 func loadViews(ctx context.Context, db *sql.DB, engine string, schema *Schema) error {
-	query := "SELECT table_schema,table_name FROM information_schema.views"
+	query := "SELECT table_schema,table_name,0 FROM information_schema.views"
 	if engine == "postgres" {
-		query += " WHERE table_schema NOT IN ('pg_catalog','information_schema','crdb_internal','pg_extension') UNION ALL SELECT schemaname,matviewname FROM pg_matviews"
+		query += " WHERE table_schema NOT IN ('pg_catalog','information_schema','crdb_internal','pg_extension') UNION ALL SELECT schemaname,matviewname,1 FROM pg_matviews"
 	} else if engine == "mysql" || engine == "mariadb" {
 		query += " WHERE table_schema=DATABASE()"
 	} else if engine == "mssql" || engine == "sqlserver" {
-		query = "SELECT s.name,v.name FROM sys.views v JOIN sys.schemas s ON s.schema_id=v.schema_id WHERE v.is_ms_shipped=0"
+		query = "SELECT s.name,v.name,0 FROM sys.views v JOIN sys.schemas s ON s.schema_id=v.schema_id WHERE v.is_ms_shipped=0"
 	}
 	rows, err := db.QueryContext(ctx, query)
 	if err != nil {
@@ -464,10 +481,14 @@ func loadViews(ctx context.Context, db *sql.DB, engine string, schema *Schema) e
 	defer rows.Close()
 	for rows.Next() {
 		var owner, name string
-		if err := rows.Scan(&owner, &name); err != nil {
+		var materialized int
+		if err := rows.Scan(&owner, &name, &materialized); err != nil {
 			return err
 		}
 		schema.Views[tableKey(owner, name)] = true
+		if materialized == 1 {
+			schema.Materialized[tableKey(owner, name)] = true
+		}
 	}
 	return rows.Err()
 }
@@ -500,22 +521,26 @@ func loadSequences(ctx context.Context, db *sql.DB, engine string, schema *Schem
 	return rows.Err()
 }
 
-func loadRoutines(ctx context.Context, db *sql.DB, engine string, schema *Schema) error {
+func loadRoutines(ctx context.Context, db *sql.DB, engine string, schema *Schema, postgresDetails bool) error {
 	var query string
-	if engine == "mssql" || engine == "sqlserver" {
-		query = `SELECT s.name,o.name,CASE WHEN RTRIM(o.type)='P' THEN 'procedure' ELSE 'function' END FROM sys.objects o JOIN sys.schemas s ON s.schema_id=o.schema_id WHERE o.type IN ('P','FN','IF','TF') ORDER BY s.name,o.name`
-	} else {
-		query = "SELECT routine_schema,routine_name,LOWER(routine_type) FROM information_schema.routines"
-		if engine == "postgres" {
-			// Functions an extension installed (pgcrypto's forty) belong to
-			// the extension; pgAdmin leaves them out of a schema too.
-			query += ` WHERE routine_schema NOT IN ('pg_catalog','information_schema','crdb_internal','pg_extension')
-			AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_depend d JOIN pg_catalog.pg_proc p ON p.oid=d.objid JOIN pg_catalog.pg_namespace pn ON pn.oid=p.pronamespace
-				WHERE d.classid='pg_catalog.pg_proc'::regclass AND d.deptype='e' AND pn.nspname=routine_schema AND p.proname=routine_name)`
-		} else {
-			query += " WHERE routine_schema=DATABASE()"
-		}
-		query += " ORDER BY routine_schema,routine_name"
+	switch {
+	case engine == "mssql" || engine == "sqlserver":
+		query = `SELECT s.name,o.name,CASE WHEN RTRIM(o.type)='P' THEN 'procedure' ELSE 'function' END,'',CASE WHEN o.type IN ('IF','TF') THEN 1 ELSE 0 END FROM sys.objects o JOIN sys.schemas s ON s.schema_id=o.schema_id WHERE o.type IN ('P','FN','IF','TF') AND o.is_ms_shipped=0 ORDER BY s.name,o.name`
+	case engine == "postgres" && postgresDetails:
+		// Functions an extension installed (pgcrypto's forty) belong to the
+		// extension; pgAdmin leaves them out of a schema too. Aggregates have
+		// no definition to show. prokind is read through JSON because
+		// PostgreSQL 10 does not have it.
+		query = `SELECT n.nspname::text,p.proname::text,CASE WHEN to_jsonb(p)->>'prokind'='p' THEN 'procedure' ELSE 'function' END,pg_catalog.pg_get_function_identity_arguments(p.oid),CASE WHEN p.proretset THEN 1 ELSE 0 END
+		FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace
+		WHERE n.nspname NOT IN ('pg_catalog','information_schema') AND n.nspname NOT LIKE 'pg\_%' AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_aggregate ag WHERE ag.aggfnoid=p.oid)
+		AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_depend d WHERE d.classid='pg_catalog.pg_proc'::regclass AND d.objid=p.oid AND d.deptype='e')
+		ORDER BY 1,2,4`
+	case engine == "postgres":
+		query = `SELECT routine_schema,routine_name,LOWER(routine_type),'',0 FROM information_schema.routines
+		WHERE routine_type IS NOT NULL AND routine_schema NOT IN ('pg_catalog','information_schema','crdb_internal','pg_extension') ORDER BY routine_schema,routine_name`
+	default:
+		query = "SELECT routine_schema,routine_name,LOWER(routine_type),'',0 FROM information_schema.routines WHERE routine_schema=DATABASE() ORDER BY routine_schema,routine_name"
 	}
 	rows, err := db.QueryContext(ctx, query)
 	if err != nil {
@@ -524,15 +549,101 @@ func loadRoutines(ctx context.Context, db *sql.DB, engine string, schema *Schema
 	defer rows.Close()
 	for rows.Next() {
 		var item Routine
-		if err := rows.Scan(&item.Schema, &item.Name, &item.Kind); err != nil {
+		var table int
+		if err := rows.Scan(&item.Schema, &item.Name, &item.Kind, &item.Arguments, &table); err != nil {
 			return err
 		}
+		item.Table = table == 1
 		schema.Routines = append(schema.Routines, item)
 	}
-	if err := rows.Err(); err != nil || engine != "mysql" && engine != "mariadb" {
+	if err := rows.Err(); err != nil || engine == "postgres" {
 		return err
 	}
+	rows.Close()
+	// A routine without its parameter list is still worth listing.
+	if err := loadParameters(ctx, db, engine, schema); err != nil {
+		slog.Warn("routine parameters are not available", "engine", engine, "error", err)
+	}
+	if engine != "mysql" && engine != "mariadb" {
+		return nil
+	}
 	return loadEvents(ctx, db, schema)
+}
+
+// loadParameters fills Routine.Arguments where the catalog lists parameters
+// one per row.
+func loadParameters(ctx context.Context, db *sql.DB, engine string, schema *Schema) error {
+	query := `SELECT CAST(specific_schema AS CHAR),CAST(specific_name AS CHAR),CAST(LOWER(routine_type) AS CHAR),CAST(CONCAT(CASE WHEN parameter_mode IN ('OUT','INOUT') THEN CONCAT(parameter_mode,' ') ELSE '' END,parameter_name,' ',dtd_identifier) AS CHAR) FROM information_schema.parameters WHERE specific_schema=DATABASE() AND ordinal_position>0 ORDER BY specific_name,routine_type,ordinal_position`
+	if engine == "mssql" || engine == "sqlserver" {
+		query = `SELECT s.name,o.name,CASE WHEN RTRIM(o.type)='P' THEN 'procedure' ELSE 'function' END,p.name+' '+ty.name+CASE WHEN p.is_output=1 THEN ' OUTPUT' ELSE '' END FROM sys.parameters p JOIN sys.objects o ON o.object_id=p.object_id JOIN sys.schemas s ON s.schema_id=o.schema_id JOIN sys.types ty ON ty.user_type_id=p.user_type_id WHERE o.type IN ('P','FN','IF','TF') AND p.parameter_id>0 ORDER BY s.name,o.name,p.parameter_id`
+	}
+	rows, err := db.QueryContext(ctx, query)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	arguments := map[[3]string][]string{}
+	for rows.Next() {
+		var key [3]string
+		var argument sql.NullString
+		if err := rows.Scan(&key[0], &key[1], &key[2], &argument); err != nil {
+			return err
+		}
+		arguments[key] = append(arguments[key], argument.String)
+	}
+	for index := range schema.Routines {
+		item := &schema.Routines[index]
+		item.Arguments = strings.Join(arguments[[3]string{item.Schema, item.Name, item.Kind}], ", ")
+	}
+	return rows.Err()
+}
+
+// loadObjects lists user-defined types, PostgreSQL extensions and SQL Server
+// synonyms. MySQL and MariaDB have none of them.
+func loadObjects(ctx context.Context, db *sql.DB, engine string, postgresDetails bool) ([]Object, error) {
+	var query string
+	switch {
+	case engine == "postgres":
+		enums := `SELECT n.nspname::text,'type',t.typname::text,'enum: '||(SELECT string_agg(e.enumlabel::text,', ' ORDER BY e.enumsortorder) FROM pg_catalog.pg_enum e WHERE e.enumtypid=t.oid)
+		FROM pg_catalog.pg_type t JOIN pg_catalog.pg_namespace n ON n.oid=t.typnamespace WHERE t.typtype='e' AND n.nspname NOT IN ('pg_catalog','information_schema','crdb_internal','pg_extension')`
+		if !postgresDetails {
+			query = enums
+			break
+		}
+		member := ` AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_depend d WHERE d.classid='pg_catalog.pg_type'::regclass AND d.objid=t.oid AND d.deptype='e')`
+		query = enums + member + `
+		UNION ALL SELECT n.nspname::text,'type',t.typname::text,CASE WHEN t.typtype='d' THEN 'domain: '||pg_catalog.format_type(t.typbasetype,t.typtypmod) ELSE 'composite' END
+		FROM pg_catalog.pg_type t JOIN pg_catalog.pg_namespace n ON n.oid=t.typnamespace LEFT JOIN pg_catalog.pg_class c ON c.oid=t.typrelid
+		WHERE (t.typtype='d' OR t.typtype='c' AND c.relkind='c') AND n.nspname NOT IN ('pg_catalog','information_schema') AND n.nspname NOT LIKE 'pg\_%'` + member + `
+		UNION ALL SELECT n.nspname::text,'extension',x.extname::text,x.extversion FROM pg_catalog.pg_extension x JOIN pg_catalog.pg_namespace n ON n.oid=x.extnamespace WHERE x.extname<>'plpgsql'
+		ORDER BY 1,2,3`
+	case engine == "mssql" || engine == "sqlserver":
+		query = `SELECT s.name,'synonym',y.name,'for '+y.base_object_name FROM sys.synonyms y JOIN sys.schemas s ON s.schema_id=y.schema_id
+		UNION ALL SELECT s.name,'type',t.name,CASE WHEN t.is_table_type=1 THEN 'table type' ELSE COALESCE(b.name,'') END FROM sys.types t JOIN sys.schemas s ON s.schema_id=t.schema_id LEFT JOIN sys.types b ON b.user_type_id=t.system_type_id WHERE t.is_user_defined=1
+		ORDER BY 1,2,3`
+	default:
+		return nil, nil
+	}
+	return queryObjects(ctx, db, query)
+}
+
+func queryObjects(ctx context.Context, db *sql.DB, query string) ([]Object, error) {
+	rows, err := db.QueryContext(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var result []Object
+	for rows.Next() {
+		var item Object
+		var detail sql.NullString
+		if err := rows.Scan(&item.Schema, &item.Kind, &item.Name, &detail); err != nil {
+			return nil, err
+		}
+		item.Detail = detail.String
+		result = append(result, item)
+	}
+	return result, rows.Err()
 }
 
 // loadEvents lists MySQL and MariaDB scheduled events as routines of kind
@@ -557,7 +668,7 @@ func loadEvents(ctx context.Context, db *sql.DB, schema *Schema) error {
 func loadTriggers(ctx context.Context, db *sql.DB, engine string, schema *Schema) error {
 	var query string
 	if engine == "mssql" || engine == "sqlserver" {
-		query = `SELECT s.name,tr.name,t.name,CASE WHEN tr.is_instead_of_trigger=1 THEN 'INSTEAD OF' ELSE 'AFTER' END,te.type_desc FROM sys.triggers tr JOIN sys.tables t ON t.object_id=tr.parent_id JOIN sys.schemas s ON s.schema_id=t.schema_id JOIN sys.trigger_events te ON te.object_id=tr.object_id ORDER BY s.name,t.name,tr.name`
+		query = `SELECT s.name,tr.name,t.name,CASE WHEN tr.is_instead_of_trigger=1 THEN 'INSTEAD OF' ELSE 'AFTER' END,te.type_desc FROM sys.triggers tr JOIN sys.objects t ON t.object_id=tr.parent_id JOIN sys.schemas s ON s.schema_id=t.schema_id JOIN sys.trigger_events te ON te.object_id=tr.object_id ORDER BY s.name,t.name,tr.name`
 	} else {
 		query = "SELECT trigger_schema,trigger_name,event_object_table,action_timing,event_manipulation FROM information_schema.triggers"
 		if engine == "postgres" {

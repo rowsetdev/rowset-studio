@@ -56,6 +56,7 @@ export interface TableInfo {
   name: string;
   columns: ColumnInfo[];
   indexes?: IndexInfo[];
+  materialized?: boolean; // a view that stores its rows
 }
 
 export interface MongoIndexInfo {
@@ -81,6 +82,13 @@ export function collectionSchema(connectionId: string, database: string | undefi
 export interface RoutineInfo {
   name: string;
   kind: string; // "procedure" | "function" | "event" (MySQL, MariaDB)
+  arguments?: string;
+  table?: boolean; // returns rows: read with SELECT * FROM
+}
+export interface ObjectInfo {
+  name: string;
+  kind: "type" | "extension" | "synonym";
+  detail?: string;
 }
 export interface TriggerInfo {
   name: string;
@@ -95,6 +103,7 @@ export interface SchemaNode {
   routines?: RoutineInfo[];
   triggers?: TriggerInfo[];
   sequences?: { name: string }[];
+  objects?: ObjectInfo[];
 }
 export interface SchemaInfo {
   schemas: SchemaNode[];
@@ -415,6 +424,7 @@ function normalizeSchema(input: SchemaInfo): SchemaInfo {
       routines: schema.routines ?? [],
       triggers: schema.triggers ?? [],
       sequences: schema.sequences ?? [],
+      objects: schema.objects ?? [],
     })),
   };
 }
@@ -429,6 +439,7 @@ function normalizeTable(table: TableInfo): TableInfo {
       primary: legacy.primary ?? legacy.Primary ?? false,
       includedColumns: legacy.includedColumns ?? legacy.IncludedColumns ?? [],
       filter: legacy.filter ?? legacy.Filter ?? "",
+      method: legacy.method,
     };
   });
   return { ...table, columns: table.columns ?? [], indexes };

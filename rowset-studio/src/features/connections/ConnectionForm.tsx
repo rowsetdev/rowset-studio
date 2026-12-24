@@ -1,8 +1,8 @@
-import { FormEvent, useState } from "react";
-import { Button, ErrorText, Field, Input, Modal, Select, Textarea } from "../../components/ui";
+import { FormEvent, useRef, useState } from "react";
+import { Button, ErrorText, Field, Input, Modal, SecondaryButton, Select, Textarea } from "../../components/ui";
 import { useInstance } from "../../lib/instance";
 import { ApiError } from "../../lib/api";
-import { Connection, ConnectionInput, Engine, TlsMode, discoverSSHHostKey } from "./api";
+import { Connection, ConnectionInput, Engine, TestResult, TlsMode, discoverSSHHostKey, testConnectionDraft } from "./api";
 import { useCreateConnection, useUpdateConnection } from "./useConnections";
 import { useActiveExtensions } from "../../app/extensions";
 import { parseConnectionURL } from "./connectionURL";
@@ -146,17 +146,39 @@ export default function ConnectionForm({
     }));
   }
 
+  function input() {
+    const first = form.nodes[0];
+    const base = first ? { ...form, host: first.host, port: first.port } : { ...form };
+    if (!sshEnabled || fileEngine) { base.sshHost = ""; }
+    if (fileEngine) { base.nodes = []; base.tlsMode = "disable"; base.tlsCaPem = ""; base.tlsServerName = ""; base.tlsClientCertPem = ""; base.tlsClientKey = ""; }
+    return { ...base, ...extra };
+  }
+
+  // The answer belongs to the values that were tried, so any edit clears it.
+  const values = JSON.stringify([form, extra, sshEnabled]);
+  const formRef = useRef<HTMLFormElement>(null);
+  const [test, setTest] = useState<{ values: string; pending?: boolean; result?: TestResult } | null>(null);
+  const tested = test?.values === values ? test : null;
+
+  async function onTest() {
+    if (!formRef.current?.reportValidity()) return;
+    setError("");
+    setTest({ values, pending: true });
+    let result: TestResult;
+    try {
+      result = await testConnectionDraft(input(), connection?.id);
+    } catch (err) {
+      result = { ok: false, latencyMs: 0, error: err instanceof ApiError ? err.body.message : "The connection could not be tested." };
+    }
+    setTest((current) => (current?.values === values ? { values, result } : current));
+  }
+
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setError("");
     try {
-      const first = form.nodes[0];
-      const base = first ? { ...form, host: first.host, port: first.port } : { ...form };
-      if (!sshEnabled || fileEngine) { base.sshHost = ""; }
-      if (fileEngine) { base.nodes = []; base.tlsMode = "disable"; base.tlsCaPem = ""; base.tlsServerName = ""; base.tlsClientCertPem = ""; base.tlsClientKey = ""; }
-      const input = { ...base, ...extra };
-      if (connection) await update.mutateAsync({ id: connection.id, input });
-      else await create.mutateAsync(input);
+      if (connection) await update.mutateAsync({ id: connection.id, input: input() });
+      else await create.mutateAsync(input());
       onClose();
     } catch (err) {
       setError(
@@ -172,13 +194,26 @@ export default function ConnectionForm({
       title={editing ? "Edit connection" : "New connection"}
       onClose={onClose}
       closeOnBackdrop={false}
-      showCloseButton={false}
       size="xl"
+      footer={<>
+        <div className="min-w-0 flex-1 basis-60 text-[13px]" aria-live="polite">
+          {error ? <ErrorText>{error}</ErrorText>
+            : tested?.pending ? <span className="text-slate-500">Connecting…</span>
+            : tested?.result?.ok ? <span className="text-emerald-600 dark:text-emerald-400">Connected in {tested.result.latencyMs} ms</span>
+            : tested?.result ? <span className="block max-h-20 overflow-y-auto break-words text-rose-600 dark:text-rose-400">{tested.result.error || "Could not connect."}</span>
+            : null}
+        </div>
+        <SecondaryButton onClick={() => void onTest()} disabled={tested?.pending || pending}>Test connection</SecondaryButton>
+        <SecondaryButton onClick={onClose}>Cancel</SecondaryButton>
+        <Button type="submit" form="connection-form" disabled={pending}>
+          {pending ? (editing ? "Saving…" : "Creating…") : editing ? "Save changes" : "Create"}
+        </Button>
+      </>}
     >
-      <form onSubmit={onSubmit} className="space-y-3">
+      <form id="connection-form" ref={formRef} onSubmit={onSubmit} className="space-y-3">
         {!editing && <div className="flex items-end gap-2">
           <div className="flex-1"><Field label="Paste connection URL (optional)"><Input type="password" autoComplete="off" value={connectionURL} onChange={e => setConnectionURL(e.target.value)} placeholder="postgresql://user:password@host/database" /></Field></div>
-          <button type="button" className="rounded border px-3 py-2 text-xs" onClick={() => {
+          <SecondaryButton onClick={() => {
             try {
               const parsed = parseConnectionURL(connectionURL);
               const name = (current: ConnectionInput) => current.name || parsed.database || parsed.host;
@@ -186,7 +221,7 @@ export default function ConnectionForm({
               setConnectionURL(""); setError("");
             }
             catch (error) { setError(error instanceof Error ? error.message : "Invalid connection URL"); }
-          }}>Use URL</button>
+          }}>Use URL</SecondaryButton>
         </div>}
         <Field label="Engine">
           <Select value={form.engine} onChange={(e) => onEngineChange(e.target.value as Engine)}>
@@ -238,7 +273,7 @@ export default function ConnectionForm({
                       <Input className="col-span-2" value={first?.host ?? ""} placeholder="host" onChange={(e) => set("nodes", [{ ...first, name: first?.name ?? "node-1", host: e.target.value, port: first?.port ?? DEFAULT_PORT[form.engine] }])} required />
                       <Input type="number" value={first?.port ?? DEFAULT_PORT[form.engine]} onChange={(e) => set("nodes", [{ ...first, name: first?.name ?? "node-1", host: first?.host ?? "", port: Number(e.target.value) }])} required />
                     </div>
-                    <p className="text-[11px] text-slate-500">{firstStatus ? singleEndpoint ? firstStatus.health : `${firstStatus.health} · ${firstStatus.detectedRole}` : "Connection checked after save"}</p>
+                    <p className="text-[11px] text-slate-500">{firstStatus ? singleEndpoint ? firstStatus.health : `${firstStatus.health} · ${firstStatus.detectedRole}` : "Use Test connection to try it before saving."}</p>
                     {!singleEndpoint && (
                       <label className="flex items-center gap-1.5 text-[11px] text-slate-500">
                         <input type="checkbox" checked={haEnabled} onChange={(e) => setHaEnabled(e.target.checked)} />
@@ -421,15 +456,6 @@ export default function ConnectionForm({
         {form.engine === "valkey" && <p className="text-[12px] text-slate-500">Valkey speaks the same protocol as Redis, so it works the same way here: browse keys by pattern, the Database field is a numeric index (0-15), string/hash key writes and delete are supported. Leave the username blank for an unauthenticated server.</p>}
         {form.engine === "cassandra" && <p className="text-[12px] text-slate-500">Runs policy-governed CQL reads, writes, DDL and batches. Add contact points with HA nodes; SSH, TLS, consistency and paging are supported.</p>}
         {form.engine === "elasticsearch" && <p className="text-[12px] text-slate-500">Searches one index at a time with a JSON query body and supports single-document index/update/delete. Aggregations across indices are not supported yet.</p>}
-        <ErrorText>{error}</ErrorText>
-        <div className="flex justify-end gap-2 pt-2">
-          <button type="button" onClick={onClose} className="px-4 py-2 text-sm text-slate-400 hover:text-slate-100">
-            Cancel
-          </button>
-          <Button type="submit" disabled={pending}>
-            {pending ? (editing ? "Saving…" : "Creating…") : editing ? "Save changes" : "Create"}
-          </Button>
-        </div>
       </form>
     </Modal>
   );

@@ -39,6 +39,10 @@ func (m *Manager) ObjectDDL(ctx context.Context, connection Connection, kind, sc
 			return sqlServerTableDDL(ctx, db, schemaName, name)
 		case "sequence":
 			return sqlServerSequenceDDL(ctx, db, schemaName, name)
+		case "synonym":
+			return queryDefinition(ctx, db, "SELECT 'CREATE SYNONYM ' + QUOTENAME(s.name) + '.' + QUOTENAME(y.name) + ' FOR ' + y.base_object_name + ';' FROM sys.synonyms y JOIN sys.schemas s ON s.schema_id=y.schema_id WHERE s.name="+nliteral(schemaName)+" AND y.name="+nliteral(name))
+		case "type":
+			return queryDefinition(ctx, db, "SELECT CASE WHEN t.is_table_type=1 THEN NULL ELSE 'CREATE TYPE ' + QUOTENAME(s.name) + '.' + QUOTENAME(t.name) + ' FROM ' + b.name + CASE WHEN b.name IN ('varchar','char','varbinary','binary','nvarchar','nchar') THEN '(' + CASE WHEN t.max_length=-1 THEN 'max' WHEN b.name IN ('nvarchar','nchar') THEN CAST(t.max_length/2 AS varchar(10)) ELSE CAST(t.max_length AS varchar(10)) END + ')' WHEN b.name IN ('decimal','numeric') THEN '(' + CAST(t.precision AS varchar(10)) + ',' + CAST(t.scale AS varchar(10)) + ')' WHEN b.name IN ('datetime2','datetimeoffset','time') THEN '(' + CAST(t.scale AS varchar(10)) + ')' ELSE '' END + CASE WHEN t.is_nullable=1 THEN ' NULL' ELSE ' NOT NULL' END + ';' END FROM sys.types t JOIN sys.schemas s ON s.schema_id=t.schema_id LEFT JOIN sys.types b ON b.user_type_id=t.system_type_id WHERE t.is_user_defined=1 AND s.name="+nliteral(schemaName)+" AND t.name="+nliteral(name))
 		}
 		return sqlServerDefinition(ctx, db, schemaName, name)
 	default:
@@ -180,10 +184,47 @@ func postgresDDL(ctx context.Context, db *sql.DB, kind, schemaName, name string)
 			definition += "\n  CYCLE"
 		}
 		return definition + ";", nil
+	case "type":
+		return postgresTypeDDL(ctx, db, schemaName, name)
+	case "extension":
+		return "CREATE EXTENSION IF NOT EXISTS " + QuoteIdentifier("postgres", name) + " WITH SCHEMA " + QuoteIdentifier("postgres", schemaName) + ";", nil
 	case "table":
 		return postgresTableDDL(ctx, db, schemaName, name)
 	}
 	return "", fmt.Errorf("no definition available for %s objects", kind)
+}
+
+// queryDefinition reads one definition; no row and NULL both mean none.
+func queryDefinition(ctx context.Context, db *sql.DB, query string) (string, error) {
+	var definition sql.NullString
+	err := db.QueryRowContext(ctx, query).Scan(&definition)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && strings.TrimSpace(definition.String) == "" {
+		return "", errors.New("the database has no definition to show for this object")
+	}
+	return definition.String, err
+}
+
+// postgresTypeDDL builds CREATE TYPE or CREATE DOMAIN from the catalog.
+// CockroachDB answers the enum branch; it has neither of the others.
+func postgresTypeDDL(ctx context.Context, db *sql.DB, schemaName, name string) (string, error) {
+	where := " FROM pg_catalog.pg_type t JOIN pg_catalog.pg_namespace n ON n.oid=t.typnamespace WHERE n.nspname=" + literal(schemaName) + " AND t.typname=" + literal(name)
+	target := qualified("postgres", schemaName, name)
+	var kind string
+	if err := db.QueryRowContext(ctx, "SELECT t.typtype::text"+where).Scan(&kind); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", errors.New("type not found")
+		}
+		return "", err
+	}
+	switch kind {
+	case "e":
+		return queryDefinition(ctx, db, "SELECT "+literal("CREATE TYPE "+target+" AS ENUM (")+" || (SELECT string_agg(quote_literal(e.enumlabel::text), ', ' ORDER BY e.enumsortorder) FROM pg_catalog.pg_enum e WHERE e.enumtypid=t.oid) || ');'"+where)
+	case "d":
+		return queryDefinition(ctx, db, "SELECT "+literal("CREATE DOMAIN "+target+" AS ")+" || format_type(t.typbasetype,t.typtypmod) || COALESCE(' DEFAULT ' || t.typdefault,'') || CASE WHEN t.typnotnull THEN ' NOT NULL' ELSE '' END || COALESCE((SELECT string_agg(E'\n  CONSTRAINT ' || quote_ident(c.conname) || ' ' || pg_get_constraintdef(c.oid,true), '' ORDER BY c.conname) FROM pg_catalog.pg_constraint c WHERE c.contypid=t.oid AND c.contype='c'),'') || ';'"+where)
+	case "c":
+		return queryDefinition(ctx, db, "SELECT "+literal("CREATE TYPE "+target+" AS (")+" || (SELECT string_agg(E'\n  ' || quote_ident(a.attname) || ' ' || format_type(a.atttypid,a.atttypmod), ',' ORDER BY a.attnum) FROM pg_catalog.pg_attribute a WHERE a.attrelid=t.typrelid AND a.attnum>0 AND NOT a.attisdropped) || E'\n);'"+where)
+	}
+	return "", errors.New("the database has no definition to show for this object")
 }
 
 func postgresTableDDL(ctx context.Context, db *sql.DB, schemaName, name string) (string, error) {

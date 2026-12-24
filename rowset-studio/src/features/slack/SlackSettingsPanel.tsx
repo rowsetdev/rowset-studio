@@ -57,11 +57,11 @@ export default function SlackSettingsPanel() {
   return (
     <Panel className="p-4">
       <h2 className="text-[14px] font-semibold text-slate-900 dark:text-slate-100">Slack notifications</h2>
-      <p className="mt-1 max-w-xl text-[12px] text-slate-500 dark:text-slate-400">
+      <p className="mt-1 text-[12px] text-slate-500 dark:text-slate-400">
         Create an incoming webhook in Slack for the channel you want, then paste its address here. Rowset posts what ran, how long it took and
         where the file was written — never the rows themselves.
       </p>
-      <form onSubmit={submit} className="mt-4 grid max-w-md gap-3">
+      <form onSubmit={submit} className="mt-4 grid gap-3">
         <Field label={current?.configured ? "Webhook address (saved; paste again to replace, empty to turn off)" : "Webhook address"}>
           <Input value={webhookUrl} onChange={(event) => { setTouched(true); setWebhookUrl(event.target.value); }} placeholder="https://hooks.slack.com/services/…" autoComplete="off" />
         </Field>

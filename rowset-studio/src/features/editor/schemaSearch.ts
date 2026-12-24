@@ -18,5 +18,5 @@ export function schemaMatchesSearch(schema: SchemaInfo | undefined, search: stri
   const matches = (value: string) => foldSchemaSearch(value).includes(needle);
   return (schema.schemas ?? []).some(owner =>
     [...(owner.tables ?? []), ...(owner.views ?? [])].some(table => tableMatchesSearch(owner.name, table, needle)) ||
-    [...(owner.routines ?? []), ...(owner.triggers ?? []), ...(owner.sequences ?? [])].some(object => matches(`${owner.name}.${object.name}`)));
+    [...(owner.routines ?? []), ...(owner.triggers ?? []), ...(owner.sequences ?? []), ...(owner.objects ?? [])].some(object => matches(`${owner.name}.${object.name}`)));
 }

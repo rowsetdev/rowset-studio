@@ -9,6 +9,9 @@ import { InstanceBoundary, useInstance, useShared } from "../lib/instance";
 import { extensions, type NavGroup } from "../app/extensions";
 import CommandPalette from "./CommandPalette";
 
+// Below this width the navigation starts collapsed: pages need the room.
+const NARROW = "(max-width: 1000px)";
+
 // ProtectedLayout guards the app shell: unauthenticated users are redirected to
 // login; authenticated users get the sidebar + topbar + routed content.
 export default function ProtectedLayout() {
@@ -22,8 +25,15 @@ export default function ProtectedLayout() {
   const editing = location.pathname.startsWith("/editor");
   const [sidebarSaved, setSidebarSaved] = useState(() => localStorage.getItem("rowset.sidebar") === "collapsed");
   const [sidebarOverride, setSidebarOverride] = useState<boolean | null>(null);
-  useEffect(() => setSidebarOverride(null), [editing]);
-  const sidebarCollapsed = sidebarOverride ?? (editing || sidebarSaved);
+  const [narrow, setNarrow] = useState(() => window.matchMedia(NARROW).matches);
+  useEffect(() => {
+    const media = window.matchMedia(NARROW);
+    const change = () => setNarrow(media.matches);
+    media.addEventListener("change", change);
+    return () => media.removeEventListener("change", change);
+  }, []);
+  useEffect(() => setSidebarOverride(null), [editing, narrow]);
+  const sidebarCollapsed = sidebarOverride ?? (editing || narrow || sidebarSaved);
 
   useEffect(() => {
     localStorage.setItem("rowset.sidebar", sidebarSaved ? "collapsed" : "expanded");
@@ -46,10 +56,10 @@ export default function ProtectedLayout() {
         collapsed={sidebarCollapsed}
         onToggle={() => {
           setSidebarOverride(!sidebarCollapsed);
-          if (!editing) setSidebarSaved(!sidebarCollapsed);
+          if (!editing && !narrow) setSidebarSaved(!sidebarCollapsed);
         }}
       />
-      <main className="flex-1 overflow-auto p-3">
+      <main className="min-w-0 flex-1 overflow-auto p-2 sm:p-3">
         {notices.map((Notice, index) => <Notice key={index} />)}
         <Suspense fallback={<div className="p-5 text-sm text-slate-400">Loading…</div>}>
 		  <InstanceBoundary><Outlet /></InstanceBoundary>

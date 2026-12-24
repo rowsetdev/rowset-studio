@@ -158,8 +158,16 @@ function EditorWorkspace({ snapshot, initial }: { snapshot: WorkspaceSnapshot; i
     }
     if (typeof state.openSql !== "string") return;
     openedFromNavigation.current = location.key;
-    const id = crypto.randomUUID();
     const sql = state.openSql;
+    // Opening a connection again returns to its tab when nothing was typed
+    // there, instead of leaving one empty tab per visit.
+    const empty = sql ? undefined : tabs.find((tab) => tab.connectionId === state.connectionId && tab.title === state.title && !tab.sql.trim());
+    if (empty) {
+      setActiveTabId(empty.id);
+      navigate(location.pathname, { replace: true, state: null });
+      return;
+    }
+    const id = crypto.randomUUID();
     setTabs((docs) => [...docs, { id, title: state.title?.slice(0, 80) || "From activity", sql, connectionId: state.connectionId ?? null, database: state.database ?? "", ...(state.restoreOf ? { restoreOf: state.restoreOf } : {}) }]);
     setActiveTabId(id);
     navigate(location.pathname, { replace: true, state: null });
@@ -1247,6 +1255,9 @@ function WorkspaceTabs({
   runStates: Record<string, TabRunState>;
   workspaceStatus: WorkspaceStatus;
 }) {
+  // With many tabs open, the one just opened can lie outside the strip.
+  const activeRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { void activeRef.current?.scrollIntoView({ block: "nearest", inline: "nearest" }); }, [activeTabId, tabs.length]);
   return (
     <div className="flex h-9 items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-1.5 dark:border-slate-800 dark:bg-slate-950">
       <div className="flex min-w-0 items-center gap-1 overflow-x-auto">
@@ -1256,6 +1267,7 @@ function WorkspaceTabs({
           return (
             <div
               key={tab.id}
+              ref={active ? activeRef : undefined}
               onClick={() => onSelect(tab.id)}
               className={`group flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border px-2 text-[13px] transition ${
                 active

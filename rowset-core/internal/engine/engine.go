@@ -159,17 +159,31 @@ type Index struct {
 	Unique  bool   `json:"unique"`
 	Primary bool   `json:"primary"`
 }
-type Routine struct{ Schema, Name, Kind string }
+
+// Routine is a procedure, function or scheduled event. Arguments is the
+// parameter list as the database writes it ("a integer, b text"); Table says
+// the function returns rows, so it is read with SELECT * FROM.
+type Routine struct {
+	Schema, Name, Kind, Arguments string
+	Table                         bool
+}
+
+// Object is anything else a schema holds: a type, an extension, a synonym.
+// Detail says what it is made of, such as an enum's labels.
+type Object struct{ Schema, Kind, Name, Detail string }
 type Sequence struct{ Schema, Name string }
 type Trigger struct{ Schema, Name, Table, Timing, Event string }
 type Schema struct {
-	Tables    map[string][]Column
-	Indexes   map[string][]Index
-	Views     map[string]bool
-	Routines  []Routine
-	Triggers  []Trigger
-	Sequences []Sequence
-	Warnings  []string
+	Tables  map[string][]Column
+	Indexes map[string][]Index
+	Views   map[string]bool
+	// Materialized marks the entries of Views that store their rows.
+	Materialized map[string]bool
+	Objects      []Object
+	Routines     []Routine
+	Triggers     []Trigger
+	Sequences    []Sequence
+	Warnings     []string
 }
 
 type Manager struct {

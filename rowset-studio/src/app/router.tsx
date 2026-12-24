@@ -18,7 +18,7 @@ function WorkspaceHome() {
   if (!data) return null;
   if (!personal && extensionHome) return <Navigate to={extensionHome} replace />;
   if (connections.isPending) return <p className="p-6 text-sm">Opening your workspace…</p>;
-  if (connections.isError) return <div className="p-6 text-sm">Could not load connections. <button className="underline" onClick={() => void connections.refetch()}>Retry</button></div>;
+  if (!connections.data) return <div className="p-6 text-sm">Could not load connections. <button className="underline" onClick={() => void connections.refetch()}>Retry</button></div>;
   return <Navigate to={connections.data.length ? "/editor" : "/connections"} replace />;
 }
 

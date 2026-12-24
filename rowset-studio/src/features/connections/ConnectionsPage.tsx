@@ -1,8 +1,8 @@
 import { useNavigate } from "react-router";
 import { type ComponentType, useEffect, useState } from "react";
-import { Button, Input, Modal, PageHeader, Panel, Select } from "../../components/ui";
+import { Button, Field, Input, Modal, PageHeader, Panel, SecondaryButton, Select } from "../../components/ui";
 import { EnvBadge } from "../../components/EnvBadge";
-import { Icon } from "../../components/Icon";
+import { Icon, type IconName } from "../../components/Icon";
 import EngineLogo, { engineLabel } from "../../components/EngineLogo";
 import { useAuth } from "../../lib/auth";
 import { useInstance } from "../../lib/instance";
@@ -12,6 +12,7 @@ import ConnectionForm from "./ConnectionForm";
 import { mongoQuery } from "../editor/mongoQuery";
 import { redisQuery } from "../editor/RedisQueryBar";
 import { elasticsearchQuery } from "../editor/ElasticsearchQueryBar";
+import { useConnections, useCreateDataset, useDeleteConnection, useTestConnection } from "./useConnections";
 
 function defaultOpenSql(engine: string): string {
   if (engine === "mongodb") return mongoQuery();
@@ -22,7 +23,6 @@ function defaultOpenSql(engine: string): string {
   // it, and the statement typed there is commented out.
   return "";
 }
-import { useConnections, useCreateDataset, useDeleteConnection, useTestConnection } from "./useConnections";
 
 export default function ConnectionsPage() {
   const active = useActiveExtensions();
@@ -54,11 +54,9 @@ export default function ConnectionsPage() {
         title="Connections"
         subtitle={subtitle}
         actions={isAdmin ? (
-          <div className="flex items-center gap-2">
-            {rows.length > 0 && <button type="button" onClick={() => setTestAllToken((t) => t + 1)} className="inline-flex h-8 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 text-[12px] font-medium text-slate-600 transition hover:bg-slate-50 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800">
-              <Icon name="check" size={13} /> Test all ({rows.length})
-            </button>}
-            {instance?.desktop && instance.duckdb && <Button onClick={() => setShowDataset(true)}>Analyze a file</Button>}
+          <div className="flex flex-wrap items-center gap-2">
+            {rows.length > 0 && <SecondaryButton onClick={() => setTestAllToken((t) => t + 1)}><Icon name="check" size={13} /> Test all ({rows.length})</SecondaryButton>}
+            {instance?.desktop && instance.duckdb && <SecondaryButton title="Query a CSV, JSON or Parquet file with SQL" onClick={() => setShowDataset(true)}><Icon name="upload" size={13} /> Analyze a file</SecondaryButton>}
             <Button onClick={() => setShowForm(true)}>New connection</Button>
           </div>
         ) : undefined}
@@ -82,7 +80,7 @@ export default function ConnectionsPage() {
         <Input placeholder="Search connection, host, database..." value={search} onChange={(e) => setSearch(e.target.value)} />
       </Panel>
 
-      <Panel className="overflow-hidden">
+      <Panel className="overflow-x-auto">
         {isLoading && <p className="p-4 text-slate-500">Loading…</p>}
         {isError && <p className="p-4 text-rose-600 dark:text-rose-400">Failed to load connections.</p>}
 
@@ -122,33 +120,58 @@ export default function ConnectionsPage() {
   );
 }
 
+const DATASET_FILES = /\.(csv|json|jsonl|ndjson|parquet)$/i;
+
 function DatasetDialog({ onClose, onOpen }: { onClose: () => void; onOpen: (connection: Connection) => void }) {
   const [file, setFile] = useState<File>();
   const [name, setName] = useState("");
+  const [over, setOver] = useState(false);
+  const [refused, setRefused] = useState("");
   const create = useCreateDataset();
+  const choose = (selected?: File) => {
+    if (!selected || create.isPending) return;
+    create.reset();
+    if (!DATASET_FILES.test(selected.name)) { setRefused(`${selected.name} is not a CSV, JSON or Parquet file.`); return; }
+    setRefused("");
+    setFile(selected);
+    setName(selected.name.replace(/\.[^.]+$/, ""));
+  };
   return (
-    <Modal title="Analyze a file" onClose={onClose} showCloseButton={!create.isPending}>
-      <form className="space-y-3" onSubmit={(event) => {
+    <Modal title="Analyze a file" onClose={onClose} showCloseButton={!create.isPending} size="lg" footer={<>
+      <SecondaryButton onClick={onClose} disabled={create.isPending}>Cancel</SecondaryButton>
+      <Button type="submit" form="dataset-form" disabled={!file || !name.trim() || create.isPending}>{create.isPending ? "Opening…" : "Open in Query"}</Button>
+    </>}>
+      <form id="dataset-form" className="space-y-4" onSubmit={(event) => {
         event.preventDefault();
         if (file && name.trim() && !create.isPending) create.mutate({ file, name: name.trim() }, { onSuccess: onOpen });
       }}>
-        <label className="block space-y-1 text-sm">
-          <span>CSV, JSON or Parquet file</span>
-          <Input type="file" accept=".csv,.json,.jsonl,.ndjson,.parquet" required disabled={create.isPending} onChange={(event) => {
-            const selected = event.target.files?.[0];
-            setFile(selected);
-            setName(selected?.name.replace(/\.[^.]+$/, "") ?? "");
-          }} />
+        <p className="text-[13px] leading-5 text-slate-600 dark:text-slate-400">
+          Query a file with SQL, without a database server. Rowset copies it into a local DuckDB table named <code className="font-mono text-slate-900 dark:text-slate-100">data</code> and
+          adds it to your connections. The file itself is not changed and nothing leaves this computer.
+        </p>
+        <label
+          onDragOver={(event) => { event.preventDefault(); setOver(true); }}
+          onDragLeave={() => setOver(false)}
+          onDrop={(event) => { event.preventDefault(); setOver(false); choose(event.dataTransfer.files[0]); }}
+          className={`flex min-h-32 cursor-pointer flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed p-4 text-center transition focus-within:border-brand-500 focus-within:ring-2 focus-within:ring-brand-500/20 ${over ? "border-brand-500 bg-brand-500/5" : "border-slate-300 hover:border-slate-400 hover:bg-slate-50 dark:border-slate-700 dark:hover:border-slate-600 dark:hover:bg-slate-900"}`}
+        >
+          <Icon name={file ? "table" : "upload"} size={20} className="text-slate-400" />
+          <span className="max-w-full break-all text-[13px] font-medium text-slate-800 dark:text-slate-100">{file ? file.name : "Drop a file here, or click to choose one"}</span>
+          <span className="text-[12px] text-slate-500 dark:text-slate-400">{file ? `${fileSize(file.size)} · click to choose another` : "CSV, JSON, NDJSON or Parquet, up to 256 MB"}</span>
+          <input type="file" aria-label="File to analyze" accept=".csv,.json,.jsonl,.ndjson,.parquet" className="sr-only" disabled={create.isPending} onChange={(event) => choose(event.target.files?.[0])} />
         </label>
-        <label className="block space-y-1 text-sm">
-          <span>Connection name</span>
+        {file && <Field label="Connection name">
           <Input value={name} onChange={(event) => setName(event.target.value)} required maxLength={200} disabled={create.isPending} />
-        </label>
-        {create.error && <p role="alert" className="text-sm text-rose-600 dark:text-rose-400">{create.error.message}</p>}
-        <Button type="submit" disabled={!file || !name.trim() || create.isPending}>{create.isPending ? "Opening…" : "Open in Query"}</Button>
+        </Field>}
+        {(refused || create.error) && <p role="alert" className="text-[13px] text-rose-600 dark:text-rose-400">{refused || create.error?.message}</p>}
       </form>
     </Modal>
   );
+}
+
+function fileSize(bytes: number) {
+  if (bytes < 1024) return `${bytes} B`;
+  return bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
 function ConnectionRow({
@@ -168,6 +191,7 @@ function ConnectionRow({
   const test = useTestConnection();
   const del = useDeleteConnection();
   const [editing, setEditing] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
     if (testAllToken > 0) test.mutate(conn.id);
@@ -180,7 +204,7 @@ function ConnectionRow({
         <div className="flex items-center gap-1.5">
           <span className="font-medium text-slate-900 dark:text-slate-100">{conn.name}</span>
           {conn.readOnly && (
-            <span title="Read-only: writes are blocked" className="inline-flex items-center gap-0.5 rounded bg-slate-100 px-1 py-0.5 text-[10px] font-medium text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+            <span title="Read-only: writes are blocked" className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded bg-slate-100 px-1 py-0.5 text-[10px] font-medium text-slate-500 dark:bg-slate-800 dark:text-slate-400">
               <Icon name="lock" size={10} /> Read-only
             </span>
           )}
@@ -188,50 +212,51 @@ function ConnectionRow({
         <div className="font-mono text-[11px] text-slate-400">{conn.alias || conn.name}</div>
       </td>
       <td className="px-3 py-2.5">
-        <span className="inline-flex items-center gap-1.5 text-slate-600 dark:text-slate-400">
+        <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-slate-600 dark:text-slate-400">
           <EngineLogo engine={conn.engine} size={16} />
           {engineLabel(conn.engine)}
         </span>
       </td>
-      <td className="px-3 py-2.5 font-mono text-[12px] text-slate-500 dark:text-slate-400">
+      <td className="min-w-40 break-all px-3 py-2.5 font-mono text-[12px] text-slate-500 dark:text-slate-400">
         {Address ? <Address connection={conn} isAdmin={isAdmin} /> : <span>{conn.engine === "sqlite" || conn.engine === "duckdb" ? conn.database : `${conn.host}:${conn.port}/${conn.database}`}</span>}
       </td>
       <td className="px-3 py-2.5">
         <EnvBadge env={conn.environment} />
       </td>
       <td className="px-3 py-2.5">
-        <div className="flex items-center justify-end gap-2">
-          <button type="button" className="text-xs text-brand-600" onClick={() => navigate("/editor", { state: { openSql: defaultOpenSql(conn.engine), connectionId: conn.id, database: conn.database, title: conn.name } })}>Open</button>
+        <div className="flex items-center justify-end gap-1.5">
           <TestStatus result={test.data} pending={test.isPending} />
+          <SecondaryButton className="!h-7 !px-2.5 !text-xs" onClick={() => navigate("/editor", { state: { openSql: defaultOpenSql(conn.engine), connectionId: conn.id, database: conn.database, title: conn.name } })}>Open</SecondaryButton>
           {actions.map((Action, index) => <Action key={index} connection={conn} />)}
           {isAdmin && (
             <>
-              <button
-                onClick={() => test.mutate(conn.id)}
-                className="inline-flex h-7 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-600 transition hover:bg-slate-50 hover:text-slate-900 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
-                disabled={test.isPending}
-              >
-                <Icon name="check" size={13} /> Test
-              </button>
-              <button
-                onClick={() => setEditing(true)}
-                className="inline-flex h-7 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-600 transition hover:bg-slate-50 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
-              >
-                <Icon name="pencil" size={13} /> Edit
-              </button>
-              <button
-                onClick={() => del.mutate(conn.id)}
-                className="inline-flex h-7 items-center gap-1.5 rounded-md border border-rose-200 bg-white px-2.5 text-xs font-medium text-rose-600 transition hover:bg-rose-50 disabled:opacity-50 dark:border-rose-500/30 dark:bg-slate-900 dark:text-rose-400 dark:hover:bg-rose-500/10"
-                disabled={del.isPending}
-              >
-                <Icon name="close" size={13} /> Delete
-              </button>
+              <RowAction icon="check" label="Test" onClick={() => test.mutate(conn.id)} disabled={test.isPending} />
+              <RowAction icon="pencil" label="Edit" onClick={() => setEditing(true)} />
+              <RowAction icon="close" label="Delete" danger onClick={() => setDeleting(true)} disabled={del.isPending} />
             </>
           )}
         </div>
         {editing && <ConnectionForm connection={conn} onClose={() => setEditing(false)} />}
+        {deleting && <Modal title="Delete connection" onClose={() => setDeleting(false)} footer={<>
+          <SecondaryButton onClick={() => setDeleting(false)}>Cancel</SecondaryButton>
+          <Button className="!bg-rose-600 hover:!bg-rose-700" disabled={del.isPending} onClick={() => del.mutate(conn.id, { onSuccess: () => setDeleting(false) })}>{del.isPending ? "Deleting…" : "Delete connection"}</Button>
+        </>}>
+          <p className="text-[13px] leading-5 text-slate-600 dark:text-slate-300">
+            Remove <strong className="break-all text-slate-900 dark:text-slate-100">{conn.name}</strong> and its saved credentials from Rowset? The database itself is not touched.
+          </p>
+          {del.error && <p role="alert" className="mt-2 text-[13px] text-rose-600 dark:text-rose-400">{del.error.message}</p>}
+        </Modal>}
       </td>
     </tr>
+  );
+}
+
+// The label gives way to its icon where the table has no room for both.
+function RowAction({ icon, label, danger, ...props }: { icon: IconName; label: string; danger?: boolean; disabled?: boolean; onClick: () => void }) {
+  return (
+    <SecondaryButton title={label} aria-label={label} className={`!h-7 !px-2 !text-xs xl:!px-2.5 ${danger ? "!border-rose-200 !text-rose-600 hover:!bg-rose-50 dark:!border-rose-500/30 dark:!text-rose-400 dark:hover:!bg-rose-500/10" : ""}`} {...props}>
+      <Icon name={icon} size={13} /> <span className="hidden xl:inline">{label}</span>
+    </SecondaryButton>
   );
 }
 
@@ -242,10 +267,10 @@ function TestStatus({
   result?: { ok: boolean; latencyMs: number; error?: string };
   pending: boolean;
 }) {
-  if (pending) return <span className="text-xs text-slate-500">Testing…</span>;
+  if (pending) return <span className="whitespace-nowrap text-xs text-slate-500">Testing…</span>;
   if (!result) return null;
   return result.ok ? (
-    <span className="inline-flex items-center gap-1.5 text-xs text-emerald-600 dark:text-emerald-400">
+    <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-xs text-emerald-600 dark:text-emerald-400">
       <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" /> {result.latencyMs} ms
     </span>
   ) : (

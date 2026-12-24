@@ -1,6 +1,6 @@
 // Custom select: a styled trigger + floating listbox, replacing the native
 // <select> so the open menu matches the app (theme-aware, consistent chrome).
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "./Icon";
 
@@ -58,6 +58,13 @@ export function Dropdown({
     }
     function onKey(e: KeyboardEvent) {
       if (e.key === "Escape") setOpen(false);
+      if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+      const items = [...(menuRef.current?.querySelectorAll<HTMLButtonElement>("button") ?? [])];
+      if (!items.length) return;
+      e.preventDefault();
+      const at = items.indexOf(document.activeElement as HTMLButtonElement);
+      const from = at < 0 ? items.findIndex((item) => item.dataset.selected) : at;
+      items[(from + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length].focus();
     }
     document.addEventListener("mousedown", onDoc);
     document.addEventListener("keydown", onKey);
@@ -67,7 +74,9 @@ export function Dropdown({
     };
   }, [open]);
 
-  useEffect(() => {
+  // Before the first paint: a menu painted without its place would sit at the
+  // end of the page for one frame, stretching it so the whole screen jumps.
+  useLayoutEffect(() => {
     if (!open) return;
     function positionMenu() {
       const rect = ref.current?.getBoundingClientRect();
@@ -110,7 +119,7 @@ export function Dropdown({
       </button>
 
       {open && createPortal(
-        <div ref={menuRef} style={menuStyle} className="z-[100] max-h-64 overflow-auto rounded-lg border border-slate-200 bg-white p-1 shadow-lg dark:border-slate-700 dark:bg-slate-900">
+        <div ref={menuRef} style={menuStyle} className="fixed z-[100] max-h-64 overflow-auto rounded-lg border border-slate-200 bg-white p-1 shadow-lg dark:border-slate-700 dark:bg-slate-900">
           {searchable && (
             <input
               autoFocus
@@ -127,6 +136,7 @@ export function Dropdown({
               <button
                 key={o.value}
                 type="button"
+                data-selected={active || undefined}
                 onClick={() => {
                   onChange(o.value);
                   setOpen(false);

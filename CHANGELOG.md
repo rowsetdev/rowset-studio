@@ -73,6 +73,28 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
 - DuckDB 2.0.1 (was 1.5.5): files created by DuckDB 2.x open. A second
   connection to the same DuckDB file works; before, it failed with
   "the configuration has been locked".
+- Connections: **Test connection** in the form tries the values before they
+  are saved, and Delete asks first. The form's buttons stay in view on a
+  short window. On narrow windows the list scrolls and its actions shrink to
+  icons instead of being cut off.
+- Studio no longer jumps when a dropdown opens (its menu was painted for one
+  frame at the end of the page) or when another engine changes the height of
+  the connection form. A failed background refresh no longer replaces the
+  open page.
+- Object explorer: materialized views in a group of their own, types,
+  PostgreSQL extensions, SQL Server synonyms, DuckDB macros and sequences,
+  ClickHouse functions, and each routine's parameters. **Call script** opens
+  a routine's call in a tab; **Copy name** works on every object. Clicking a
+  database opens it. A custom PostgreSQL aggregate no longer hides every
+  routine, SQL Server triggers on views are listed, and MariaDB sequences no
+  longer appear among the tables.
+- Table inspector: columns, indexes and references are compact tables, the
+  definition fills the dialog, and every tab has the same height. The type
+  of an index is shown when it is not the default.
+- Opening a connection again returns to its empty tab instead of adding
+  another, and the active tab is scrolled into view.
+- Analyze a file says what it does and takes a dropped file. Account uses
+  the full width. Below 1000 pixels the navigation starts collapsed.
 
 ## 0.1.18 — 2026-12-24
 

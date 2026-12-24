@@ -158,7 +158,7 @@ export default function PoliciesPage() {
 
       <div className="flex flex-wrap items-end justify-between gap-3">
         <SegTabs tabs={tabs} value={action} onChange={setAction} />
-        <div className="flex items-center gap-2 pb-1">
+        <div className="flex flex-wrap items-center gap-2 pb-1">
           <div className="w-44">
             <Select value={connectionId} onChange={(e) => setConnectionId(e.target.value)}>
               <option value="*">All connections</option>
@@ -181,7 +181,7 @@ export default function PoliciesPage() {
           </div>
           <button
             onClick={() => setEnabledOnly((v) => !v)}
-            className={`inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-[12px] font-medium transition ${
+            className={`inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 text-[12px] font-medium transition ${
               enabledOnly
                 ? "border-slate-300 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                 : "border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400"

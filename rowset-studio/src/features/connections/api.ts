@@ -128,6 +128,11 @@ export function deleteConnection(id: string) {
   return api<void>(`/connections/${id}`, { method: "DELETE" });
 }
 
+/** Tries the form as filled in, without saving it. With an id, secrets left blank are the stored ones. */
+export function testConnectionDraft(input: ConnectionInput, id?: string) {
+  return api<TestResult>(`/connections/test${id ? `?id=${encodeURIComponent(id)}` : ""}`, { method: "POST", body: JSON.stringify(input) });
+}
+
 export function testConnection(id: string) {
   return api<TestResult>(`/connections/${id}/test`, { method: "POST" });
 }

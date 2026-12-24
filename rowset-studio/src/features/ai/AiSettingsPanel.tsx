@@ -49,11 +49,11 @@ export default function AiSettingsPanel() {
   return (
     <Panel className="p-4">
       <h2 className="text-[14px] font-semibold text-slate-900 dark:text-slate-100">SQL assistant</h2>
-      <p className="mt-1 max-w-xl text-[12px] text-slate-500 dark:text-slate-400">
+      <p className="mt-1 text-[12px] text-slate-500 dark:text-slate-400">
         Writes a statement from your schema, explains or rewrites the one in the editor, suggests an index, and explains a statement that failed.
         Table and column names, their types and indexes are sent as context; the contents of your tables never are.
       </p>
-      <form onSubmit={submit} className="mt-4 grid max-w-md gap-3">
+      <form onSubmit={submit} className="mt-4 grid gap-3">
         <Field label="Assistant">
           <Select value={chosen} onChange={(event) => change(event.target.value)} aria-label="Assistant">
             <option value="none">Off</option>

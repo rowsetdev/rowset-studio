@@ -70,7 +70,8 @@ below for exact limits.
   every write statement, no separate read-only role required. On
   PostgreSQL, CockroachDB, MySQL, MariaDB and SQLite the connection also
   opens in the database's own read-only mode, so a function or procedure
-  that writes fails there too. **Test all**
+  that writes fails there too. **Test connection** in the form tries the
+  values before they are saved; **Test all**
   on the Connections page pings every filtered connection at once.
 - **Command palette** (<kbd>⇧⌘K</kbd>) — jump to any connection or page
   without leaving the keyboard.
@@ -593,7 +594,12 @@ commercial use. For a commercial license, get in touch.
 In Studio, open a table's **More actions → Inspect structure…** menu. The
 inspector brings columns, nullability, primary keys, defaults, generated
 values, comments, outgoing/incoming references, indexes and DDL together.
-Index names are also visible in the explorer. The inspector includes primary
+Index names are also visible in the explorer. Besides tables, views and
+indexes, the explorer lists materialized views, procedures and functions with
+their parameters, events, sequences, triggers, types (enum, domain, composite,
+alias), PostgreSQL extensions, SQL Server synonyms and DuckDB macros. **Call
+script** on a routine opens a tab with the call written out, NULL in place of
+each argument; nothing runs until you run it. The inspector includes primary
 indexes, key order, included columns and predicates when the database reports them.
 **Refresh metadata** bypasses the schema cache without changing the query draft.
 

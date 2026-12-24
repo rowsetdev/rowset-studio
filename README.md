@@ -25,7 +25,7 @@ Backups cover supported operations, not arbitrary database changes or dropped sc
 | Shell workspace | Connection/database switching, tabs, background queries, completion, result export, help/status and a scrollable transcript. Native SQL for schema changes. |
 | Persistent work | Restored tabs and query drafts; per-connection searchable history and named queries shared between Studio and shell. |
 | Execution plans | Estimated plans and supported actual-plan analysis, with Studio visualization where available. |
-| Schema explorer | Databases, schemas, tables/views, routines, triggers, sequences, columns, keys, indexes, references, comments and DDL. |
+| Schema explorer | Databases, schemas, tables/views, materialized views, routines with parameters, triggers, sequences, types, extensions, synonyms, columns, keys, indexes, references, comments and DDL. |
 | Schema management | Studio table/column/index builders prepare editable SQL before execution. |
 | Comparison | Schema comparison and row-level data comparison with selected comparison keys. |
 | ER diagrams | Explore table relationships and foreign keys visually. |
