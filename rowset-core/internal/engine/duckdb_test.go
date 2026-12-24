@@ -87,3 +87,30 @@ func TestDuckDBReachesOnlyItsOwnFolder(t *testing.T) {
 		t.Fatal("COPY wrote outside the database folder")
 	}
 }
+
+// Two saved connections can point at the same DuckDB file; DuckDB shares the
+// instance between them, so the second open finds the sandbox already locked.
+func TestDuckDBSecondConnectionToTheSameFile(t *testing.T) {
+	folder, outside := t.TempDir(), t.TempDir()
+	path := filepath.Join(folder, "shared.duckdb")
+	first, err := openDuckDB(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first.Close()
+	if _, err := first.Exec("CREATE TABLE t AS SELECT 1 AS id"); err != nil {
+		t.Fatal(err)
+	}
+	second, err := openDuckDB(path)
+	if err != nil {
+		t.Fatalf("second connection to the same file: %v", err)
+	}
+	defer second.Close()
+	var count int
+	if err := second.QueryRow("SELECT count(*) FROM t").Scan(&count); err != nil || count != 1 {
+		t.Fatalf("second connection reads: %d %v", count, err)
+	}
+	if _, err := second.Exec("COPY (SELECT 1) TO '" + filepath.Join(outside, "out.csv") + "'"); err == nil {
+		t.Fatal("the second connection escaped the sandbox")
+	}
+}

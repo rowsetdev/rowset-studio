@@ -67,7 +67,10 @@ below for exact limits.
   and routing. Reach a database through an **SSH tunnel** (password or
   private key), with the server's host key trusted the first time and
   verified on every connection. A **Safe mode** switch per connection blocks
-  every write statement, no separate read-only role required. **Test all**
+  every write statement, no separate read-only role required. On
+  PostgreSQL, CockroachDB, MySQL, MariaDB and SQLite the connection also
+  opens in the database's own read-only mode, so a function or procedure
+  that writes fails there too. **Test all**
   on the Connections page pings every filtered connection at once.
 - **Command palette** (<kbd>⇧⌘K</kbd>) — jump to any connection or page
   without leaving the keyboard.
@@ -121,7 +124,8 @@ below for exact limits.
 - **Activity** — your statements across every connection, plus
   per-connection history in the editor.
 - **Policies** — default guardrails (block `DELETE`/`UPDATE` without
-  `WHERE`, `DROP`, `TRUNCATE`) plus an optional guardrail for table reads
+  `WHERE`, `DROP`, `TRUNCATE`; a `WHERE` that reads no column, such as
+  `WHERE 1` or `WHERE 'a' LIKE '%'`, counts as none) plus an optional guardrail for table reads
   without `WHERE`, and your own
   rules: block a table, schema or statement type, limit rows, stop long
   queries, allow writes only in a time window.

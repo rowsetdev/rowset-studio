@@ -5,6 +5,27 @@ and `scripts/package-macos.sh` stamp it into Studio (sidebar), the `rowset`
 executable and the macOS app. Every change set bumps the patch version and adds
 an entry here; after x.y.99 the next version is x.(y+1).0.
 
+## Unreleased
+
+- Guardrails: closed ways past them found in a hardening pass.
+  - A `PRAGMA` that sets something (`PRAGMA user_version = 7`,
+    `journal_mode = OFF`) counts as administration, so Safe mode refuses it.
+    Before, it passed as a read.
+  - SQL Server needs no semicolon between statements, so `SELECT 1 DELETE
+    FROM t` is now judged by its DELETE.
+  - `OPENQUERY`, `OPENROWSET` and `OPENDATASOURCE` count as administration:
+    their text runs on another server.
+  - A `WHERE` with a branch that reads no column (`WHERE 1`, `WHERE id > 0 OR
+    1`, `WHERE NULL IS NULL`) no longer counts as scoping an UPDATE or
+    DELETE.
+- Safe mode (read-only connections) on PostgreSQL, CockroachDB, MySQL,
+  MariaDB and SQLite opens the connection in the database's own read-only
+  mode, so a function that writes (`SELECT purge_orders()`) fails too. A
+  statement that turns that mode off is refused.
+- DuckDB 2.0.1 (was 1.5.5): files created by DuckDB 2.x open. A second
+  connection to the same DuckDB file works; before, it failed with
+  "the configuration has been locked".
+
 ## 0.1.18 — 2026-12-24
 
 - Result charts: **Chart** in the result toolbar draws any result as a bar,
