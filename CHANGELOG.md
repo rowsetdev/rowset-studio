@@ -20,6 +20,21 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
   - A `WHERE` with a branch that reads no column (`WHERE 1`, `WHERE id > 0 OR
     1`, `WHERE NULL IS NULL`) no longer counts as scoping an UPDATE or
     DELETE.
+  - MongoDB filters that every document passes (`{_id: {$exists: true}}`,
+    `{name: {$nin: []}}`) count as no filter, so `deleteMany` and
+    `updateMany` with them are refused. `$nor` with a real condition now
+    counts as a filter.
+  - Elasticsearch `_delete_by_query` and `_update_by_query` see through
+    `bool`, `constant_score`, `query_string: *` and the like, and through a
+    `?q=*` that replaces the body's query.
+  - A "block table" policy applies to every Redis key a command names (`MGET
+    a secret`), to the values a key scan returns, and to every Elasticsearch
+    index a request reaches: lists, patterns, `/_search`, escaped names, and
+    names inside `_bulk`, `_mget`, `_msearch`, `_aliases` and `_sql` bodies.
+  - A `_bulk` body that deletes counts as a DELETE.
+- Elasticsearch: `POST /_query` (ES|QL) runs.
+- Cassandra: a batch or an INSERT run with a backup says that it is not
+  backed up.
 - Safe mode (read-only connections) on PostgreSQL, CockroachDB, MySQL,
   MariaDB and SQLite opens the connection in the database's own read-only
   mode, so a function that writes (`SELECT purge_orders()`) fails too. A

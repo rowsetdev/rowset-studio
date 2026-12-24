@@ -147,10 +147,20 @@ func cassandraBackupSelectList(plan backupTarget, info sqlguard.Info, primaryKey
 
 func (s *Server) cassandraCaptureBackup(ctx context.Context, identity domain.Identity, connection domain.Connection, info sqlguard.Info, target engine.Connection, keyspace, statement string) Annotations {
 	plan, ok := cassandraBackupTargetOf(info)
-	if !ok || s.vault == nil {
+	skipped := func(reason string) Annotations { return Annotations{"backupSkipped": reason} }
+	if s.vault == nil {
 		return nil
 	}
-	skipped := func(reason string) Annotations { return Annotations{"backupSkipped": reason} }
+	if !ok {
+		tokens, _ := sqlguard.LexDialect(sqlguard.DialectGeneric, info.Raw)
+		switch {
+		case len(tokens) > 0 && tokens[0].Lower == "begin":
+			return skipped("a BEGIN BATCH is not backed up; run its statements one by one to keep a backup")
+		case info.Command == sqlguard.Insert:
+			return skipped("an INSERT is not backed up; in Cassandra it replaces a row that has the same key")
+		}
+		return nil
+	}
 	ks := plan.schema
 	if ks == "" {
 		ks = keyspace

@@ -3,6 +3,9 @@ package api
 import (
 	"context"
 	"net/http"
+	"regexp"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/rowsetdev/rowset-studio/rowset-core/internal/domain"
@@ -21,6 +24,44 @@ import (
 // per-table custom policies (deny_table, deny_schema) still match it.
 func nosqlStatement(kind sqlguard.Kind, database, object string, hasWhere bool) sqlguard.Info {
 	return sqlguard.Info{Kind: kind, Tables: []sqlguard.TableRef{{Schema: database, Name: object}}, HasWhere: hasWhere}
+}
+
+// nosqlObjects is nosqlStatement for an operation on several keys or
+// indices, each addressed as its own table.
+func nosqlObjects(kind sqlguard.Kind, database string, objects []string, hasWhere bool) sqlguard.Info {
+	info := sqlguard.Info{Kind: kind, HasWhere: hasWhere}
+	for _, object := range objects {
+		info.Tables = append(info.Tables, sqlguard.TableRef{Schema: database, Name: object})
+	}
+	return info
+}
+
+// policyObjects names, next to a pattern such as orders-*, the objects of
+// custom policies the pattern reaches, so a policy on orders-2026 also
+// applies to a request on orders-* or *.
+func (s *Server) policyObjects(r *http.Request, identity domain.Identity, info sqlguard.Info) (sqlguard.Info, error) {
+	var items []domain.CustomPolicy
+	for _, table := range slices.Clone(info.Tables) {
+		if !strings.Contains(table.Name, "*") {
+			continue
+		}
+		if items == nil {
+			var err error
+			if items, err = s.store.ListCustomPolicies(r.Context(), identity.OrgID); err != nil {
+				return info, err
+			}
+		}
+		pattern, err := regexp.Compile("(?is)^" + strings.ReplaceAll(regexp.QuoteMeta(table.Name), `\*`, ".*") + "$")
+		if err != nil {
+			return info, err
+		}
+		for _, item := range items {
+			if name := strings.TrimSpace(item.Config); name != "" && pattern.MatchString(name) {
+				info.Tables = append(info.Tables, sqlguard.TableRef{Schema: table.Schema, Name: name})
+			}
+		}
+	}
+	return info, nil
 }
 
 // nosqlPolicyAllowed evaluates a synthetic INSERT/UPDATE/DELETE
@@ -45,6 +86,12 @@ func (s *Server) nosqlPolicyAllowed(w http.ResponseWriter, r *http.Request, conn
 		return 0, false
 	}
 	decision := policy.Evaluate(policy.Input{Statement: info, Role: role.Name, ReadOnly: role.ReadOnly || connection.ReadOnly, Environment: connection.Environment, Disabled: disabled, Enabled: enabled})
+	if slices.Contains(elasticsearchEngines.engines, connection.Engine) || info.Kind == sqlguard.Delete {
+		if info, err = s.policyObjects(r, identity, info); err != nil {
+			writeError(w, 500, "INTERNAL", "policies unavailable")
+			return 0, false
+		}
+	}
 	decision, _, err = s.applyCustomPolicies(r, identity, connection, info, false, decision, 0)
 	if err != nil {
 		writeError(w, 500, "INTERNAL", "policies unavailable")
@@ -76,6 +123,12 @@ func (s *Server) nosqlReadGuard(w http.ResponseWriter, r *http.Request, connecti
 		return 0, 0, false
 	}
 	decision := policy.Evaluate(policy.Input{Statement: info, Role: role.Name, ReadOnly: role.ReadOnly || connection.ReadOnly, Environment: connection.Environment, Disabled: disabled, Enabled: enabled})
+	if slices.Contains(elasticsearchEngines.engines, connection.Engine) {
+		if info, err = s.policyObjects(r, identity, info); err != nil {
+			writeError(w, 500, "INTERNAL", "policies unavailable")
+			return 0, 0, false
+		}
+	}
 	decision, limit, err = s.applyCustomPolicies(r, identity, connection, info, false, decision, limit)
 	if err != nil {
 		writeError(w, 500, "INTERNAL", "policies unavailable")

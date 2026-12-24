@@ -8,8 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"go.mongodb.org/mongo-driver/v2/bson"
-
 	"github.com/rowsetdev/rowset-studio/rowset-core/internal/engine"
 	sqlguard "github.com/rowsetdev/rowset-studio/rowset-core/sqlguard"
 )
@@ -420,40 +418,4 @@ func (s *Server) mongoDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	s.recordActivity(r, connection.ID, string(raw), "success", deleted, duration, "", "", auditMeta{decision: "allow"})
 	writeJSON(w, 200, backupAnnotations.addTo(map[string]any{"deletedCount": deleted, "durationMs": duration}))
-}
-
-// A literal WHERE TRUE is deliberately rejected by the SQL policy parser.
-// Count field predicates and conservative logical combinations instead of
-// treating every nonempty MongoDB filter (e.g. {$or:[{}]}) as restrictive.
-func mongoFilterHasPredicate(filter bson.D) bool {
-	for _, entry := range filter {
-		if !strings.HasPrefix(entry.Key, "$") {
-			return true
-		}
-		clauses, ok := entry.Value.(bson.A)
-		if !ok || len(clauses) == 0 {
-			continue
-		}
-		switch entry.Key {
-		case "$and":
-			for _, clause := range clauses {
-				if doc, ok := clause.(bson.D); ok && mongoFilterHasPredicate(doc) {
-					return true
-				}
-			}
-		case "$or":
-			all := true
-			for _, clause := range clauses {
-				doc, ok := clause.(bson.D)
-				if !ok || !mongoFilterHasPredicate(doc) {
-					all = false
-					break
-				}
-			}
-			if all {
-				return true
-			}
-		}
-	}
-	return false
 }

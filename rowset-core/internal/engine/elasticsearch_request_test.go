@@ -21,6 +21,7 @@ func TestParseElasticsearchRequest(t *testing.T) {
 		{method: "POST", path: "/orders/_search", kind: sqlguard.Select, index: "orders"},
 		{method: "POST", path: "/_search/scroll", kind: sqlguard.Select},
 		{method: "POST", path: "/_sql?format=txt", kind: sqlguard.Select},
+		{method: "POST", path: "/_query?format=txt", body: `{"query":"FROM orders | LIMIT 5"}`, kind: sqlguard.Select},
 		{method: "PUT", path: "/orders", kind: sqlguard.DDL, index: "orders"},
 		{method: "DELETE", path: "/orders", kind: sqlguard.DDL, index: "orders", drop: true},
 		{method: "PUT", path: "/orders/_mapping", kind: sqlguard.DDL, index: "orders"},

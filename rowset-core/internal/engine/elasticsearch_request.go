@@ -31,6 +31,9 @@ type ElasticsearchRequest struct {
 	DocID    string
 	HasWhere bool
 	IsDrop   bool // deleting an index or template, gated like DROP
+	// Names are the indices, aliases and patterns the request reaches, from
+	// its path, its query string and its body ("*" when it reaches all).
+	Names []string
 	// Search is set for a search whose size the read limit caps.
 	Search bool
 }
@@ -40,7 +43,7 @@ var elasticsearchPostReads = map[string]bool{
 	"_search": true, "_msearch": true, "_count": true, "_mget": true, "_validate": true,
 	"_explain": true, "_field_caps": true, "_termvectors": true, "_mtermvectors": true,
 	"_rank_eval": true, "_search_shards": true, "_analyze": true, "_sql": true,
-	"_render": true, "_pit": true, "_eql": true, "_esql": true, "_refresh": true,
+	"_render": true, "_pit": true, "_eql": true, "_esql": true, "_query": true, "_refresh": true,
 }
 
 // Index-level changes to an index's definition, gated like ALTER.
@@ -55,6 +58,14 @@ var elasticsearchIndexAlters = map[string]bool{
 // _license, …) is refused for writes; Rowset is a data tool, not a console
 // for the cluster's configuration.
 func ParseElasticsearchRequest(method, target string, body []byte) (ElasticsearchRequest, error) {
+	request, err := classifyElasticsearchRequest(method, target, body)
+	if err == nil {
+		request.Names = elasticsearchNames(request)
+	}
+	return request, err
+}
+
+func classifyElasticsearchRequest(method, target string, body []byte) (ElasticsearchRequest, error) {
 	request := ElasticsearchRequest{Method: strings.ToUpper(strings.TrimSpace(method)), Body: body}
 	switch request.Method {
 	case http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodDelete:
@@ -73,6 +84,9 @@ func ParseElasticsearchRequest(method, target string, body []byte) (Elasticsearc
 	if strings.Contains("/"+unescaped+"/", "/../") || strings.Contains("/"+unescaped+"/", "/./") {
 		return request, errors.New("the path may not contain . or .. segments")
 	}
+	if strings.HasPrefix(unescaped, "_") != strings.HasPrefix(path, "_") {
+		return request, errors.New("write the first part of the path without escapes")
+	}
 	request.Path, request.Query = strings.TrimRight(path, "/"), query
 	segments := strings.Split(request.Path, "/")
 	if request.Path == "" {
@@ -89,7 +103,9 @@ func ParseElasticsearchRequest(method, target string, body []byte) (Elasticsearc
 	if strings.HasPrefix(segments[0], "_") {
 		return classifyElasticsearchCluster(request, segments, read)
 	}
-	request.Index = segments[0]
+	if request.Index, err = url.PathUnescape(segments[0]); err != nil {
+		return request, fmt.Errorf("path: %w", err)
+	}
 	if len(segments) == 1 {
 		switch request.Method {
 		case http.MethodGet, http.MethodHead:
@@ -125,11 +141,11 @@ func ParseElasticsearchRequest(method, target string, body []byte) (Elasticsearc
 	case endpoint == "_update" && request.Method == http.MethodPost && len(segments) == 3:
 		request.Kind, request.DocID, request.HasWhere = sqlguard.Update, segments[2], true
 	case endpoint == "_delete_by_query" && request.Method == http.MethodPost:
-		request.Kind, request.HasWhere = sqlguard.Delete, elasticsearchQueryNarrows(body)
+		request.Kind, request.HasWhere = sqlguard.Delete, elasticsearchRequestNarrows(query, body)
 	case endpoint == "_update_by_query" && request.Method == http.MethodPost:
-		request.Kind, request.HasWhere = sqlguard.Update, elasticsearchQueryNarrows(body)
+		request.Kind, request.HasWhere = sqlguard.Update, elasticsearchRequestNarrows(query, body)
 	case endpoint == "_bulk" && request.Method != http.MethodDelete:
-		request.Kind, request.HasWhere = sqlguard.Update, true
+		request.Kind, request.HasWhere = elasticsearchBulkKind(body), true
 	case elasticsearchPostReads[endpoint] && request.Method == http.MethodPost:
 		request.Kind = sqlguard.Select
 		request.Search = endpoint == "_search"
@@ -153,7 +169,7 @@ func classifyElasticsearchCluster(request ElasticsearchRequest, segments []strin
 		request.Kind = sqlguard.Select
 		request.Search = endpoint == "_search" && len(segments) == 1
 	case endpoint == "_bulk" && request.Method != http.MethodDelete:
-		request.Kind, request.HasWhere = sqlguard.Update, true
+		request.Kind, request.HasWhere = elasticsearchBulkKind(request.Body), true
 	case endpoint == "_aliases" && request.Method == http.MethodPost:
 		request.Kind = sqlguard.DDL
 	case (endpoint == "_index_template" || endpoint == "_component_template") && len(segments) == 2:
@@ -167,20 +183,6 @@ func classifyElasticsearchCluster(request ElasticsearchRequest, segments []strin
 		return request, fmt.Errorf("%s /%s is a cluster administration request; Rowset runs reads, document and index requests", request.Method, request.Path)
 	}
 	return request, nil
-}
-
-// elasticsearchQueryNarrows reports whether a _delete_by_query or
-// _update_by_query body has a query that selects less than every document:
-// none, {} and match_all are the WHERE-less form.
-func elasticsearchQueryNarrows(body []byte) bool {
-	var parsed struct {
-		Query map[string]json.RawMessage `json:"query"`
-	}
-	if json.Unmarshal(body, &parsed) != nil || len(parsed.Query) == 0 {
-		return false
-	}
-	_, all := parsed.Query["match_all"]
-	return !(all && len(parsed.Query) == 1)
 }
 
 // elasticsearchResponseLimit caps what a request returns into the editor.

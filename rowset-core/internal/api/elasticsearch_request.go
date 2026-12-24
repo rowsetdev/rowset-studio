@@ -50,9 +50,9 @@ func (s *Server) elasticsearchRequest(w http.ResponseWriter, r *http.Request) {
 	if database == "" {
 		database = "elasticsearch"
 	}
-	object := request.Index
-	if object == "" {
-		object = "_cluster"
+	objects := request.Names
+	if len(objects) == 0 {
+		objects = []string{"_cluster"}
 	}
 	statement := request.Method + " /" + request.Path
 	if request.Query != "" {
@@ -61,7 +61,7 @@ func (s *Server) elasticsearchRequest(w http.ResponseWriter, r *http.Request) {
 	if len(body) > 0 {
 		statement += "\n" + string(body)
 	}
-	info := nosqlStatement(request.Kind, database, object, request.HasWhere)
+	info := nosqlObjects(request.Kind, database, objects, request.HasWhere)
 	info.IsDrop = request.IsDrop
 	if request.Kind == sqlguard.Select {
 		limit, timeout, allowed := s.nosqlReadGuard(w, r, connection, info, statement)

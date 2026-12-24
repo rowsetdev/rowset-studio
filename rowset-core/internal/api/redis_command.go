@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/rowsetdev/rowset-studio/rowset-core/internal/domain"
@@ -41,9 +40,9 @@ func (s *Server) redisCommand(w http.ResponseWriter, r *http.Request) {
 	if database == "" {
 		database = connection.Database
 	}
-	object := strings.Join(keys, " ")
-	if object == "" {
-		object = "*"
+	objects := keys
+	if len(objects) == 0 {
+		objects = []string{"*"}
 	}
 	raw, _ := json.Marshal(input)
 	limit := 10000
@@ -52,7 +51,7 @@ func (s *Server) redisCommand(w http.ResponseWriter, r *http.Request) {
 		annotated Annotations
 	)
 	if class == engine.RedisRead {
-		policyLimit, timeout, allowed := s.nosqlReadGuard(w, r, connection, nosqlStatement(sqlguard.Select, database, object, len(keys) > 0), string(raw))
+		policyLimit, timeout, allowed := s.nosqlReadGuard(w, r, connection, nosqlObjects(sqlguard.Select, database, objects, len(keys) > 0), string(raw))
 		if !allowed {
 			return
 		}
@@ -70,7 +69,7 @@ func (s *Server) redisCommand(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	kind := map[engine.RedisCommandClass]sqlguard.Kind{engine.RedisWrite: sqlguard.Update, engine.RedisDelete: sqlguard.Delete, engine.RedisFlush: sqlguard.Delete}[class]
-	info := nosqlStatement(kind, database, object, class != engine.RedisFlush)
+	info := nosqlObjects(kind, database, objects, class != engine.RedisFlush)
 	target, ctx, cancel, run := s.nosqlWriteGuard(w, r, connection, database, info, string(raw))
 	if !run {
 		return

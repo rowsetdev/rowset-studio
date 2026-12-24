@@ -36,7 +36,7 @@ func (s *Server) elasticsearchSearch(w http.ResponseWriter, r *http.Request) {
 		database = "elasticsearch"
 	}
 	hasQuery := len(input.Query) > 0 && strings.TrimSpace(string(input.Query)) != "{}" || len(input.SearchAfter) > 0 || len(input.Aggs) > 0
-	info := nosqlStatement(sqlguard.Select, database, input.Index, hasQuery)
+	info := nosqlObjects(sqlguard.Select, database, engine.ElasticsearchNames(input.Index, input.Query, input.Aggs), hasQuery)
 	raw, _ := json.Marshal(input)
 	limit, timeout, allowed := s.nosqlReadGuard(w, r, connection, info, string(raw))
 	if !allowed {
@@ -83,7 +83,7 @@ func (s *Server) elasticsearchIndex(w http.ResponseWriter, r *http.Request) {
 		database = "elasticsearch"
 	}
 	// Always targets exactly one document by id, index or replace.
-	info := nosqlStatement(sqlguard.Update, database, input.Index, true)
+	info := nosqlObjects(sqlguard.Update, database, engine.ElasticsearchNames(input.Index), true)
 	raw, _ := json.Marshal(input)
 	target, ctx, cancel, run := s.nosqlWriteGuard(w, r, connection, database, info, string(raw))
 	if !run {
@@ -131,7 +131,7 @@ func (s *Server) elasticsearchBulkIndex(w http.ResponseWriter, r *http.Request) 
 	if database == "" {
 		database = "elasticsearch"
 	}
-	info := nosqlStatement(sqlguard.Insert, database, input.Index, false)
+	info := nosqlObjects(sqlguard.Insert, database, engine.ElasticsearchNames(input.Index), false)
 	raw, _ := json.Marshal(input)
 	target, ctx, cancel, run := s.nosqlWriteGuard(w, r, connection, database, info, string(raw))
 	if !run {
@@ -173,7 +173,7 @@ func (s *Server) elasticsearchUpdate(w http.ResponseWriter, r *http.Request) {
 		database = "elasticsearch"
 	}
 	// Always targets exactly one document by id.
-	info := nosqlStatement(sqlguard.Update, database, input.Index, true)
+	info := nosqlObjects(sqlguard.Update, database, engine.ElasticsearchNames(input.Index), true)
 	raw, _ := json.Marshal(input)
 	target, ctx, cancel, run := s.nosqlWriteGuard(w, r, connection, database, info, string(raw))
 	if !run {
@@ -220,7 +220,7 @@ func (s *Server) elasticsearchDelete(w http.ResponseWriter, r *http.Request) {
 		database = "elasticsearch"
 	}
 	// Always targets exactly one document by id.
-	info := nosqlStatement(sqlguard.Delete, database, input.Index, true)
+	info := nosqlObjects(sqlguard.Delete, database, engine.ElasticsearchNames(input.Index), true)
 	raw, _ := json.Marshal(input)
 	target, ctx, cancel, run := s.nosqlWriteGuard(w, r, connection, database, info, string(raw))
 	if !run {

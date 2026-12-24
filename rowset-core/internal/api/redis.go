@@ -2,12 +2,13 @@ package api
 
 import (
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"strings"
 	"time"
 
+	"github.com/rowsetdev/rowset-studio/rowset-core/internal/domain"
 	"github.com/rowsetdev/rowset-studio/rowset-core/internal/engine"
+	"github.com/rowsetdev/rowset-studio/rowset-core/internal/policy"
 	sqlguard "github.com/rowsetdev/rowset-studio/rowset-core/sqlguard"
 )
 
@@ -60,9 +61,10 @@ func (s *Server) redisScan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.recordActivity(r, connection.ID, string(raw), "success", int64(len(page.Entries)), duration, "", "", auditMeta{decision: "allow"})
-	entries := page.Entries
-	if entries == nil {
-		entries = []engine.RedisEntry{}
+	entries, err := s.redisAllowedEntries(r, connection, database, page.Entries)
+	if err != nil {
+		writeError(w, 500, "INTERNAL", "policies unavailable")
+		return
 	}
 	writeJSON(w, 200, map[string]any{"entries": entries, "cursor": page.Cursor, "truncated": page.Truncated, "durationMs": duration, "limit": input.Limit})
 }
@@ -141,7 +143,11 @@ func (s *Server) redisBulkWrite(w http.ResponseWriter, r *http.Request) {
 		database = connection.Database
 	}
 	// Classified the same way one write is: a named key, always scoped.
-	info := nosqlStatement(sqlguard.Update, database, fmt.Sprintf("%d keys", len(input.Writes)), true)
+	keys := make([]string, len(input.Writes))
+	for index, write := range input.Writes {
+		keys[index] = write.Key
+	}
+	info := nosqlObjects(sqlguard.Update, database, keys, true)
 	raw, _ := json.Marshal(input)
 	target, ctx, cancel, run := s.nosqlWriteGuard(w, r, connection, database, info, string(raw))
 	if !run {
@@ -205,4 +211,32 @@ func (s *Server) redisDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	s.recordActivity(r, connection.ID, string(raw), "success", deleted, duration, "", "", auditMeta{decision: "allow"})
 	writeJSON(w, 200, backupAnnotations.addTo(map[string]any{"deletedCount": deleted, "durationMs": duration}))
+}
+
+// redisAllowedEntries leaves out the keys a custom policy blocks: a scan
+// returns values too, and a pattern does not name the keys it finds.
+func (s *Server) redisAllowedEntries(r *http.Request, connection domain.Connection, database string, entries []engine.RedisEntry) ([]engine.RedisEntry, error) {
+	identity := identityFromContext(r.Context())
+	items, err := s.store.ListCustomPolicies(r.Context(), identity.OrgID)
+	if err != nil {
+		return nil, err
+	}
+	named := map[string]bool{}
+	for _, item := range items {
+		named[strings.ToLower(strings.TrimSpace(item.Config))] = true
+	}
+	allowed := make([]engine.RedisEntry, 0, len(entries))
+	for _, entry := range entries {
+		if named[strings.ToLower(entry.Key)] {
+			decision, _, err := s.applyCustomPolicies(r, identity, connection, nosqlStatement(sqlguard.Select, database, entry.Key, true), false, policy.Decision{Effect: policy.Allow}, 0)
+			if err != nil {
+				return nil, err
+			}
+			if decision.Effect != policy.Allow {
+				continue
+			}
+		}
+		allowed = append(allowed, entry)
+	}
+	return allowed, nil
 }

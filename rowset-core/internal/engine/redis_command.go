@@ -97,7 +97,7 @@ func ClassifyRedisCommand(args []string) (RedisCommandClass, []string, error) {
 		for index := 1; index < len(args); index += 2 {
 			keys = append(keys, args[index])
 		}
-	case class == RedisDelete || verb == "MGET" || verb == "EXISTS" || verb == "SINTER" || verb == "SUNION" || verb == "SDIFF":
+	case class == RedisDelete || verb == "MGET" || verb == "EXISTS" || verb == "SINTER" || verb == "SUNION" || verb == "SDIFF" || verb == "PFCOUNT":
 		keys = append(keys, args[1:]...)
 	case verb == "RENAME" || verb == "RENAMENX" || verb == "COPY":
 		if len(args) < 3 {
