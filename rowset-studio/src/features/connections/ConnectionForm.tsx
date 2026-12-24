@@ -3,9 +3,9 @@ import { Button, ErrorText, Field, Input, Modal, SecondaryButton, Select, Textar
 import { useInstance } from "../../lib/instance";
 import { ApiError } from "../../lib/api";
 import { Connection, ConnectionInput, Engine, TestResult, TlsMode, discoverSSHHostKey, testConnectionDraft } from "./api";
-import { useCreateConnection, useUpdateConnection } from "./useConnections";
+import { useCreateConnection, useDuplicateConnection, useUpdateConnection } from "./useConnections";
 import { useActiveExtensions } from "../../app/extensions";
-import { parseConnectionURL } from "./connectionURL";
+import { isSRVHost, parseConnectionURL } from "./connectionURL";
 
 const DEFAULT_PORT: Record<Engine, number> = {
   postgres: 5432,
@@ -27,9 +27,12 @@ const DEFAULT_DATABASE: Record<Engine, string> = {
 
 export default function ConnectionForm({
   connection,
+  duplicate = false,
   onClose,
 }: {
   connection?: Connection;
+  // Start a new connection from this one instead of editing it.
+  duplicate?: boolean;
   onClose: () => void;
 }) {
   const { data: instance } = useInstance();
@@ -38,12 +41,13 @@ export default function ConnectionForm({
   const [connectionURL, setConnectionURL] = useState("");
   const create = useCreateConnection();
   const update = useUpdateConnection();
-  const editing = Boolean(connection);
+  const copy = useDuplicateConnection();
+  const editing = Boolean(connection) && !duplicate;
   const [form, setForm] = useState<ConnectionInput>(
     connection
       ? {
-          name: connection.name,
-          alias: connection.alias,
+          name: duplicate ? `${connection.name} copy` : connection.name,
+          alias: duplicate ? toAlias(`${connection.name} copy`) : connection.alias,
           engine: (connection.engine as string) === "mssql" ? "sqlserver" : connection.engine,
           host: connection.host,
           port: connection.port,
@@ -59,7 +63,7 @@ export default function ConnectionForm({
           readOnly: connection.readOnly,
           cassandraConsistency: connection.cassandraConsistency || "QUORUM",
           cassandraPageSize: connection.cassandraPageSize || 1000,
-          nodes: connection.nodes.map(({ id, name, host, port }) => ({ id, name, host, port })),
+          nodes: connection.nodes.map(({ id, name, host, port }) => ({ id: duplicate ? undefined : id, name, host, port })),
           sshHost: connection.sshHost ?? "",
           sshPort: connection.sshPort || 22,
           sshUser: connection.sshUser ?? "",
@@ -102,7 +106,7 @@ export default function ConnectionForm({
   // server does not ask for one either - whether credentials are needed is
   // the database's answer, given when the connection is tested.
   const optionalUsername = fileEngine || form.engine === "clickhouse" || form.engine === "mongodb" || form.engine === "redis" || form.engine === "valkey" || form.engine === "cassandra" || form.engine === "elasticsearch";
-  const pending = create.isPending || update.isPending;
+  const pending = create.isPending || copy.isPending || update.isPending;
   const [sshEnabled, setSshEnabled] = useState(Boolean(connection?.sshHost));
   const [haEnabled, setHaEnabled] = useState(Boolean(connection && connection.nodes.length > 1));
   const [hostKeyState, setHostKeyState] = useState<{ status: "" | "fetching" | "found" | "error"; fingerprint?: string; message?: string }>({ status: "" });
@@ -177,7 +181,8 @@ export default function ConnectionForm({
     e.preventDefault();
     setError("");
     try {
-      if (connection) await update.mutateAsync({ id: connection.id, input: input() });
+      if (connection && duplicate) await copy.mutateAsync({ id: connection.id, input: input() });
+      else if (connection) await update.mutateAsync({ id: connection.id, input: input() });
       else await create.mutateAsync(input());
       onClose();
     } catch (err) {
@@ -191,7 +196,7 @@ export default function ConnectionForm({
 
   return (
     <Modal
-      title={editing ? "Edit connection" : "New connection"}
+      title={editing ? "Edit connection" : duplicate ? "Duplicate connection" : "New connection"}
       onClose={onClose}
       closeOnBackdrop={false}
       size="xl"
@@ -211,7 +216,7 @@ export default function ConnectionForm({
       </>}
     >
       <form id="connection-form" ref={formRef} onSubmit={onSubmit} className="space-y-3">
-        {!editing && <div className="flex items-end gap-2">
+        {!connection && <div className="flex items-end gap-2">
           <div className="flex-1"><Field label="Paste connection URL (optional)"><Input type="password" autoComplete="off" value={connectionURL} onChange={e => setConnectionURL(e.target.value)} placeholder="postgresql://user:password@host/database" /></Field></div>
           <SecondaryButton onClick={() => {
             try {
@@ -250,12 +255,12 @@ export default function ConnectionForm({
           {!fileEngine && <Field label="Connection username">
             <Input value={form.connectionUsername} onChange={(e) => set("connectionUsername", e.target.value)} required={!optionalUsername} />
           </Field>}
-          {!fileEngine && <Field label={editing ? "Password (leave blank to keep current)" : "Password"}>
+          {!fileEngine && <Field label={connection ? `Password (leave blank to ${duplicate ? "copy the stored one" : "keep current"})` : "Password"}>
             <Input
               type="password"
               value={form.password}
               onChange={(e) => set("password", e.target.value)}
-              placeholder={editing ? "••••••••" : undefined}
+              placeholder={connection ? "••••••••" : undefined}
             />
           </Field>}
           {!fileEngine && (() => {
@@ -271,7 +276,7 @@ export default function ConnectionForm({
                   <div className="space-y-1">
                     <div className="grid grid-cols-3 gap-2">
                       <Input className="col-span-2" value={first?.host ?? ""} placeholder="host" onChange={(e) => set("nodes", [{ ...first, name: first?.name ?? "node-1", host: e.target.value, port: first?.port ?? DEFAULT_PORT[form.engine] }])} required />
-                      <Input type="number" value={first?.port ?? DEFAULT_PORT[form.engine]} onChange={(e) => set("nodes", [{ ...first, name: first?.name ?? "node-1", host: first?.host ?? "", port: Number(e.target.value) }])} required />
+                      <Input type="number" disabled={isSRVHost(first?.host ?? "")} title={isSRVHost(first?.host ?? "") ? "DNS names the servers and their ports" : undefined} value={first?.port ?? DEFAULT_PORT[form.engine]} onChange={(e) => set("nodes", [{ ...first, name: first?.name ?? "node-1", host: first?.host ?? "", port: Number(e.target.value) }])} required />
                     </div>
                     <p className="text-[11px] text-slate-500">{firstStatus ? singleEndpoint ? firstStatus.health : `${firstStatus.health} · ${firstStatus.detectedRole}` : "Use Test connection to try it before saving."}</p>
                     {!singleEndpoint && (
@@ -450,7 +455,7 @@ export default function ConnectionForm({
           </div>
         </details>}
         {fileEngine && <p className="text-[12px] text-slate-500">Open an existing file on this computer. SQLite and DuckDB do not use network credentials. DuckDB requires a build with DuckDB support.</p>}
-        {form.engine === "mongodb" && <p className="text-[12px] text-slate-500">Browse collections, find documents and run read-only aggregation pipelines using Extended JSON, with single-document insert/update/delete. Manual-commit transactions need a replica set or mongos — a standalone server rejects them with a clear error. SRV URLs are not supported yet. Leave the username blank for an unauthenticated local server.</p>}
+        {form.engine === "mongodb" && <p className="text-[12px] text-slate-500">Browse collections, find documents and run read-only aggregation pipelines using Extended JSON, with single-document insert/update/delete. Manual-commit transactions need a replica set or mongos — a standalone server rejects them with a clear error. For Atlas, paste its mongodb+srv:// URL above or enter mongodb+srv:// and the cluster name as the host. Leave the username blank for an unauthenticated local server.</p>}
         {form.engine === "cockroachdb" && <p className="text-[12px] text-slate-500">CockroachDB is queried through its PostgreSQL wire protocol; SQL, schema browsing and HA nodes all work the same way they do for PostgreSQL.</p>}
         {form.engine === "redis" && <p className="text-[12px] text-slate-500">Browse keys by pattern (string, hash, list, set, zset, stream). The Database field is a numeric index (0-15). String/hash key writes and delete are supported. Leave the username blank for an unauthenticated server.</p>}
         {form.engine === "valkey" && <p className="text-[12px] text-slate-500">Valkey speaks the same protocol as Redis, so it works the same way here: browse keys by pattern, the Database field is a numeric index (0-15), string/hash key writes and delete are supported. Leave the username blank for an unauthenticated server.</p>}

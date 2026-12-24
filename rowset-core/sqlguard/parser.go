@@ -304,6 +304,14 @@ func classifyStatement(dialect Dialect, statement string) (Info, error) {
 		// FETCH reads the next rows of an open cursor, so it is a read like
 		// any other: row limits and masking apply to what it returns.
 		info.Kind = Select
+	case "from", "summarize", "pivot", "pivot_wider", "unpivot", "pivot_longer":
+		// DuckDB reads with FROM t, SUMMARIZE t and PIVOT t, and ClickHouse
+		// takes FROM t SELECT too. Elsewhere none of these opens a statement.
+		info.Kind = Other
+		if dialect == DialectGeneric && !tokens[0].Quoted {
+			info.Kind = Select
+			classifyReadPrefix(&info)
+		}
 	case "pragma":
 		info.Kind = pragmaKind(tokens)
 	case "explain":
@@ -462,6 +470,10 @@ func selectCreatesSomething(info Info) bool {
 	}
 	for index, token := range info.Tokens {
 		if !token.keyword("into") || token.Depth != 0 || index+1 >= len(info.Tokens) {
+			continue
+		}
+		// DuckDB's UNPIVOT t ON a, b INTO NAME n VALUE v names result columns.
+		if info.Tokens[0].keyword("unpivot") && info.Tokens[index+1].keyword("name") {
 			continue
 		}
 		return !strings.HasPrefix(info.Tokens[index+1].Text, "@")
@@ -764,6 +776,43 @@ func wrapsAll(tokens []Token) bool {
 		}
 	}
 	return true
+}
+
+// classifyReadPrefix judges a statement that opens like a read by any write it
+// goes on into. A name behind a dot and a function call (replace(name, …)) are
+// not statements.
+func classifyReadPrefix(info *Info) {
+	for index, token := range info.Tokens {
+		if index == 0 || token.Quoted || info.Tokens[index-1].Text == "." || nextLower(info.Tokens, index) == "(" {
+			continue
+		}
+		if implicitStatementVerbs[token.Lower] {
+			classifyBlock(info)
+			return
+		}
+	}
+}
+
+// readsNamedTable reports SUMMARIZE t and PIVOT t, DuckDB's reads that name
+// their table without FROM, on their own or inside a subquery.
+func readsNamedTable(tokens []Token, index int) bool {
+	if tokens[index].Quoted || index+1 >= len(tokens) {
+		return false
+	}
+	switch tokens[index].Lower {
+	case "summarize", "pivot", "pivot_wider", "unpivot", "pivot_longer":
+	default:
+		return false
+	}
+	if index > 0 {
+		switch tokens[index-1].Lower {
+		case "(", "as", ";", "explain", "analyze":
+		default:
+			return false
+		}
+	}
+	next := tokens[index+1]
+	return next.Quoted || !reserved[next.Lower] && next.Lower != "select"
 }
 
 func classifyWith(tokens []Token) (Kind, Kind) {
@@ -1311,62 +1360,177 @@ func isIdent(ch byte) bool {
 	return ch == '_' || ch == '$' || ch >= 0x80 || ch >= 'a' && ch <= 'z' || ch >= 'A' && ch <= 'Z' || ch >= '0' && ch <= '9'
 }
 
+// fromClauseEnds are the words that end a FROM clause at its own depth; a
+// comma after one of them no longer separates tables.
+var fromClauseEnds = map[string]bool{
+	"select": true, "where": true, "prewhere": true, "group": true, "order": true, "limit": true, "offset": true, "fetch": true,
+	"union": true, "intersect": true, "except": true, "set": true, "values": true, "returning": true, "having": true,
+	"window": true, "qualify": true, "into": true, "for": true, "duplicate": true, "conflict": true, "option": true,
+	"settings": true, "format": true, "when": true, "connect": true, "start": true, "cluster": true, "distribute": true, "sort": true,
+}
+
+// subqueryStarts are the words that make a parenthesis in a FROM clause a
+// query of its own, whose tables are found by its own FROM.
+var subqueryStarts = map[string]bool{
+	"select": true, "with": true, "values": true, "from": true, "table": true, "insert": true, "update": true, "delete": true,
+	"summarize": true, "pivot": true, "pivot_wider": true, "unpivot": true, "pivot_longer": true, "describe": true, "show": true,
+}
+
+// writeModifiers stand between a write's verb and its table.
+var writeModifiers = map[string]bool{"low_priority": true, "high_priority": true, "delayed": true, "quick": true, "ignore": true}
+
 func extractTables(tokens []Token) []TableRef {
 	var tables []TableRef
 	seen := map[string]bool{}
-	for i := 0; i < len(tokens); i++ {
-		keyword := tokens[i].Lower
-		// PostgreSQL's TABLE t is SELECT * FROM t, so the statement's own
-		// first word names a table too.
-		isTable := keyword == "from" || keyword == "join" || keyword == "update" || keyword == "into" || keyword == "truncate" || (i == 0 && keyword == "table")
-		if keyword == "delete" && i+1 < len(tokens) && tokens[i+1].Lower == "from" {
-			continue
-		}
-		// ON DUPLICATE KEY UPDATE assigns columns of the row being inserted;
-		// it names no second table.
-		if keyword == "update" && i > 0 && tokens[i-1].keyword("key") {
-			continue
-		}
-		// INTO OUTFILE and INTO DUMPFILE name a file, not a table.
-		if keyword == "into" && i+1 < len(tokens) && (tokens[i+1].keyword("outfile") || tokens[i+1].keyword("dumpfile")) {
-			continue
-		}
-		if !isTable || keyword == "from" && insideFromTakingFunction(tokens, i) {
-			continue
-		}
-		j := i + 1
-		if j < len(tokens) && tokens[j].Lower == "table" && keyword != "table" {
-			j++
-		}
-		if j >= len(tokens) || tokens[j].Text == "(" || !tokens[j].Identifier {
-			continue
-		}
-		parts := []string{tokens[j].Lower}
-		j++
-		for j+1 < len(tokens) && tokens[j].Text == "." && tokens[j+1].Identifier {
-			parts = append(parts, tokens[j+1].Lower)
-			j += 2
-		}
-		ref := TableRef{Name: parts[len(parts)-1]}
-		if len(parts) > 1 {
-			ref.Schema = parts[len(parts)-2]
-		}
-		if j < len(tokens) && tokens[j].Lower == "as" {
-			j++
-		}
-		if j < len(tokens) && tokens[j].Identifier && !reserved[tokens[j].Lower] {
-			ref.Alias = tokens[j].Lower
-		}
+	add := func(ref TableRef) {
 		key := ref.Schema + "." + ref.Name + "." + ref.Alias
 		if !seen[key] {
 			seen[key] = true
 			tables = append(tables, ref)
 		}
 	}
+	for i := 0; i < len(tokens); i++ {
+		keyword, previous := tokens[i].Lower, ""
+		if i > 0 {
+			previous = tokens[i-1].Lower
+		}
+		list := false
+		switch keyword {
+		case "from":
+			// IS DISTINCT FROM compares two values.
+			if insideFromTakingFunction(tokens, i) || previous == "distinct" {
+				continue
+			}
+			list = true
+		case "using":
+			// DELETE FROM a USING b and MERGE INTO a USING b read b. JOIN b
+			// USING (id) names columns, and Cassandra's USING TIMESTAMP 100 and
+			// USING TTL 60 set a value.
+			if first := tokens[0].Lower; first != "delete" && first != "merge" && first != "with" {
+				continue
+			}
+			if next := nextLower(tokens, i); next == "(" && !usingOpensQuery(tokens, i) || next == "timestamp" || next == "ttl" {
+				continue
+			}
+			list = true
+		case "update":
+			// ON DUPLICATE KEY UPDATE assigns columns of the row being
+			// inserted; it names no second table.
+			if i > 0 && tokens[i-1].keyword("key") {
+				continue
+			}
+			list = true
+		case "into":
+			// INTO OUTFILE and INTO DUMPFILE name a file, not a table.
+			if i+1 < len(tokens) && (tokens[i+1].keyword("outfile") || tokens[i+1].keyword("dumpfile")) {
+				continue
+			}
+		case "join", "straight_join", "truncate":
+		case "table":
+			// PostgreSQL's TABLE t is SELECT * FROM t, alone or as a subquery.
+			switch previous {
+			case "", "(", "union", "all", "except", "intersect":
+			default:
+				continue
+			}
+		case "insert", "replace", "delete":
+			// INTO and FROM are optional on MySQL and SQL Server.
+			next := i + 1
+			for next < len(tokens) && writeModifiers[tokens[next].Lower] {
+				next++
+			}
+			if i > 0 && previous != ";" && previous != "begin" || next >= len(tokens) || tokens[next].reservedWord() || tokens[next].Text == "(" {
+				continue
+			}
+		default:
+			if !readsNamedTable(tokens, i) {
+				continue
+			}
+		}
+		collectTables(tokens, i+1, list, add)
+	}
 	return tables
 }
 
-var reserved = map[string]bool{"from": true, "into": true, "outfile": true, "dumpfile": true, "where": true, "join": true, "left": true, "right": true, "full": true, "inner": true, "outer": true, "cross": true, "on": true, "group": true, "order": true, "limit": true, "offset": true, "fetch": true, "returning": true, "union": true, "intersect": true, "except": true, "set": true, "values": true, "using": true, "with": true, "use": true, "force": true, "ignore": true, "window": true, "qualify": true, "for": true, "having": true}
+// usingOpensQuery reports USING ( SELECT …: a source query, not a column list.
+func usingOpensQuery(tokens []Token, at int) bool {
+	return at+2 < len(tokens) && !tokens[at+2].Quoted && subqueryStarts[tokens[at+2].Lower]
+}
+
+// collectTables adds the table named at tokens[at] and, for a list, the ones
+// after each comma up to the end of the clause: FROM a, b reads b as well.
+// Parentheses that only group tables, FROM (a JOIN b), are looked into. JOIN
+// names its table itself, so joined tables are left to extractTables.
+func collectTables(tokens []Token, at int, list bool, add func(TableRef)) {
+	if at >= len(tokens) {
+		return
+	}
+	depth := tokens[at].Depth
+	for j := at; ; j++ {
+		for j < len(tokens) && !tokens[j].Quoted && (tokens[j].Lower == "table" || writeModifiers[tokens[j].Lower]) && j+1 < len(tokens) && tokens[j+1].Identifier {
+			j++
+		}
+		// ONLY t and LATERAL f() put a word before the name. A table called
+		// "only" would be followed by a clause, a comma or nothing.
+		if j+1 < len(tokens) && (tokens[j].keyword("only") || tokens[j].keyword("lateral")) && (tokens[j+1].Text == "(" || tokens[j+1].Identifier && !tokens[j+1].reservedWord() && tokens[j+1].Lower != "as") {
+			j++
+		}
+		// UPDATE TOP (5) t
+		if j+1 < len(tokens) && tokens[j].keyword("top") && tokens[j+1].Text == "(" {
+			for j += 2; j < len(tokens) && tokens[j].Depth > depth; j++ {
+			}
+			j++
+		}
+		if j >= len(tokens) {
+			return
+		}
+		if tokens[j].Text == "(" {
+			if j+1 < len(tokens) && (tokens[j+1].Quoted || !subqueryStarts[tokens[j+1].Lower]) {
+				collectTables(tokens, j+1, true, add)
+			}
+		} else if tokens[j].Identifier {
+			j = addTable(tokens, j, add)
+		}
+		if !list {
+			return
+		}
+		for j < len(tokens) && (tokens[j].Text != "," || tokens[j].Depth != depth) {
+			if tokens[j].Depth < depth || tokens[j].Depth == depth && (tokens[j].Text == ";" || !tokens[j].Quoted && fromClauseEnds[tokens[j].Lower]) {
+				return
+			}
+			j++
+		}
+		if j >= len(tokens) {
+			return
+		}
+	}
+}
+
+// addTable reads schema.name [AS] alias at tokens[at] and returns the index
+// of the last token it is sure about.
+func addTable(tokens []Token, at int, add func(TableRef)) int {
+	parts := []string{tokens[at].Lower}
+	j := at + 1
+	for j+1 < len(tokens) && tokens[j].Text == "." && tokens[j+1].Identifier {
+		parts = append(parts, tokens[j+1].Lower)
+		j += 2
+	}
+	last := j - 1
+	ref := TableRef{Name: parts[len(parts)-1]}
+	if len(parts) > 1 {
+		ref.Schema = parts[len(parts)-2]
+	}
+	if j < len(tokens) && tokens[j].Lower == "as" {
+		j++
+	}
+	if j < len(tokens) && tokens[j].Identifier && !reserved[tokens[j].Lower] && !tokens[j].keyword("select") {
+		ref.Alias = tokens[j].Lower
+	}
+	add(ref)
+	return last + 1
+}
+
+var reserved = map[string]bool{"from": true, "into": true, "outfile": true, "dumpfile": true, "where": true, "join": true, "straight_join": true, "left": true, "right": true, "full": true, "inner": true, "outer": true, "cross": true, "on": true, "group": true, "order": true, "limit": true, "offset": true, "fetch": true, "returning": true, "union": true, "intersect": true, "except": true, "set": true, "values": true, "using": true, "with": true, "use": true, "force": true, "ignore": true, "window": true, "qualify": true, "for": true, "having": true}
 
 // readPragmas are the SQLite and DuckDB pragmas that take an argument and
 // still only read: PRAGMA table_info(orders) describes a table.

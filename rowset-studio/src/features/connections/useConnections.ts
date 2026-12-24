@@ -4,6 +4,7 @@ import {
   createConnection,
   createDataset,
   deleteConnection,
+  duplicateConnection,
   listConnections,
   testConnection,
   updateConnection,
@@ -35,6 +36,14 @@ export function useUpdateConnection() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ id, input }: { id: string; input: ConnectionInput }) => updateConnection(id, input),
+    onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
+  });
+}
+
+export function useDuplicateConnection() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, input }: { id: string; input: ConnectionInput }) => duplicateConnection(id, input),
     onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
   });
 }

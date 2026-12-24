@@ -8,6 +8,7 @@ import { dismissesMenu } from "../../components/menuDismiss";
 import { useMenuPortalStyle } from "../../components/menuPortal";
 import { useConnections } from "../connections/useConnections";
 import type { Connection } from "../connections/api";
+import { connectionAddress } from "../connections/connectionURL";
 import { listDatabases } from "./api";
 import { useEngineCapabilities } from "../../lib/instance";
 import NoSqlWriteDialog from "./NoSqlWriteDialog";
@@ -22,7 +23,7 @@ function connectionOptions(connections: Connection[]) {
   }
   return connections.map((c) => {
     const dup = (nameCounts.get(c.name.trim().toLowerCase()) ?? 0) > 1;
-    const address = c.engine === "sqlite" || c.engine === "duckdb" ? c.database : `${c.host}:${c.port}/${c.database}`;
+    const address = connectionAddress(c);
     return { value: c.id, label: dup ? `${c.name} (${address})` : c.name, hint: c.engine };
   });
 }

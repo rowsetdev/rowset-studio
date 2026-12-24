@@ -44,7 +44,7 @@ encrypted in a local SQLite database.
 | SQLite | Absolute path to an existing file | SQL, transactions, schema, keys, indexes, DDL, CSV import/export, JSON export |
 | DuckDB | Absolute path to an existing file; DuckDB-enabled build | SQL, transactions, tables/views, DDL, CSV import/export, JSON and Parquet export |
 | <img src="../rowset-studio/src/assets/engines/clickhouse.svg" height="18" valign="middle"> ClickHouse | Native TCP: 9440 with TLS, 9000 without | SQL, databases, tables/views, DDL, CSV/JSON export, estimated plans |
-| <img src="../rowset-studio/src/assets/engines/mongodb.svg" height="18" valign="middle"> MongoDB | Host/port, SSH tunnel; `authSource=admin` | Compass-style filter/project/sort/skip/limit query bar synced with `db.collection.find()`, `db.collection.aggregate([...])` read-only pipelines, document insert/update/delete with row backups, manual-commit transactions (replica set or mongos required), whole-collection JSON/CSV export and a sampled Schema tab (field types and presence) from the schema browser |
+| <img src="../rowset-studio/src/assets/engines/mongodb.svg" height="18" valign="middle"> MongoDB | Host/port or a `mongodb+srv://` address (MongoDB Atlas), SSH tunnel; `authSource=admin` | Compass-style filter/project/sort/skip/limit query bar synced with `db.collection.find()`, `db.collection.aggregate([...])` read-only pipelines, document insert/update/delete with row backups, manual-commit transactions (replica set or mongos required), whole-collection JSON/CSV export and a sampled Schema tab (field types and presence) from the schema browser |
 | <img src="../rowset-studio/src/assets/engines/redis.svg" height="18" valign="middle"> Redis | Host/port, SSH tunnel | Pattern/type scan bar, keys grouped by type as pseudo-tables, redis-cli data commands in the editor and shell, string/hash key writes and delete with row backups |
 | Valkey | Host/port, SSH tunnel | Redis-compatible pattern/type scan bar, key previews, redis-cli data commands, string/hash key writes and delete with row backups |
 | <img src="../rowset-studio/src/assets/engines/cassandra.svg" height="18" valign="middle"> Cassandra | Contact points, keyspace, TLS/SSH, consistency/paging | Governed CQL reads/writes/DDL/batches with row backups, schema/DDL, CSV import, CSV/JSON export, CQL `INSERT JSON` export for base tables without counters |
@@ -73,6 +73,13 @@ below for exact limits.
   that writes fails there too. **Test connection** in the form tries the
   values before they are saved; **Test all**
   on the Connections page pings every filtered connection at once.
+- **Duplicate** opens the form filled in from an existing connection and saves
+  it as a new one. Leave the password blank to copy the stored one; secrets are
+  copied inside Rowset and not shown. Policies set for the original connection
+  are copied too.
+- MongoDB Atlas: paste the `mongodb+srv://` URL into the form, or enter
+  `mongodb+srv://` and the cluster name as the host. The port is not used, and
+  TLS checks each server's own name.
 - **Command palette** (<kbd>⇧⌘K</kbd>) — jump to any connection or page
   without leaving the keyboard.
 - **SQL editor** — run the statement at the cursor, the selection, or every

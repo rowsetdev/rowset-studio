@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Icon, type IconName } from "./Icon";
 import EngineLogo from "./EngineLogo";
 import { listConnections } from "../features/connections/api";
+import { connectionAddress } from "../features/connections/connectionURL";
 
 interface PaletteItem {
   id: string;
@@ -82,7 +83,7 @@ export default function CommandPalette() {
     }
     const conns: PaletteItem[] = connections.map((c) => {
       const dup = (nameCounts.get(c.name.trim().toLowerCase()) ?? 0) > 1;
-      const address = c.engine === "sqlite" || c.engine === "duckdb" ? c.database : `${c.host}:${c.port}/${c.database}`;
+      const address = connectionAddress(c);
       return {
         id: `connection:${c.id}`,
         label: dup ? `${c.name} (${address})` : c.name,

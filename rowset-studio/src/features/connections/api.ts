@@ -100,6 +100,11 @@ export function createConnection(input: ConnectionInput) {
   return api<Connection>("/connections", { method: "POST", body: JSON.stringify(input) });
 }
 
+// The stored secrets the form leaves blank are copied by the Core.
+export function duplicateConnection(id: string, input: ConnectionInput) {
+  return api<Connection>(`/connections/${encodeURIComponent(id)}/duplicate`, { method: "POST", body: JSON.stringify(input) });
+}
+
 export function createDataset(file: File, name: string) {
   const params = new URLSearchParams({ name, file: file.name });
   return api<Connection>(`/local/datasets?${params}`, {

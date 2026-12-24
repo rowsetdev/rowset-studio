@@ -51,6 +51,22 @@ try {
   const page = await browser.newPage();
   await page.goto(`${base}/connections?desktop=browser-e2e#local=${ticket.ticket}`);
   await page.getByRole("heading", { name: "Connections" }).waitFor();
+  await page.getByRole("row", { name: /Browser fixture/ }).getByRole("button", { name: "Duplicate" }).click();
+  const copy = page.getByRole("dialog", { name: "Duplicate connection" });
+  assert.equal(await copy.getByLabel("Name", { exact: true }).inputValue(), "Browser fixture copy");
+  await copy.getByRole("button", { name: "Test connection" }).click();
+  await copy.getByText(/^Connected in/).waitFor();
+  await copy.getByRole("button", { name: "Create" }).click();
+  const copied = page.getByRole("row", { name: /Browser fixture copy/ });
+  await copied.getByRole("button", { name: "Delete" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Delete connection" }).click();
+  await copied.waitFor({ state: "hidden" });
+  await page.getByRole("button", { name: "New connection" }).click();
+  await page.getByPlaceholder("postgresql://user:password@host/database").fill("mongodb+srv://app:secret@cluster0.abcde.mongodb.net/shop?retryWrites=true&w=majority");
+  await page.getByRole("button", { name: "Use URL" }).click();
+  assert.equal(await page.getByPlaceholder("host", { exact: true }).inputValue(), "mongodb+srv://cluster0.abcde.mongodb.net");
+  await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+  console.log("connection duplicated");
   await page.getByRole("row", { name: /Browser fixture/ }).getByRole("button", { name: "Open" }).click();
   await page.getByTitle("New query tab").waitFor();
   async function setSQL(sql) {

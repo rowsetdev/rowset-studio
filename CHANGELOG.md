@@ -5,6 +5,22 @@ and `scripts/package-macos.sh` stamp it into Studio (sidebar), the `rowset`
 executable and the macOS app. Every change set bumps the patch version and adds
 an entry here; after x.y.99 the next version is x.(y+1).0.
 
+## 0.1.20 — unreleased
+
+- Connections: **Duplicate** starts a new connection from an existing one. The
+  stored password, SSH and TLS secrets are copied inside Rowset and never sent
+  to the browser, and the policies set for the original connection apply to the
+  copy.
+- MongoDB: `mongodb+srv://` addresses, as MongoDB Atlas hands them out. Paste
+  the whole URL, or enter `mongodb+srv://` and the cluster name as the host.
+- DuckDB: `SUMMARIZE`, `PIVOT`, `UNPIVOT` and queries that start with `FROM`
+  show their rows. Before, they ran and answered "0 rows". They count as reads
+  for policies and Safe mode.
+- Guardrails: a "block table" policy sees every table of a statement. A table
+  after a comma (`FROM a, secret`), in parentheses (`FROM (secret)`), after
+  `ONLY`, `STRAIGHT_JOIN` or `DELETE … USING`, or written without `INTO`
+  (`INSERT secret …`) was missed.
+
 ## 0.1.19 — 2026-12-24
 
 - Guardrails: closed ways past them found in a hardening pass.

@@ -33,19 +33,75 @@ func mongoClient(ctx context.Context, connection Connection) (*mongo.Client, fun
 	})
 }
 
-// openMongoClient builds a driver client and, when configured, the SSH
-// tunnel it dials through.
-func openMongoClient(ctx context.Context, connection Connection) (*mongo.Client, *ssh.Client, error) {
-	tls, err := tlsConfig(connection.TLS, connection.Host)
-	if err != nil {
-		return nil, nil, err
+// MongoSRVScheme in front of a MongoDB host makes it a DNS seed list, the
+// address MongoDB Atlas hands out: the name's SRV records list the servers.
+const MongoSRVScheme = "mongodb+srv://"
+
+// MongoSRVHost returns the name behind mongodb+srv:// and whether host is
+// such an address.
+func MongoSRVHost(host string) (string, bool) {
+	host = strings.TrimSpace(host)
+	if len(host) < len(MongoSRVScheme) || !strings.EqualFold(host[:len(MongoSRVScheme)], MongoSRVScheme) {
+		return host, false
 	}
-	opts := options.Client().SetHosts([]string{net.JoinHostPort(connection.Host, fmt.Sprint(connection.Port))}).SetConnectTimeout(10 * time.Second).SetServerSelectionTimeout(10 * time.Second)
+	return strings.TrimSuffix(host[len(MongoSRVScheme):], "/"), true
+}
+
+// ValidateMongoSRVHost accepts only a DNS name, so nothing else of a pasted
+// URL (credentials, options) is stored as the host.
+func ValidateMongoSRVHost(name string) error {
+	for _, ch := range name {
+		if !(ch >= 'a' && ch <= 'z' || ch >= 'A' && ch <= 'Z' || ch >= '0' && ch <= '9' || ch == '-' || ch == '_' || ch == '.') {
+			return errors.New("a mongodb+srv:// host is only the cluster's name, without credentials, port or options")
+		}
+	}
+	if !strings.Contains(strings.Trim(name, "."), ".") {
+		return errors.New("a mongodb+srv:// host needs the cluster's full name, like cluster0.abcde.mongodb.net")
+	}
+	return nil
+}
+
+// mongoOptions turns a connection into driver options. For a mongodb+srv
+// address it looks the servers up in DNS; the names it finds, not the
+// address itself, are what their certificates are checked against.
+func mongoOptions(connection Connection) (*options.ClientOptions, error) {
+	name, srv := MongoSRVHost(connection.Host)
+	opts, certificateHost := options.Client(), connection.Host
+	if srv {
+		if err := ValidateMongoSRVHost(name); err != nil {
+			return nil, err
+		}
+		certificateHost = ""
+	}
+	tls, err := tlsConfig(connection.TLS, certificateHost)
+	if err != nil {
+		return nil, err
+	}
+	if srv {
+		// The driver turns TLS on for these addresses unless told otherwise.
+		opts.ApplyURI(fmt.Sprintf("%s%s/?tls=%t", MongoSRVScheme, name, tls != nil))
+		if err := opts.Validate(); err != nil {
+			return nil, fmt.Errorf("could not look up %s%s: %w", MongoSRVScheme, name, err)
+		}
+	} else {
+		opts.SetHosts([]string{net.JoinHostPort(connection.Host, fmt.Sprint(connection.Port))})
+	}
+	opts.SetConnectTimeout(10 * time.Second).SetServerSelectionTimeout(10 * time.Second)
 	if tls != nil {
 		opts.SetTLSConfig(tls)
 	}
 	if connection.Username != "" {
 		opts.SetAuth(options.Credential{AuthSource: "admin", Username: connection.Username, Password: connection.Password})
+	}
+	return opts, nil
+}
+
+// openMongoClient builds a driver client and, when configured, the SSH
+// tunnel it dials through.
+func openMongoClient(ctx context.Context, connection Connection) (*mongo.Client, *ssh.Client, error) {
+	opts, err := mongoOptions(connection)
+	if err != nil {
+		return nil, nil, err
 	}
 	var tunnel *ssh.Client
 	if connection.SSH.enabled() {

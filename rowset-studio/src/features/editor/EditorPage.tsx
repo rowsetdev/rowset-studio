@@ -115,7 +115,7 @@ function looksReadOnly(sql: string, engine?: string): boolean {
   // could write - this is how someone watches a read-only diagnostic proc
   // (sp_whoisactive, sp_who2, ...) on an interval, the whole reason this
   // feature exists. Plain DML/DDL keywords stay excluded.
-  return ["SELECT", "WITH", "SHOW", "EXPLAIN", "DESC", "DESCRIBE", "PRAGMA", "EXEC", "EXECUTE", "CALL"].includes(first);
+  return ["SELECT", "WITH", "SHOW", "EXPLAIN", "DESC", "DESCRIBE", "PRAGMA", "EXEC", "EXECUTE", "CALL", "FROM", "SUMMARIZE", "PIVOT", "UNPIVOT"].includes(first);
 }
 
 function isNodeAnnotation(value: unknown): value is { host: string; role?: string } {

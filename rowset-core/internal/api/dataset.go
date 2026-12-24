@@ -84,5 +84,5 @@ func (s *Server) createDataset(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "INTERNAL", "could not prepare dataset connection")
 		return
 	}
-	saved = s.saveNewConnection(w, r, input, body)
+	saved = s.saveNewConnection(w, r, input, body, nil)
 }

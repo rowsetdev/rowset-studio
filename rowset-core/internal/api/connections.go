@@ -144,10 +144,91 @@ func (s *Server) createConnection(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	s.saveNewConnection(w, r, input, body)
+	s.saveNewConnection(w, r, input, body, nil)
 }
 
-func (s *Server) saveNewConnection(w http.ResponseWriter, r *http.Request, input connectionInput, body []byte) bool {
+// duplicateConnection saves the form as a new connection that starts from a
+// stored one. A secret left blank is copied here, so it never reaches the
+// browser, and the rules set for the original apply to the copy too.
+func (s *Server) duplicateConnection(w http.ResponseWriter, r *http.Request) {
+	source, err := s.store.Connection(r.Context(), r.PathValue("id"))
+	if err != nil || source.OrgID != identityFromContext(r.Context()).OrgID {
+		writeError(w, http.StatusNotFound, "NOT_FOUND", "connection not found")
+		return
+	}
+	var input connectionInput
+	body, ok := s.decodeConnectionInput(w, r, &input)
+	if !ok {
+		return
+	}
+	stored, err := s.engineConnection(r, source, "")
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL", "the stored credentials are unreadable")
+		return
+	}
+	fillStoredSecrets(&input, stored)
+	s.saveNewConnection(w, r, input, body, &source)
+}
+
+// fillStoredSecrets puts the stored value wherever the form left a secret
+// alone: a blank password, and a key or passphrase that was not sent.
+func fillStoredSecrets(input *connectionInput, stored engine.Connection) {
+	username := strings.TrimSpace(input.ConnectionUsername + input.TechnicalUsername)
+	if input.Password == "" && (username != "" || !strings.EqualFold(strings.TrimSpace(input.Engine), "mongodb")) {
+		input.Password = stored.Password
+	}
+	keep := func(field **string, value string) {
+		if *field == nil && value != "" {
+			*field = &value
+		}
+	}
+	if input.TLSClientCertPEM != nil && strings.TrimSpace(*input.TLSClientCertPEM) != "" {
+		keep(&input.TLSClientKey, stored.TLS.ClientKeyPEM)
+	}
+	keep(&input.SSHPassword, stored.SSH.Password)
+	keep(&input.SSHPrivateKey, stored.SSH.PrivateKey)
+	keep(&input.SSHPassphrase, stored.SSH.Passphrase)
+	// The nodes are new rows; the form still carries the original's ids.
+	if input.Nodes != nil {
+		nodes := slices.Clone(*input.Nodes)
+		for index := range nodes {
+			nodes[index].ID = nil
+		}
+		input.Nodes = &nodes
+	}
+}
+
+// copyConnectionRules gives a copy the policies scoped to its original: a
+// rule that blocks a table there should not quietly be missing here.
+func (s *Server) copyConnectionRules(ctx context.Context, source, target domain.Connection) error {
+	overrides, err := s.store.ListPolicyOverrides(ctx, source.OrgID)
+	if err != nil {
+		return err
+	}
+	for _, item := range overrides {
+		if key, scope, scoped := strings.Cut(item.Key, "@"); scoped && scope == source.ID {
+			if err := s.store.SetPolicyOverride(ctx, id.New(), source.OrgID, scopedPolicyKey(key, &target.ID, nil), item.Enabled, item.Config); err != nil {
+				return err
+			}
+		}
+	}
+	rules, err := s.store.ListCustomPolicies(ctx, source.OrgID)
+	if err != nil {
+		return err
+	}
+	for _, rule := range rules {
+		if rule.ConnectionID == nil || *rule.ConnectionID != source.ID {
+			continue
+		}
+		rule.ID, rule.ConnectionID, rule.CreatedAt = id.New(), &target.ID, store.NowString()
+		if err := s.store.CreateCustomPolicy(ctx, rule); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Server) saveNewConnection(w http.ResponseWriter, r *http.Request, input connectionInput, body []byte, source *domain.Connection) bool {
 	connection, nodes, message := normalizeConnectionInput(input, nil, identityFromContext(r.Context()).OrgID)
 	if message != "" {
 		writeError(w, http.StatusBadRequest, "BAD_REQUEST", message)
@@ -207,7 +288,14 @@ func (s *Server) saveNewConnection(w http.ResponseWriter, r *http.Request, input
 		writeStoreError(w, err)
 		return false
 	}
-	if err := s.runConnectionSaveHooks(r.Context(), connection, true, body); err != nil {
+	err = nil
+	if source != nil {
+		err = s.copyConnectionRules(r.Context(), *source, connection)
+	}
+	if err == nil {
+		err = s.runConnectionSaveHooks(r.Context(), connection, true, body)
+	}
+	if err != nil {
 		_ = s.store.DeleteConnection(r.Context(), connection.ID)
 		_ = s.store.DeleteSecret(r.Context(), secret.ID)
 		discardKey()
@@ -826,6 +914,9 @@ func normalizeConnectionInput(input connectionInput, existing *domain.Connection
 			return domain.Connection{}, nil, "local database files do not use SSH"
 		}
 	}
+	if message := normalizeMongoSRV(&input); message != "" {
+		return domain.Connection{}, nil, message
+	}
 	if input.Engine == "clickhouse" && input.ConnectionUsername == "" {
 		input.ConnectionUsername = "default"
 	}
@@ -998,6 +1089,39 @@ func applySSHFields(input connectionInput, connection *domain.Connection) string
 	}
 	if connection.SSHAuthMethod != "password" && connection.SSHAuthMethod != "key" {
 		return "the SSH authentication method must be password or key"
+	}
+	return ""
+}
+
+// normalizeMongoSRV accepts mongodb+srv://cluster.example.net as the host of
+// a MongoDB connection: DNS names the servers and their ports, so the port
+// is only a placeholder.
+func normalizeMongoSRV(input *connectionInput) string {
+	fix := func(host *string, port *int) string {
+		name, srv := engine.MongoSRVHost(*host)
+		if !srv {
+			return ""
+		}
+		if input.Engine != "mongodb" {
+			return "a mongodb+srv:// address belongs to a MongoDB connection"
+		}
+		if err := engine.ValidateMongoSRVHost(name); err != nil {
+			return err.Error()
+		}
+		*host, *port = engine.MongoSRVScheme+name, 27017
+		return ""
+	}
+	if message := fix(&input.Host, &input.Port); message != "" {
+		return message
+	}
+	if input.Nodes != nil {
+		nodes := slices.Clone(*input.Nodes)
+		for index := range nodes {
+			if message := fix(&nodes[index].Host, &nodes[index].Port); message != "" {
+				return message
+			}
+		}
+		input.Nodes = &nodes
 	}
 	return ""
 }

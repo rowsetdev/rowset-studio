@@ -114,3 +114,43 @@ func TestDuckDBSecondConnectionToTheSameFile(t *testing.T) {
 		t.Fatal("the second connection escaped the sandbox")
 	}
 }
+
+// SUMMARIZE, PIVOT and FROM-first are reads: run as commands, their rows were
+// thrown away and the result read "0 rows".
+func TestDuckDBShortReadsReturnRows(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "short.duckdb")
+	db, err := openDuckDB(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec(`CREATE TABLE sales AS SELECT * FROM (VALUES ('a', 2025, 1), ('a', 2026, 2), ('b', 2026, 3)) v(city, year, amount)`)
+	db.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := NewManager()
+	defer m.Close()
+	c := Connection{ID: "short", Engine: "duckdb", Database: path}
+	for query, want := range map[string]int{
+		"SUMMARIZE sales":                                   3,
+		"SUMMARIZE SELECT city FROM sales":                  1,
+		"SELECT * FROM (SUMMARIZE sales)":                   3,
+		"FROM sales LIMIT 1":                                1,
+		"FROM sales SELECT city WHERE year = 2026":          2,
+		"(FROM sales)":                                      3,
+		"WITH x AS (FROM sales) FROM x":                     3,
+		"PIVOT sales ON year USING sum(amount)":             2,
+		"UNPIVOT sales ON year, amount INTO NAME n VALUE v": 6,
+	} {
+		result, err := m.Execute(context.Background(), c, query, 100)
+		if err != nil || len(result.Rows) != want {
+			t.Errorf("%s: %d rows, want %d (%v)", query, len(result.Rows), want, err)
+		}
+		stream, err := m.Query(context.Background(), c, query)
+		if err != nil {
+			t.Errorf("%s: stream: %v", query, err)
+			continue
+		}
+		stream.Close()
+	}
+}

@@ -9,6 +9,7 @@ import { useInstance } from "../../lib/instance";
 import { useActiveExtensions } from "../../app/extensions";
 import { Connection } from "./api";
 import ConnectionForm from "./ConnectionForm";
+import { connectionAddress } from "./connectionURL";
 import { mongoQuery } from "../editor/mongoQuery";
 import { redisQuery } from "../editor/RedisQueryBar";
 import { elasticsearchQuery } from "../editor/ElasticsearchQueryBar";
@@ -191,6 +192,7 @@ function ConnectionRow({
   const test = useTestConnection();
   const del = useDeleteConnection();
   const [editing, setEditing] = useState(false);
+  const [duplicating, setDuplicating] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
@@ -218,7 +220,7 @@ function ConnectionRow({
         </span>
       </td>
       <td className="min-w-40 break-all px-3 py-2.5 font-mono text-[12px] text-slate-500 dark:text-slate-400">
-        {Address ? <Address connection={conn} isAdmin={isAdmin} /> : <span>{conn.engine === "sqlite" || conn.engine === "duckdb" ? conn.database : `${conn.host}:${conn.port}/${conn.database}`}</span>}
+        {Address ? <Address connection={conn} isAdmin={isAdmin} /> : <span>{connectionAddress(conn)}</span>}
       </td>
       <td className="px-3 py-2.5">
         <EnvBadge env={conn.environment} />
@@ -232,11 +234,13 @@ function ConnectionRow({
             <>
               <RowAction icon="check" label="Test" onClick={() => test.mutate(conn.id)} disabled={test.isPending} />
               <RowAction icon="pencil" label="Edit" onClick={() => setEditing(true)} />
+              <RowAction icon="copy" label="Duplicate" onClick={() => setDuplicating(true)} />
               <RowAction icon="close" label="Delete" danger onClick={() => setDeleting(true)} disabled={del.isPending} />
             </>
           )}
         </div>
         {editing && <ConnectionForm connection={conn} onClose={() => setEditing(false)} />}
+        {duplicating && <ConnectionForm connection={conn} duplicate onClose={() => setDuplicating(false)} />}
         {deleting && <Modal title="Delete connection" onClose={() => setDeleting(false)} footer={<>
           <SecondaryButton onClick={() => setDeleting(false)}>Cancel</SecondaryButton>
           <Button className="!bg-rose-600 hover:!bg-rose-700" disabled={del.isPending} onClick={() => del.mutate(conn.id, { onSuccess: () => setDeleting(false) })}>{del.isPending ? "Deleting…" : "Delete connection"}</Button>

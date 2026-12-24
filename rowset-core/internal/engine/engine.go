@@ -973,7 +973,8 @@ func ReturnsRows(query string) bool {
 	// CALL runs a procedure whose SELECTs (MySQL, MariaDB) or INOUT
 	// parameters (PostgreSQL) come back as results; run as a command, they
 	// were read and thrown away.
-	case "SELECT", "WITH", "SHOW", "EXPLAIN", "DESCRIBE", "DESC", "PRAGMA", "EXEC", "EXECUTE", "VALUES", "CALL":
+	case "SELECT", "WITH", "SHOW", "EXPLAIN", "DESCRIBE", "DESC", "PRAGMA", "EXEC", "EXECUTE", "VALUES", "CALL",
+		"FROM", "SUMMARIZE", "PIVOT", "PIVOT_WIDER", "UNPIVOT", "PIVOT_LONGER":
 		return true
 	// MySQL and MariaDB table maintenance answers with a Table/Op/Msg_type/
 	// Msg_text row per table; that row is the result (CHECK TABLE reports
