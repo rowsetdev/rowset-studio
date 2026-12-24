@@ -22,6 +22,26 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
   MariaDB and SQLite opens the connection in the database's own read-only
   mode, so a function that writes (`SELECT purge_orders()`) fails too. A
   statement that turns that mode off is refused.
+- Row backups:
+  - A backed-up UPDATE or DELETE outside a transaction now runs in one with
+    its backup read, and is rolled back if it changed a different number of
+    rows than the backup holds. Before, rows that changed in between, or a
+    WHERE that picks rows by time, could be changed without being saved.
+  - A WHERE that picks rows at random (`random()`, `NEWID()`, a subquery with
+    `LIMIT`/`TOP`, `TABLESAMPLE`) is refused with a backup. Before, the backup
+    saved other rows than the ones deleted, and the deleted ones were lost.
+  - A DELETE that foreign keys cascade to other tables says which tables'
+    rows are not in the backup.
+  - A backup restored once is marked Restored, and restoring it again needs
+    a confirmation. Before, a second restore inserted a DELETE's rows twice
+    on a table without a primary key.
+  - An UPDATE or DELETE that cannot be backed up (a join, another table, a
+    script) says so instead of running with no note. `EXTRACT(… FROM …)` and
+    `SUBSTRING(… FROM …)` no longer count as reading a second table.
+- PostgreSQL advisory locks and MySQL `GET_LOCK` run on a connection of their
+  own, so a lock cannot stay held on a pooled connection.
+  `pg_read_file`, `pg_read_binary_file` and `pg_ls_dir` count as
+  administration.
 - DuckDB 2.0.1 (was 1.5.5): files created by DuckDB 2.x open. A second
   connection to the same DuckDB file works; before, it failed with
   "the configuration has been locked".

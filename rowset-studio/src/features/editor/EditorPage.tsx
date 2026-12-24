@@ -79,7 +79,8 @@ interface RowEditing {
 function backupNote(result: QueryResult) {
   const backup = result.annotations?.backup as { rows?: number } | undefined;
   const skipped = result.annotations?.backupSkipped as string | undefined;
-  if (backup?.rows) return ` Backed up ${backup.rows} row(s) first; restore them from Activity → Row backups.`;
+  const warning = result.annotations?.backupWarning as string | undefined;
+  if (backup?.rows) return ` Backed up ${backup.rows} row(s) first; restore them from Activity → Row backups.${warning ? ` Note: ${warning}.` : ""}`;
   if (skipped) return ` No backup was taken: ${skipped}.`;
   return "";
 }

@@ -88,3 +88,27 @@ func TestLiftsReadOnly(t *testing.T) {
 		}
 	}
 }
+
+func TestSessionLocksNeedTheirOwnConnection(t *testing.T) {
+	for _, sql := range []string{"SELECT pg_advisory_lock(1)", "SELECT pg_try_advisory_lock(42)", "SELECT GET_LOCK('job', 10)"} {
+		if info, _ := ParseDialect(DialectGeneric, sql); !info.TouchesSession || info.Kind != Select {
+			t.Errorf("%q: TouchesSession %v kind %s", sql, info.TouchesSession, info.Kind)
+		}
+	}
+	if info, _ := ParseDialect(DialectPostgres, "SELECT pg_advisory_xact_lock(1)"); info.TouchesSession {
+		t.Error("a transaction-level lock ends with its statement")
+	}
+	if info, _ := ParseDialect(DialectPostgres, "SELECT pg_read_file('/etc/hostname')"); info.Kind != DDL {
+		t.Errorf("pg_read_file: %s", info.Kind)
+	}
+}
+
+func TestFromInsideAFunctionNamesNoTable(t *testing.T) {
+	info, err := ParseDialect(DialectPostgres, "DELETE FROM t WHERE extract(year FROM created) < 2020 AND substring(name FROM 2) = 'x'")
+	if err != nil || len(info.Tables) != 1 || info.Tables[0].Name != "t" {
+		t.Fatalf("tables %#v, error %v", info.Tables, err)
+	}
+	if info, _ := ParseDialect(DialectPostgres, "SELECT * FROM a WHERE id IN (SELECT id FROM b)"); len(info.Tables) != 2 {
+		t.Fatalf("subquery table lost: %#v", info.Tables)
+	}
+}

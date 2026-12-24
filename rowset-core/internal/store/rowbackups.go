@@ -13,16 +13,18 @@ type RowBackup struct {
 	Rows                                                           int64
 	Ciphertext, Nonce                                              []byte
 	CreatedAt                                                      string
+	// RestoredAt is when the backup was last restored, empty if never.
+	RestoredAt string
 }
 
-const rowBackupColumns = "id, org_id, user_id, connection_id, database_name, schema_name, table_name, kind, row_count, ciphertext, nonce, created_at"
+const rowBackupColumns = "id, org_id, user_id, connection_id, database_name, schema_name, table_name, kind, row_count, ciphertext, nonce, created_at, restored_at"
 
 // rowBackupsKept is how many backups each user keeps; older ones are removed.
 const rowBackupsKept = 100
 
 func scanRowBackup(scanner interface{ Scan(...any) error }) (RowBackup, error) {
 	var item RowBackup
-	err := scanner.Scan(&item.ID, &item.OrgID, &item.UserID, &item.ConnectionID, &item.Database, &item.Schema, &item.Table, &item.Kind, &item.Rows, &item.Ciphertext, &item.Nonce, &item.CreatedAt)
+	err := scanner.Scan(&item.ID, &item.OrgID, &item.UserID, &item.ConnectionID, &item.Database, &item.Schema, &item.Table, &item.Kind, &item.Rows, &item.Ciphertext, &item.Nonce, &item.CreatedAt, &item.RestoredAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return item, ErrNotFound
 	}
@@ -31,7 +33,7 @@ func scanRowBackup(scanner interface{ Scan(...any) error }) (RowBackup, error) {
 
 // CreateRowBackup stores a backup and keeps the user's newest ones.
 func (s *Store) CreateRowBackup(ctx context.Context, item RowBackup) error {
-	if _, err := s.db.ExecContext(ctx, "INSERT INTO row_backups("+rowBackupColumns+") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", item.ID, item.OrgID, item.UserID, item.ConnectionID, item.Database, item.Schema, item.Table, item.Kind, item.Rows, item.Ciphertext, item.Nonce, item.CreatedAt); err != nil {
+	if _, err := s.db.ExecContext(ctx, "INSERT INTO row_backups("+rowBackupColumns+") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", item.ID, item.OrgID, item.UserID, item.ConnectionID, item.Database, item.Schema, item.Table, item.Kind, item.Rows, item.Ciphertext, item.Nonce, item.CreatedAt, item.RestoredAt); err != nil {
 		return mapError(err)
 	}
 	_, err := s.db.ExecContext(ctx, "DELETE FROM row_backups WHERE user_id = ?1 AND id NOT IN (SELECT id FROM row_backups WHERE user_id = ?1 ORDER BY created_at DESC LIMIT ?2)", item.UserID, rowBackupsKept)
@@ -90,4 +92,10 @@ func (s *Store) DeleteRowBackup(ctx context.Context, id, userID string) error {
 		return err
 	}
 	return requireChanged(result)
+}
+
+// MarkRowBackupRestored records that a backup was put back.
+func (s *Store) MarkRowBackupRestored(ctx context.Context, id, at string) error {
+	_, err := s.db.ExecContext(ctx, "UPDATE row_backups SET restored_at = ? WHERE id = ?", at, id)
+	return err
 }

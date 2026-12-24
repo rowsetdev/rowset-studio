@@ -118,7 +118,11 @@ below for exact limits.
   SQL/Cassandra statement; MongoDB/Redis/Elasticsearch back up one
   document or key at a time); Activity → Row backups restores them in one
   click or opens the restore statements/script in a new tab to review or
-  edit first.
+  edit first. A backed-up SQL write runs in one transaction with its backup
+  and is rolled back if it changed other rows than the backup saved; a
+  WHERE that picks rows at random is refused with a backup, and a DELETE
+  that foreign keys cascade says which tables' rows the backup lacks. A
+  backup restored once asks before it is restored again.
 - **Schedules** — run a SELECT at set times in your time zone and save each
   result as a CSV or JSON file, while Rowset Studio is running.
 - **Activity** — your statements across every connection, plus

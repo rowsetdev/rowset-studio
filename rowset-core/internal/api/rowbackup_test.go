@@ -172,3 +172,29 @@ func TestTheBackupBudgetIsReachedByLargeRowsLongBeforeTheRowLimit(t *testing.T) 
 		t.Fatalf("the budget was only reached after %d rows, so the row limit would stop it first", count)
 	}
 }
+
+func TestVolatileWhereIsNotBackedUp(t *testing.T) {
+	for _, where := range []string{"id IN (SELECT id FROM t ORDER BY random() LIMIT 2)", "rand() < 0.1", "id = (SELECT TOP 1 id FROM t ORDER BY NEWID())", "ts < clock_timestamp()", "id IN (SELECT id FROM t TABLESAMPLE SYSTEM (1))"} {
+		if !volatileWhere("postgres", where) {
+			t.Errorf("%q: want volatile", where)
+		}
+	}
+	for _, where := range []string{"id = 1", "created_at < now() - interval '30 days'", "id IN (SELECT id FROM u WHERE flag)", "\"limit\" > 3", "name = 'random()'"} {
+		if volatileWhere("postgres", where) {
+			t.Errorf("%q: want stable", where)
+		}
+	}
+}
+
+func TestBackupCountDiffers(t *testing.T) {
+	if !backupCountDiffers("postgres", sqlguard.Delete, int64(3), 4) || backupCountDiffers("postgres", sqlguard.Delete, int64(3), 3) {
+		t.Fatal("postgres delete counts")
+	}
+	// MySQL reports only the rows an UPDATE actually changed.
+	if backupCountDiffers("mysql", sqlguard.Update, int64(3), 1) || !backupCountDiffers("mysql", sqlguard.Update, int64(3), 4) {
+		t.Fatal("mysql update counts")
+	}
+	if !backupCountDiffers("mysql", sqlguard.Delete, int64(0), 2) {
+		t.Fatal("a backup that read nothing before a delete that removed rows")
+	}
+}

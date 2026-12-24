@@ -198,13 +198,37 @@ func (s *Server) executeQuery(w http.ResponseWriter, r *http.Request, connection
 	// The rows a simple UPDATE or DELETE changes can be backed up first. On a
 	// shared server only administrators read a backup's script, since it
 	// holds values as stored, before result hooks.
+	// Outside a transaction the backup's read and the write would be two
+	// statements, and rows could change between them; inside one of Rowset's
+	// own they see the same rows, and the counts are compared before it
+	// commits.
+	var own *engine.Transaction
+	if input.Backup && sqlguard.IsWrite(info.Command) && transaction == nil && session == nil && !engine.ReturnsRows(effectiveSQL) && backupInTransaction(connection.Engine) {
+		if _, ok := backupTargetOf(info); ok {
+			if begun, beginErr := s.engines.Begin(ctx, target); beginErr == nil {
+				own = begun
+				defer func() {
+					if own != nil {
+						_ = own.Rollback()
+					}
+				}()
+			}
+		}
+	}
+	backupIn := transaction
+	if own != nil {
+		backupIn = own
+	}
 	if input.Backup && sqlguard.IsWrite(info.Command) {
-		notes := s.captureRowBackup(ctx, identity, connection, info, target, transaction, input.Database)
+		notes := s.captureRowBackup(ctx, identity, connection, info, target, backupIn, input.Database)
 		if reason, ok := notes["backupBlocked"].(string); ok {
 			writeError(w, http.StatusConflict, "BACKUP_UNAVAILABLE", reason)
 			return
 		}
 		annotations.merge(notes)
+		if own == nil {
+			delete(annotations, backupReadKey)
+		}
 	}
 	if engine.ReturnsRows(effectiveSQL) {
 		streamTimeout := time.Duration(s.config.QueryStreamTimeoutSecs) * time.Second
@@ -256,8 +280,8 @@ func (s *Server) executeQuery(w http.ResponseWriter, r *http.Request, connection
 	var result engine.Result
 	executionStarted := time.Now()
 	switch {
-	case transaction != nil:
-		result, err = transaction.Execute(ctx, effectiveSQL, 0)
+	case backupIn != nil:
+		result, err = backupIn.Execute(ctx, effectiveSQL, 0)
 	case session != nil:
 		result, err = session.Execute(ctx, effectiveSQL, 0)
 	default:
@@ -275,6 +299,27 @@ func (s *Server) executeQuery(w http.ResponseWriter, r *http.Request, connection
 		})
 		writeStatementError(w, err, effectiveSQL, transaction)
 		return
+	}
+	backedUp, checked := annotations[backupReadKey]
+	delete(annotations, backupReadKey)
+	if backup, ok := annotations["backup"].(map[string]any); ok {
+		backedUp, checked = backup["rows"], true
+	}
+	if own != nil {
+		if checked && backupCountDiffers(connection.Engine, info.Command, backedUp, result.RowsAffected) {
+			s.discardRowBackup(identity, annotations)
+			message := fmt.Sprintf("The statement changed %d row(s), but the backup read %v: its WHERE picks different rows each time it runs, or the rows changed in between. Nothing was changed. Make the WHERE pick the same rows every time, or run it without a backup.", result.RowsAffected, backedUp)
+			s.recordActivity(r, connection.ID, input.SQL, "blocked", 0, result.DurationMS, normalized, queryHash, auditMeta{decision: "deny", reason: message, policyID: "row_backup_mismatch"})
+			writeError(w, http.StatusConflict, "BACKUP_MISMATCH", message)
+			return
+		}
+		committing := own
+		own = nil
+		if commitErr := committing.Commit(); commitErr != nil {
+			s.discardRowBackup(identity, annotations)
+			writeError(w, http.StatusBadGateway, "EXEC_ERROR", "the change could not be committed: "+commitErr.Error())
+			return
+		}
 	}
 	s.forgetSchemaAfter(info.Kind, connection.ID)
 	rowCount := result.RowsAffected

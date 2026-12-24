@@ -212,6 +212,56 @@ func primaryKeySQL(engineName, schema, table string) string {
 	}
 }
 
+// cascadingTablesSQL lists the tables whose rows a DELETE on table also
+// removes or rewrites through a foreign key's ON DELETE CASCADE, SET NULL or
+// SET DEFAULT. Those rows are not in the backup. Empty where the engine has
+// no such catalog.
+func cascadingTablesSQL(engineName, schema, table string) string {
+	switch strings.ToLower(engineName) {
+	case "mysql", "mariadb":
+		schemaSQL := "DATABASE()"
+		if schema != "" {
+			schemaSQL = importLiteral(engineName, schema)
+		}
+		return "SELECT DISTINCT table_name FROM information_schema.referential_constraints WHERE unique_constraint_schema = " + schemaSQL + " AND referenced_table_name = " + importLiteral(engineName, table) + " AND delete_rule IN ('CASCADE', 'SET NULL', 'SET DEFAULT')"
+	case "sqlite":
+		return "SELECT DISTINCT m.name FROM sqlite_master m, pragma_foreign_key_list(m.name) f WHERE m.type = 'table' AND f.\"table\" = " + importLiteral(engineName, table) + " COLLATE NOCASE AND f.on_delete IN ('CASCADE', 'SET NULL', 'SET DEFAULT')"
+	case "mssql", "sqlserver":
+		return "SELECT DISTINCT OBJECT_NAME(parent_object_id) FROM sys.foreign_keys WHERE referenced_object_id = OBJECT_ID(" + importLiteral(engineName, qualifiedTable(engineName, schema, table)) + ") AND delete_referential_action IN (1, 2, 3)"
+	case "postgres", "postgresql", "cockroachdb":
+		return "SELECT DISTINCT conrelid::regclass::text FROM pg_constraint WHERE contype = 'f' AND confrelid = to_regclass(" + importLiteral(engineName, qualifiedTable(engineName, schema, table)) + ") AND confdeltype IN ('c', 'n', 'd')"
+	}
+	return ""
+}
+
+// volatileWhere reports a WHERE that picks different rows each time it runs:
+// a random function, or a subquery cut by LIMIT, TOP or a sample. Its backup
+// would hold other rows than the ones the write changes.
+func volatileWhere(engineName, where string) bool {
+	tokens, err := sqlguard.LexDialect(sqlguard.DialectForEngine(engineName), where)
+	if err != nil {
+		return true
+	}
+	for index, token := range tokens {
+		if token.Quoted {
+			continue
+		}
+		switch token.Lower {
+		case "random", "rand", "newid", "uuid", "gen_random_uuid", "random_uuid", "uuid_generate_v4", "uuidv4", "uuidv7", "crypt_gen_random", "clock_timestamp", "timeofday":
+			if index+1 < len(tokens) && tokens[index+1].Text == "(" {
+				return true
+			}
+		case "tablesample", "using_sample":
+			return true
+		case "limit", "top", "fetch", "offset":
+			if token.Depth > 0 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // duckDBSchemaFilter narrows a DuckDB catalog query to a schema.
 func duckDBSchemaFilter(engineName, schema string) string {
 	if schema == "" {
@@ -477,12 +527,22 @@ func backupSelectList(engineName string, plan backupTarget, info sqlguard.Info, 
 // failed backup never aborts the caller's transaction.
 func (s *Server) captureRowBackup(ctx context.Context, identity domain.Identity, connection domain.Connection, info sqlguard.Info, target engine.Connection, transaction *engine.Transaction, database string) Annotations {
 	plan, ok := backupTargetOf(info)
-	if !ok || s.vault == nil {
+	if s.vault == nil {
+		return nil
+	}
+	if !ok {
+		// Asked for and not taken: say so, or the person assumes there is one.
+		if info.Command == sqlguard.Update || info.Command == sqlguard.Delete {
+			return Annotations{"backupSkipped": "only an UPDATE or DELETE of one table with a plain WHERE is backed up; this one joins, reads another table, uses WITH or runs as part of a script"}
+		}
 		return nil
 	}
 	skipped := func(reason string) Annotations { return Annotations{"backupSkipped": reason} }
 	blocked := func(reason string) Annotations { return Annotations{"backupBlocked": reason} }
 	table := qualifiedTable(connection.Engine, plan.schema, plan.table)
+	if volatileWhere(connection.Engine, plan.where) {
+		return blocked("Its WHERE picks different rows each time it runs (a random function, or a subquery with LIMIT or TOP), so the backup would hold other rows than the ones changed. Make it pick the same rows every time, or run it without a backup.")
+	}
 	// CockroachDB speaks PostgreSQL's savepoints too, and without one a
 	// failed backup read would leave the caller's transaction aborted.
 	savepoint := transaction != nil && engine.PostgresFamily(connection.Engine)
@@ -524,9 +584,24 @@ func (s *Server) captureRowBackup(ctx context.Context, identity domain.Identity,
 	if readErr == nil {
 		columns, types, rows, oversize, readErr = s.readRowsWithin(ctx, target, transaction, selectSQL, rowBackupLimit+1, rowBackupBytes)
 	}
+	// Rows in other tables that a DELETE takes with it through ON DELETE
+	// CASCADE are not in this backup; the person is told which tables.
+	var cascaded []string
+	cascadeFailed := false
+	if readErr == nil && plan.kind == "delete" && len(rows) > 0 {
+		if query := cascadingTablesSQL(connection.Engine, plan.schema, plan.table); query != "" {
+			_, _, cascades, err := s.readRows(ctx, target, transaction, query, 32)
+			cascadeFailed = err != nil
+			for _, row := range cascades {
+				if len(row) > 0 {
+					cascaded = append(cascaded, encodeBackupValue(row[0], "").Value)
+				}
+			}
+		}
+	}
 	if savepoint {
 		release := "RELEASE SAVEPOINT rowset_backup"
-		if readErr != nil {
+		if readErr != nil || cascadeFailed {
 			release = "ROLLBACK TO SAVEPOINT rowset_backup"
 		}
 		_, _ = transaction.Execute(ctx, release, 0)
@@ -538,7 +613,9 @@ func (s *Server) captureRowBackup(ctx context.Context, identity domain.Identity,
 		return blocked(fmt.Sprintf("%s has no primary key, so the old values could not be put back.", plan.table))
 	}
 	if len(rows) == 0 {
-		return nil
+		// Nothing to save, but the write is still checked against it: a
+		// write that then changes rows changed ones the backup never saw.
+		return Annotations{backupReadKey: int64(0)}
 	}
 	if len(rows) > rowBackupLimit {
 		return blocked(fmt.Sprintf("This %s changes more than %d rows, too many to back up.", strings.ToUpper(plan.kind), rowBackupLimit))
@@ -592,7 +669,11 @@ func (s *Server) captureRowBackup(ctx context.Context, identity domain.Identity,
 	if err := s.store.CreateRowBackup(context.Background(), item); err != nil {
 		return skipped("the backup could not be stored")
 	}
-	return Annotations{"backup": map[string]any{"id": item.ID, "rows": item.Rows}}
+	notes := Annotations{"backup": map[string]any{"id": item.ID, "rows": item.Rows}}
+	if len(cascaded) > 0 {
+		notes["backupWarning"] = "rows that foreign keys delete or change along with these, in " + strings.Join(cascaded, ", ") + ", are not in the backup"
+	}
+	return notes
 }
 
 // discardRowBackup removes the backup of a statement that failed, since it
@@ -771,6 +852,19 @@ func (s *Server) applyRowBackup(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "NOT_FOUND", "row backup not found")
 		return
 	}
+	// Putting a DELETE's rows back twice inserts them twice wherever no key
+	// stops it, so a backup restored once is restored again only on request.
+	if item.RestoredAt != "" && r.URL.Query().Get("again") != "1" {
+		writeError(w, http.StatusConflict, "ALREADY_RESTORED", "this backup was already restored on "+item.RestoredAt+"; restoring it again could put its rows back a second time")
+		return
+	}
+	recorder := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+	w = recorder
+	defer func() {
+		if recorder.status == http.StatusOK {
+			_ = s.store.MarkRowBackupRestored(context.Background(), item.ID, time.Now().UTC().Format(time.RFC3339))
+		}
+	}()
 	connection, err := s.store.Connection(r.Context(), item.ConnectionID)
 	if err != nil || connection.OrgID != identity.OrgID {
 		writeError(w, http.StatusNotFound, "NOT_FOUND", "the connection no longer exists")
@@ -917,7 +1011,7 @@ func (s *Server) listRowBackups(w http.ResponseWriter, r *http.Request) {
 		if payload, err := s.openRowBackup(item); err == nil {
 			statement = payload.Statement
 		}
-		out = append(out, map[string]any{"id": item.ID, "userId": item.UserID, "connectionId": item.ConnectionID, "database": item.Database, "schema": item.Schema, "table": item.Table, "kind": item.Kind, "rows": item.Rows, "statement": statement, "createdAt": item.CreatedAt})
+		out = append(out, map[string]any{"id": item.ID, "userId": item.UserID, "connectionId": item.ConnectionID, "database": item.Database, "schema": item.Schema, "table": item.Table, "kind": item.Kind, "rows": item.Rows, "statement": statement, "createdAt": item.CreatedAt, "restoredAt": item.RestoredAt})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"backups": out})
 }
@@ -990,3 +1084,42 @@ func (s *Server) deleteRowBackup(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
+
+// statusRecorder remembers the status a handler wrote.
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (r *statusRecorder) WriteHeader(status int) {
+	r.status = status
+	r.ResponseWriter.WriteHeader(status)
+}
+
+// backupInTransaction reports the engines whose backed-up write runs in a
+// transaction of Rowset's own together with the read that backs it up.
+func backupInTransaction(engineName string) bool {
+	switch strings.ToLower(engineName) {
+	case "postgres", "postgresql", "cockroachdb", "mysql", "mariadb", "mssql", "sqlserver", "sqlite", "duckdb":
+		return true
+	}
+	return false
+}
+
+// backupCountDiffers reports a write that changed another number of rows than
+// its backup holds. MySQL and MariaDB count only the rows an UPDATE actually
+// changed, so there an UPDATE may report fewer, never more.
+func backupCountDiffers(engineName string, command sqlguard.Kind, backedUp any, affected int64) bool {
+	rows, ok := backedUp.(int64)
+	if !ok {
+		return false
+	}
+	if command == sqlguard.Update && (strings.EqualFold(engineName, "mysql") || strings.EqualFold(engineName, "mariadb")) {
+		return affected > rows
+	}
+	return affected != rows
+}
+
+// backupReadKey carries, between the backup and the write in one request, a
+// backup that read no rows. It is removed before the response.
+const backupReadKey = "backupRead"

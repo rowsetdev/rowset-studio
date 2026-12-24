@@ -419,6 +419,9 @@ var adminFunctions = map[string]bool{
 	"pg_create_logical_replication_slot": true, "pg_drop_replication_slot": true, "pg_replication_origin_drop": true,
 	"set_config": true, "setval": true, "lo_import": true, "lo_export": true, "lo_unlink": true,
 	"pg_file_write": true, "pg_file_unlink": true, "pg_file_rename": true,
+	// Reading the server's own files is administration too, even on a
+	// connection whose user is allowed to.
+	"pg_read_file": true, "pg_read_binary_file": true, "pg_ls_dir": true,
 	// dblink runs any statement it is given, DELETE ... RETURNING included.
 	"dblink": true, "dblink_exec": true, "dblink_send_query": true,
 	// SQL Server's pass-through rowsets run their query text on another
@@ -805,6 +808,13 @@ var sessionStateVerbs = map[string]bool{
 	"listen": true, "unlisten": true, "prepare": true, "discard": true, "reset": true,
 }
 
+// sessionLockFunctions take a lock held by the session until it is released
+// or the connection closes: PostgreSQL's advisory locks, MySQL's named locks.
+var sessionLockFunctions = map[string]bool{
+	"pg_advisory_lock": true, "pg_advisory_lock_shared": true, "pg_try_advisory_lock": true,
+	"pg_try_advisory_lock_shared": true, "get_lock": true,
+}
+
 // transactionVerbs name the statements that end a transaction or mark a point
 // inside one.
 var transactionVerbs = map[string]bool{
@@ -848,6 +858,13 @@ func markSessionEffects(info *Info) {
 	for index, token := range info.Tokens {
 		if token.Quoted {
 			continue
+		}
+		// A session-level lock outlives the statement on the connection that
+		// took it; on a pooled connection it would stay held, and the unlock
+		// could land on another connection and do nothing.
+		if sessionLockFunctions[token.Lower] && index+1 < len(info.Tokens) && info.Tokens[index+1].Text == "(" {
+			info.TouchesSession = true
+			return
 		}
 		// A temporary table outlives the statement that created it exactly as
 		// a variable does, so it needs the same connection of its own. On SQL
@@ -1308,7 +1325,7 @@ func extractTables(tokens []Token) []TableRef {
 		if keyword == "into" && i+1 < len(tokens) && (tokens[i+1].keyword("outfile") || tokens[i+1].keyword("dumpfile")) {
 			continue
 		}
-		if !isTable {
+		if !isTable || keyword == "from" && insideFromTakingFunction(tokens, i) {
 			continue
 		}
 		j := i + 1
@@ -1452,6 +1469,24 @@ func liftsReadOnly(tokens []Token) bool {
 		}
 		if token.Lower == "read" && index+1 < len(tokens) && tokens[index+1].keyword("write") {
 			return true
+		}
+	}
+	return false
+}
+
+// fromTakingFunctions use FROM inside their parentheses for an argument:
+// EXTRACT(YEAR FROM created_at), SUBSTRING(name FROM 2), TRIM(BOTH FROM x).
+var fromTakingFunctions = map[string]bool{"extract": true, "substring": true, "substr": true, "trim": true, "overlay": true, "position": true}
+
+// insideFromTakingFunction reports a FROM that is one of those arguments.
+func insideFromTakingFunction(tokens []Token, at int) bool {
+	depth := tokens[at].Depth
+	if depth == 0 {
+		return false
+	}
+	for index := at - 1; index > 0; index-- {
+		if tokens[index].Text == "(" && tokens[index].Depth == depth-1 {
+			return fromTakingFunctions[tokens[index-1].Lower] && !tokens[index-1].Quoted
 		}
 	}
 	return false

@@ -19,6 +19,8 @@ export interface RowBackup {
   rows: number;
   statement: string;
   createdAt: string;
+  /** When the backup was last restored; empty if never. */
+  restoredAt?: string;
 }
 
 export function listRowBackups() {
@@ -29,8 +31,8 @@ function restoreScript(id: string) {
   return api<{ sql: string; connectionId: string; database: string; table: string }>(`/row-backups/${id}/restore`);
 }
 
-function applyRowBackup(id: string) {
-  return api<{ rows: number }>(`/row-backups/${id}/apply`, { method: "POST" });
+function applyRowBackup(id: string, again: boolean) {
+  return api<{ rows: number }>(`/row-backups/${id}/apply${again ? "?again=1" : ""}`, { method: "POST" });
 }
 
 function deleteRowBackup(id: string) {
@@ -57,8 +59,8 @@ export default function RowBackups({ connections, search }: { connections: Conne
     onSuccess: () => { setRemoving(null); void queryClient.invalidateQueries({ queryKey: ["row-backups"] }); },
   });
   const apply = useMutation({
-    mutationFn: (item: RowBackup) => applyRowBackup(item.id),
-    onSuccess: (result, item) => { setRestoring(null); setRestored(`${result.rows} row(s) of ${item.table} restored.`); },
+    mutationFn: (item: RowBackup) => applyRowBackup(item.id, Boolean(item.restoredAt)),
+    onSuccess: (result, item) => { setRestoring(null); setRestored(`${result.rows} row(s) of ${item.table} restored.`); void queryClient.invalidateQueries({ queryKey: ["row-backups"] }); },
     onError: (err) => { setRestoring(null); setError(err instanceof Error ? err.message : "The restore failed; nothing was changed."); },
   });
   const byId = new Map(connections.map((connection) => [connection.id, connection]));
@@ -127,7 +129,10 @@ export default function RowBackups({ connections, search }: { connections: Conne
                       <span className="font-mono text-[12px] text-slate-700 dark:text-slate-200">{table}</span>
                     </td>
                     <td className="max-w-[440px] px-3 py-2"><code className="block truncate font-mono text-[12px] text-slate-500" title={item.statement}>{item.statement}</code></td>
-                    <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums text-slate-500">{item.rows}</td>
+                    <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums text-slate-500">
+                      {item.rows}
+                      {item.restoredAt && <span className="ml-2 rounded bg-emerald-50 px-1.5 py-0.5 text-[11px] font-medium text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300" title={`Restored ${new Date(item.restoredAt).toLocaleString()}`}>Restored</span>}
+                    </td>
                     <td className="whitespace-nowrap px-2 py-2">
                       <span className="flex justify-end gap-1">
                         <button type="button" disabled={!connection} onClick={() => { setError(""); setRestored(""); setRestoring(item); }} title={connection ? "Put these rows back now, in one transaction" : "The connection was removed"} className="inline-flex h-6 items-center gap-1 rounded border border-slate-200 bg-white px-2 text-[12px] font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800">
@@ -149,7 +154,12 @@ export default function RowBackups({ connections, search }: { connections: Conne
         </div>
       )}
       {restoring && (
-      <Modal onClose={() => setRestoring(null)} title="Restore these rows?">
+      <Modal onClose={() => setRestoring(null)} title={restoring.restoredAt ? "Restore these rows again?" : "Restore these rows?"}>
+        {restoring.restoredAt && (
+          <p className="mb-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[13px] text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+            This backup was already restored on {new Date(restoring.restoredAt).toLocaleString()}.{restoring.kind === "delete" ? " Restoring it again inserts the rows a second time wherever no key stops it." : ""}
+          </p>
+        )}
         <p className="text-[13px] text-slate-600 dark:text-slate-300">
           {restoring.kind === "delete"
             ? `The ${restoring.rows} deleted row(s) are inserted back into ${restoring.table}.`
@@ -167,7 +177,7 @@ export default function RowBackups({ connections, search }: { connections: Conne
         </p>
         <div className="mt-4 flex justify-end gap-2">
           <button type="button" onClick={() => setRestoring(null)} className="h-8 rounded-md px-3 text-[13px] text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800">Cancel</button>
-          <Button disabled={apply.isPending} onClick={() => apply.mutate(restoring)}>{apply.isPending ? "Restoring…" : "Restore rows"}</Button>
+          <Button disabled={apply.isPending} onClick={() => apply.mutate(restoring)}>{apply.isPending ? "Restoring…" : restoring.restoredAt ? "Restore again" : "Restore rows"}</Button>
         </div>
       </Modal>
       )}
