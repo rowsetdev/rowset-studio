@@ -102,6 +102,11 @@ func Evaluate(input Input) Decision {
 			return d
 		}
 	}
+	// A read-only connection runs in the database's own read-only mode where
+	// the engine has one, so the setting that turns that mode off is a write.
+	if input.ReadOnly && stmt.LiftsReadOnly && !input.Cleared {
+		return Decision{Effect: Deny, PolicyID: "read_only_role", Reason: "a read-only connection may not turn its read-only mode off", Risk: High}
+	}
 	if input.ReadOnly && sqlguard.IsWrite(stmt.Kind) && !input.Cleared {
 		return Decision{Effect: Deny, PolicyID: "read_only_role", Reason: "read-only role may not run write statements", Risk: High}
 	}

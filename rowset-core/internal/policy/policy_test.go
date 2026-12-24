@@ -120,3 +120,15 @@ func TestAlterDropUsesDropGuardrail(t *testing.T) {
 		}
 	}
 }
+
+func TestReadOnlyMayNotLiftItsReadOnlyMode(t *testing.T) {
+	for _, sql := range []string{"SET default_transaction_read_only = off", "PRAGMA query_only = 0", "PRAGMA user_version = 3"} {
+		got := Evaluate(Input{Statement: statement(t, sql), ReadOnly: true, Disabled: map[string]bool{}, Enabled: map[string]bool{}})
+		if got.Effect != Deny || got.PolicyID != "read_only_role" {
+			t.Fatalf("%q on a read-only connection: %#v", sql, got)
+		}
+		if got := Evaluate(Input{Statement: statement(t, sql), Disabled: map[string]bool{}, Enabled: map[string]bool{}}); got.Effect != Allow {
+			t.Fatalf("%q on a writable connection: %#v", sql, got)
+		}
+	}
+}

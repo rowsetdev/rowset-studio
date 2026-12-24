@@ -49,7 +49,13 @@ func openAdditional(connection Connection, tunnel *ssh.Client) (*sql.DB, error) 
 			return openDuckDB(connection.Database)
 		}
 		uri := (&url.URL{Scheme: "file", Path: connection.Database}).String()
-		return sql.Open("sqlite", uri+"?mode=rw&_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)")
+		options := "?mode=rw&_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)"
+		if connection.ReadOnly {
+			// query_only refuses every write on the connection, triggers and
+			// PRAGMA assignments included.
+			options += "&_pragma=query_only(1)"
+		}
+		return sql.Open("sqlite", uri+options)
 	}
 	tls, err := tlsConfig(connection.TLS, connection.Host)
 	if err != nil {

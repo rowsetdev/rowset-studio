@@ -1,0 +1,90 @@
+package sqlguard
+
+import "testing"
+
+// TestStatementsThatPassedAsSomethingSafer pins statements that were read as
+// safer than they are and so got past a guardrail.
+func TestStatementsThatPassedAsSomethingSafer(t *testing.T) {
+	cases := []struct {
+		dialect Dialect
+		sql     string
+		kind    Kind
+	}{
+		// A PRAGMA that sets something writes the database file.
+		{DialectGeneric, "PRAGMA user_version = 99", DDL},
+		{DialectGeneric, "PRAGMA main.user_version=7", DDL},
+		{DialectGeneric, "PRAGMA journal_mode(OFF)", DDL},
+		{DialectGeneric, "PRAGMA wal_checkpoint", DDL},
+		{DialectGeneric, "PRAGMA enable_profiling", Session},
+		// ... and the reading ones stay reads.
+		{DialectGeneric, "PRAGMA table_info(orders)", Select},
+		{DialectGeneric, "PRAGMA main.index_list('orders')", Select},
+		{DialectGeneric, "PRAGMA user_version", Select},
+		// SQL Server needs no semicolon between statements.
+		{DialectMSSQL, "SELECT 1 DELETE FROM orders", Delete},
+		{DialectMSSQL, "SELECT 1\nGO\nDELETE FROM orders", Delete},
+		{DialectMSSQL, "DECLARE @n int DELETE FROM orders WHERE id = @n", Delete},
+		{DialectMSSQL, "PRINT 'x' DROP TABLE orders", DDL},
+		{DialectMSSQL, "SELECT 1 EXEC sp_who", DDL},
+		{DialectMSSQL, "DECLARE c CURSOR FOR SELECT id FROM orders FOR UPDATE OF status", Session},
+		{DialectMSSQL, "SELECT [delete], [update] FROM audit", Select},
+		{DialectMSSQL, "DECLARE @t TABLE (a int) INSERT INTO @t VALUES (1)", Session},
+		// Pass-through rowsets run their text on another server.
+		{DialectMSSQL, "SELECT * FROM OPENQUERY(remote, 'DELETE FROM t')", DDL},
+		{DialectMSSQL, "SELECT * FROM OPENROWSET('MSOLEDBSQL', 'x', 'SELECT 1')", DDL},
+	}
+	for _, test := range cases {
+		info, err := ParseDialect(test.dialect, test.sql)
+		if err != nil || info.Kind != test.kind {
+			t.Errorf("%s %q: kind %s, error %v; want %s", test.dialect, test.sql, info.Kind, err, test.kind)
+		}
+	}
+}
+
+func TestConstantWhereDoesNotScopeAWrite(t *testing.T) {
+	unscoped := []string{
+		"DELETE FROM t WHERE 1", "DELETE FROM t WHERE 'x'", "DELETE FROM t WHERE 1 AND 1",
+		"DELETE FROM t WHERE id > 0 OR 1", "DELETE FROM t WHERE ((1))", "DELETE FROM t WHERE NULL IS NULL",
+		"DELETE FROM t WHERE 'a' LIKE '%'", "UPDATE t SET a = 1 WHERE 1 BETWEEN 0 AND 2",
+		"DELETE FROM t WHERE coalesce(1, 1) = 1", "DELETE FROM t WHERE EXISTS (SELECT 1)",
+		"DELETE FROM t WHERE @all = 1",
+	}
+	for _, sql := range unscoped {
+		for _, dialect := range []Dialect{DialectGeneric, DialectPostgres, DialectMySQL, DialectMSSQL} {
+			info, err := ParseDialect(dialect, sql)
+			if err != nil || info.HasWhere {
+				t.Errorf("%s %q: HasWhere %v, error %v; want an unscoped write", dialect, sql, info.HasWhere, err)
+			}
+		}
+	}
+	scoped := []string{
+		"DELETE FROM t WHERE id = 1", "DELETE FROM t WHERE id IN (SELECT id FROM u)", "DELETE FROM t WHERE 1 = 0",
+		"DELETE FROM t WHERE created_at < current_date - 30", "UPDATE t SET a = 1 WHERE \"id\" = $1",
+		"DELETE FROM t WHERE status = 'old' OR 1 = 0", "DELETE FROM t WHERE lower(name) LIKE 'a%'",
+	}
+	for _, sql := range scoped {
+		info, err := ParseDialect(DialectPostgres, sql)
+		if err != nil || !info.HasWhere {
+			t.Errorf("%q: HasWhere %v, error %v; want a scoped write", sql, info.HasWhere, err)
+		}
+	}
+}
+
+func TestLiftsReadOnly(t *testing.T) {
+	lifts := []string{
+		"SET default_transaction_read_only = off", "SET SESSION CHARACTERISTICS AS TRANSACTION READ WRITE",
+		"SET TRANSACTION READ WRITE", "SET transaction_read_only = 0", "SET SESSION tx_read_only = 0",
+		"SET @@session.transaction_read_only = 0", "PRAGMA query_only = 0", "RESET default_transaction_read_only",
+		"BEGIN; SET TRANSACTION READ WRITE; SELECT f(); COMMIT",
+	}
+	for _, sql := range lifts {
+		if info, _ := ParseDialect(DialectGeneric, sql); !info.LiftsReadOnly {
+			t.Errorf("%q: LiftsReadOnly false", sql)
+		}
+	}
+	for _, sql := range []string{"SET search_path = app", "SET TRANSACTION ISOLATION LEVEL SERIALIZABLE", "SELECT read_only FROM settings", "SET statement_timeout = 0"} {
+		if info, _ := ParseDialect(DialectGeneric, sql); info.LiftsReadOnly {
+			t.Errorf("%q: LiftsReadOnly true", sql)
+		}
+	}
+}

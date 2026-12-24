@@ -69,6 +69,11 @@ type Info struct {
 	// SwitchesDatabase marks a bare USE: the connection a statement runs on is
 	// chosen per request, so switching it inside one would be forgotten.
 	SwitchesDatabase bool
+	// LiftsReadOnly marks a setting that turns a session's or transaction's
+	// read-only mode off: SET default_transaction_read_only = off, SET
+	// TRANSACTION READ WRITE, PRAGMA query_only = 0. A read-only connection
+	// relies on that mode, so the guardrail refuses these for it.
+	LiftsReadOnly bool
 	// IsScript marks several statements read as one: Kind is then the riskiest
 	// of them, the flags are the union, and Tokens covers the whole script.
 	// A caller that rewrites or reads back one statement needs to know it was
@@ -199,6 +204,7 @@ func mergeScript(dialect Dialect, sql string, statements []string) Info {
 		merged.TouchesSession = merged.TouchesSession || part.TouchesSession
 		merged.ControlsTransaction = merged.ControlsTransaction || part.ControlsTransaction
 		merged.SwitchesDatabase = merged.SwitchesDatabase || part.SwitchesDatabase
+		merged.LiftsReadOnly = merged.LiftsReadOnly || part.LiftsReadOnly
 
 	}
 	if len(parts) == 0 {
@@ -291,10 +297,12 @@ func classifyStatement(dialect Dialect, statement string) (Info, error) {
 	info := Info{Dialect: dialect, Raw: raw, Tokens: tokens}
 	first := tokens[0].Lower
 	switch first {
-	case "select", "values", "table", "show", "describe", "desc", "pragma", "fetch":
+	case "select", "values", "table", "show", "describe", "desc", "fetch":
 		// FETCH reads the next rows of an open cursor, so it is a read like
 		// any other: row limits and masking apply to what it returns.
 		info.Kind = Select
+	case "pragma":
+		info.Kind = pragmaKind(tokens)
 	case "explain":
 		// PostgreSQL's EXPLAIN ANALYZE runs the statement it explains, so
 		// EXPLAIN ANALYZE DELETE really deletes. Plain EXPLAIN only plans.
@@ -354,6 +362,17 @@ func classifyStatement(dialect Dialect, statement string) (Info, error) {
 		// through, so it stays unclassified and the guardrail decides.
 		info.Kind = Other
 	}
+	// T-SQL needs no semicolon between statements: "SELECT 1 DELETE FROM t"
+	// and "DECLARE @n int DELETE FROM t" are two statements the server runs
+	// one after the other. A read or session statement that goes on into a
+	// write is judged by that write.
+	if dialect == DialectMSSQL && (info.Kind == Select || info.Kind == Session) && info.Command != DDL {
+		before := info.Kind
+		classifyImplicitStatements(&info)
+		if scriptRank[info.Kind] < scriptRank[before] {
+			info.Kind, info.Command = before, before
+		}
+	}
 	// ALTER ... DROP removes schema objects just as DROP does. Ignore quoted
 	// identifiers, comments and string literals when marking the operation.
 	if tokens[0].keyword("alter") {
@@ -402,6 +421,9 @@ var adminFunctions = map[string]bool{
 	"pg_file_write": true, "pg_file_unlink": true, "pg_file_rename": true,
 	// dblink runs any statement it is given, DELETE ... RETURNING included.
 	"dblink": true, "dblink_exec": true, "dblink_send_query": true,
+	// SQL Server's pass-through rowsets run their query text on another
+	// server, so SELECT * FROM OPENQUERY(srv, 'DELETE ...') deletes there.
+	"openquery": true, "openrowset": true, "opendatasource": true,
 	"load_extension": true,
 }
 
@@ -540,8 +562,81 @@ func whereIsTautology(tokens []Token) bool {
 			expression = append(expression, token)
 		}
 	}
+	return expressionIsTautology(expression)
+}
+
+// expressionIsTautology reports a WHERE expression that holds on every row:
+// one constantBoolean can prove true, or one where some OR branch reads no
+// column at all ("WHERE 'a' LIKE '%'", "WHERE NULL IS NULL", "WHERE id > 0
+// OR 1"). A branch with no column has the same value on every row, so it
+// either keeps every row or none; only one proven false (WHERE 1 = 0, the
+// usual way to copy a table's shape) is left alone.
+func expressionIsTautology(expression []Token) bool {
 	known, value := constantBoolean(expression)
-	return known && value
+	if known {
+		return value
+	}
+	for _, branch := range topLevelBranches(expression, "or") {
+		if len(branch) == 0 || referencesColumn(branch) {
+			continue
+		}
+		if known, value := constantBoolean(branch); !known || value {
+			return true
+		}
+	}
+	return false
+}
+
+// topLevelBranches splits tokens at the operator where it is not nested in
+// parentheses, after unwrapping parentheses around the whole expression.
+func topLevelBranches(tokens []Token, operator string) [][]Token {
+	for wrapsAll(tokens) {
+		tokens = tokens[1 : len(tokens)-1]
+	}
+	if len(tokens) == 0 {
+		return nil
+	}
+	depth := tokens[0].Depth
+	var branches [][]Token
+	start := 0
+	for index, token := range tokens {
+		if token.Depth == depth && token.keyword(operator) {
+			branches = append(branches, tokens[start:index])
+			start = index + 1
+		}
+	}
+	return append(branches, tokens[start:])
+}
+
+// valueWords are the words of an expression that are not names: operators,
+// literals and the niladic functions that take no parentheses.
+var valueWords = map[string]bool{
+	"and": true, "or": true, "not": true, "is": true, "null": true, "true": true, "false": true, "unknown": true,
+	"like": true, "ilike": true, "glob": true, "regexp": true, "rlike": true, "similar": true, "to": true, "escape": true,
+	"between": true, "in": true, "exists": true, "case": true, "when": true, "then": true, "else": true, "end": true,
+	"distinct": true, "from": true, "any": true, "some": true, "all": true, "collate": true, "binary": true, "div": true, "mod": true,
+	"select": true, "as": true, "interval": true, "date": true, "time": true, "timestamp": true,
+	"current_date": true, "current_time": true, "current_timestamp": true, "localtime": true, "localtimestamp": true,
+	"current_user": true, "session_user": true, "user": true, "current_role": true,
+}
+
+// referencesColumn reports whether an expression names anything that could
+// be a column: an identifier that is not a function call, a keyword or a
+// literal. A T-SQL @variable or a bind parameter is a value, not a column.
+func referencesColumn(tokens []Token) bool {
+	for index, token := range tokens {
+		if token.Quoted {
+			return true
+		}
+		if !token.Identifier || valueWords[token.Lower] || literalToken(token.Text) || strings.HasPrefix(token.Text, "@") {
+			continue
+		}
+		if index+1 < len(tokens) && tokens[index+1].Text == "(" {
+			continue
+		}
+		return true
+	}
+	return false
 }
 
 func constantBoolean(tokens []Token) (bool, bool) {
@@ -745,7 +840,8 @@ func markSessionEffects(info *Info) {
 	case first.Lower == "use":
 		info.SwitchesDatabase = true
 	}
-	if sessionStateVerbs[first.Lower] {
+	info.LiftsReadOnly = liftsReadOnly(info.Tokens)
+	if sessionStateVerbs[first.Lower] || first.Lower == "pragma" && info.Kind != Select {
 		info.TouchesSession = true
 		return
 	}
@@ -858,8 +954,7 @@ func whereAtDepthIsTautology(tokens []Token, depth int) bool {
 		}
 		expression = append(expression, token)
 	}
-	known, value := constantBoolean(expression)
-	return known && value
+	return expressionIsTautology(expression)
 }
 
 func Normalize(info Info) (string, string) {
@@ -1249,3 +1344,115 @@ func extractTables(tokens []Token) []TableRef {
 }
 
 var reserved = map[string]bool{"from": true, "into": true, "outfile": true, "dumpfile": true, "where": true, "join": true, "left": true, "right": true, "full": true, "inner": true, "outer": true, "cross": true, "on": true, "group": true, "order": true, "limit": true, "offset": true, "fetch": true, "returning": true, "union": true, "intersect": true, "except": true, "set": true, "values": true, "using": true, "with": true, "use": true, "force": true, "ignore": true, "window": true, "qualify": true, "for": true, "having": true}
+
+// readPragmas are the SQLite and DuckDB pragmas that take an argument and
+// still only read: PRAGMA table_info(orders) describes a table.
+var readPragmas = map[string]bool{
+	"table_info": true, "table_xinfo": true, "table_list": true, "index_list": true, "index_info": true,
+	"index_xinfo": true, "foreign_key_list": true, "foreign_key_check": true, "integrity_check": true,
+	"quick_check": true, "storage_info": true, "show": true, "database_size": true, "metadata_info": true,
+	"function_list": true, "pragma_list": true, "module_list": true, "collation_list": true,
+	"database_list": true, "compile_options": true,
+}
+
+// writePragmas change the database file even with no argument.
+var writePragmas = map[string]bool{
+	"optimize": true, "wal_checkpoint": true, "incremental_vacuum": true, "force_checkpoint": true,
+}
+
+// pragmaKind tells a PRAGMA that reads from one that writes. PRAGMA
+// user_version = 7 rewrites the file header, PRAGMA journal_mode = OFF turns
+// off crash safety and PRAGMA writable_schema = 1 unlocks the schema, so a
+// PRAGMA that sets something is administration, not a read. DuckDB's bare
+// enable_/disable_ pragmas change only the session.
+func pragmaKind(tokens []Token) Kind {
+	name := 1
+	if len(tokens) > 3 && tokens[2].Text == "." {
+		name = 3
+	}
+	if name >= len(tokens) {
+		return Select
+	}
+	pragma := tokens[name].Lower
+	for _, token := range tokens[name+1:] {
+		if token.Depth == 0 && token.Text == "=" {
+			return DDL
+		}
+	}
+	if name+1 < len(tokens) && tokens[name+1].Text == "(" && !readPragmas[pragma] {
+		return DDL
+	}
+	if writePragmas[pragma] {
+		return DDL
+	}
+	if strings.HasPrefix(pragma, "enable_") || strings.HasPrefix(pragma, "disable_") {
+		return Session
+	}
+	return Select
+}
+
+// implicitStatementVerbs start a T-SQL statement wherever they stand at the
+// top level of a batch; none of them can be a column or clause keyword of a
+// SELECT or DECLARE, so their presence means a second statement.
+var implicitStatementVerbs = map[string]bool{
+	"insert": true, "update": true, "delete": true, "merge": true, "drop": true, "truncate": true,
+	"create": true, "alter": true, "grant": true, "revoke": true, "deny": true, "exec": true, "execute": true,
+	"backup": true, "restore": true, "dbcc": true, "kill": true, "shutdown": true, "bulk": true, "reconfigure": true,
+}
+
+// classifyImplicitStatements upgrades a T-SQL read or session statement that
+// carries a second, unterminated statement: "SELECT 1 DELETE FROM t".
+func classifyImplicitStatements(info *Info) {
+	found := false
+	for index, token := range info.Tokens[1:] {
+		actual := index + 1
+		if token.Quoted || token.Depth != 0 || !implicitStatementVerbs[token.Lower] {
+			continue
+		}
+		// DECLARE c CURSOR FOR SELECT ... FOR UPDATE names updatable columns.
+		if token.Lower == "update" && info.Tokens[actual-1].keyword("for") {
+			continue
+		}
+		found = true
+		break
+	}
+	if !found {
+		return
+	}
+	classifyBlock(info)
+	if info.Kind == Session {
+		info.Kind, info.Command = DDL, DDL
+	}
+}
+
+// readOnlySettings are the settings that hold a session or transaction
+// read-only on PostgreSQL, CockroachDB, MySQL, MariaDB and SQLite.
+var readOnlySettings = map[string]bool{
+	"default_transaction_read_only": true, "transaction_read_only": true, "tx_read_only": true,
+	"query_only": true, "read_only": true, "super_read_only": true,
+}
+
+// liftsReadOnly reports a statement that sets one of readOnlySettings or asks
+// for a READ WRITE transaction mode.
+func liftsReadOnly(tokens []Token) bool {
+	if len(tokens) == 0 || tokens[0].Quoted {
+		return false
+	}
+	switch tokens[0].Lower {
+	case "set", "pragma", "reset", "begin", "start", "alter":
+	default:
+		return false
+	}
+	for index, token := range tokens {
+		if token.Quoted {
+			continue
+		}
+		if readOnlySettings[strings.TrimPrefix(token.Lower, "@@")] {
+			return true
+		}
+		if token.Lower == "read" && index+1 < len(tokens) && tokens[index+1].keyword("write") {
+			return true
+		}
+	}
+	return false
+}

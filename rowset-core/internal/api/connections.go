@@ -390,7 +390,7 @@ func (s *Server) engineConnectionAt(ctx context.Context, connection domain.Conne
 			}
 		}
 	}
-	return engine.Connection{ID: connection.ID, Engine: connection.Engine, Host: host, Port: port, Database: database, Username: connection.ConnectionUsername, Password: string(plaintext), TLS: settings, PoolSize: s.poolSize(connection.Engine), SSH: sshConfig, ContactPoints: contacts, CassandraConsistency: connection.CassandraConsistency, CassandraPageSize: connection.CassandraPageSize}, nil
+	return engine.Connection{ID: connection.ID, Engine: connection.Engine, Host: host, Port: port, Database: database, Username: connection.ConnectionUsername, Password: string(plaintext), TLS: settings, PoolSize: s.poolSize(connection.Engine), SSH: sshConfig, ContactPoints: contacts, CassandraConsistency: connection.CassandraConsistency, CassandraPageSize: connection.CassandraPageSize, ReadOnly: connection.ReadOnly}, nil
 }
 
 func (s *Server) sshConfigForConnection(ctx context.Context, connection domain.Connection) (engine.SSHConfig, error) {

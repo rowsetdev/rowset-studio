@@ -40,6 +40,11 @@ type Connection struct {
 	ContactPoints        []string
 	CassandraConsistency string
 	CassandraPageSize    int
+	// ReadOnly opens the pool in the database's own read-only mode where the
+	// engine has one (PostgreSQL, CockroachDB, MySQL, MariaDB, SQLite), so a
+	// function or procedure that writes fails there too, not only the
+	// statements the guardrail can read.
+	ReadOnly bool
 }
 type Result struct {
 	Columns      []string `json:"columns,omitempty"`
@@ -1116,6 +1121,9 @@ func openDatabase(connection Connection, tunnel *ssh.Client) (*sql.DB, error) {
 			return nil, err
 		}
 		parsed.TLSConfig, parsed.Fallbacks = config, nil
+		if connection.ReadOnly {
+			parsed.RuntimeParams["default_transaction_read_only"] = "on"
+		}
 		if tunnel != nil {
 			parsed.DialFunc = func(ctx context.Context, network, addr string) (net.Conn, error) {
 				return tunnelDial(ctx, tunnel, network, addr)
@@ -1128,6 +1136,18 @@ func openDatabase(connection Connection, tunnel *ssh.Client) (*sql.DB, error) {
 			return nil, err
 		}
 		parsed.TLS = config
+		if connection.ReadOnly {
+			if parsed.Params == nil {
+				parsed.Params = map[string]string{}
+			}
+			// MySQL 8 knows only transaction_read_only; MariaDB before 11.1
+			// knows only tx_read_only and keeps it as an alias since.
+			if strings.EqualFold(connection.Engine, "mariadb") {
+				parsed.Params["tx_read_only"] = "1"
+			} else {
+				parsed.Params["transaction_read_only"] = "1"
+			}
+		}
 		if tunnel != nil {
 			// A per-connection network name so each tunnel dials its own server.
 			network := "rowset-ssh-" + connection.ID
@@ -1203,5 +1223,5 @@ func connectionString(connection Connection) (string, string, error) {
 func poolKey(connection Connection) string {
 	digest := sha256.Sum256([]byte(connection.Password))
 	ssh := sha256.Sum256([]byte(connection.SSH.Host + "|" + fmt.Sprint(connection.SSH.Port) + "|" + connection.SSH.User + "|" + connection.SSH.AuthMethod + "|" + connection.SSH.Password + "|" + connection.SSH.PrivateKey + "|" + connection.SSH.Passphrase + "|" + connection.SSH.KnownHost))
-	return fmt.Sprintf("%s|%s:%s:%d/%s/%s/%x/%s/%d/%x", connection.ID, connection.Engine, connection.Host, connection.Port, connection.Database, connection.Username, digest[:8], connection.TLS.digest(), connection.PoolSize, ssh[:8])
+	return fmt.Sprintf("%s|%s:%s:%d/%s/%s/%x/%s/%d/%x/%t", connection.ID, connection.Engine, connection.Host, connection.Port, connection.Database, connection.Username, digest[:8], connection.TLS.digest(), connection.PoolSize, ssh[:8], connection.ReadOnly)
 }
