@@ -5,7 +5,7 @@ and `scripts/package-macos.sh` stamp it into Studio (sidebar), the `rowset`
 executable and the macOS app. Every change set bumps the patch version and adds
 an entry here; after x.y.99 the next version is x.(y+1).0.
 
-## Unreleased
+## 0.1.18 — 2026-12-24
 
 - Result charts: **Chart** in the result toolbar draws any result as a bar,
   line, area, scatter, bubble, pie, donut, histogram, box plot, heatmap,
@@ -20,7 +20,6 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
   loads only when a chart opens.
 - Redis: sorted-set replies `WITHSCORES` (ZRANGE, ZREVRANGE, ZPOPMIN…) show
   member and score columns instead of pairs in one column.
-
 - Run all statements: a cancelled run names the statement it did not get to;
   before, "stopped at statement N" named the last one that finished.
 - Homebrew: `brew install rowsetdev/tap/rowset` on macOS and Linux. The
