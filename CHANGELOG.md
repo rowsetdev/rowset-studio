@@ -5,7 +5,7 @@ and `scripts/package-macos.sh` stamp it into Studio (sidebar), the `rowset`
 executable and the macOS app. Every change set bumps the patch version and adds
 an entry here; after x.y.99 the next version is x.(y+1).0.
 
-## Unreleased
+## 0.1.19 — 2026-12-24
 
 - Guardrails: closed ways past them found in a hardening pass.
   - A `PRAGMA` that sets something (`PRAGMA user_version = 7`,
