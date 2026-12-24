@@ -5,7 +5,7 @@ and `scripts/package-macos.sh` stamp it into Studio (sidebar), the `rowset`
 executable and the macOS app. Every change set bumps the patch version and adds
 an entry here; after x.y.99 the next version is x.(y+1).0.
 
-## 0.1.20 — unreleased
+## 0.1.20 — 2026-12-24
 
 - Connections: **Duplicate** starts a new connection from an existing one. The
   stored password, SSH and TLS secrets are copied inside Rowset and never sent
