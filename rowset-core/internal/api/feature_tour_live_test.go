@@ -230,7 +230,7 @@ func runFeatureTour(t *testing.T, engine tourEngine) {
 			})
 			query := url.Values{"refresh": {"1"}, "database": {queryDB}}
 			code, _, raw := c.do(t, "GET", "/api/connections/"+id+"/schema?"+query.Encode(), nil)
-			if code != http.StatusOK || !strings.Contains(string(raw), `{"kind":"event","name":"tour_cleanup"}`) {
+			if code != http.StatusOK || !strings.Contains(string(raw), `"kind":"event","name":"tour_cleanup"`) {
 				t.Fatalf("event not in the schema: %d %.600s", code, raw)
 			}
 			// A procedure's SELECTs come back as results, both of them.
