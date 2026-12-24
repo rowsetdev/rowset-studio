@@ -13,6 +13,8 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
     Before, it passed as a read.
   - SQL Server needs no semicolon between statements, so `SELECT 1 DELETE
     FROM t` is now judged by its DELETE.
+  - ClickHouse `ALTER TABLE t DELETE WHERE 1` and `ALTER TABLE t UPDATE …
+    WHERE 1 = 1` count as a DELETE or UPDATE without WHERE.
   - `OPENQUERY`, `OPENROWSET` and `OPENDATASOURCE` count as administration:
     their text runs on another server.
   - A `WHERE` with a branch that reads no column (`WHERE 1`, `WHERE id > 0 OR

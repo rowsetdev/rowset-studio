@@ -242,6 +242,9 @@ func mergeScript(dialect Dialect, sql string, statements []string) Info {
 	// be on its own. Each statement's own missing WHERE is recorded so the
 	// guardrails judge all of them, not only the one the script is named by.
 	for _, part := range parts {
+		merged.Unscoped = append(merged.Unscoped, part.Unscoped...)
+	}
+	for _, part := range parts {
 		if part.HasWhere || merged.LacksWhere(part.Kind) {
 			continue
 		}
@@ -396,6 +399,9 @@ func classifyStatement(dialect Dialect, statement string) (Info, error) {
 		info.HasWhere = writesHaveEffectiveWhere(tokens)
 	} else if info.HasWhere && info.Kind == Select && whereIsTautology(tokens) {
 		info.HasWhere = false
+	}
+	if dialect == DialectGeneric && tokens[0].keyword("alter") {
+		info.Unscoped = unscopedMutations(tokens)
 	}
 	markSessionEffects(&info)
 	info.Tables = extractTables(tokens)
@@ -1490,4 +1496,37 @@ func insideFromTakingFunction(tokens []Token, at int) bool {
 		}
 	}
 	return false
+}
+
+// unscopedMutations finds ClickHouse mutations that change every row: ALTER
+// TABLE t DELETE WHERE 1 and ALTER TABLE t UPDATE a = 1 WHERE 1 = 1. They are
+// written as ALTER, so the kind alone would hide them from the rules against
+// a DELETE or UPDATE without WHERE.
+func unscopedMutations(tokens []Token) []Kind {
+	var unscoped []Kind
+	for index, token := range tokens {
+		if token.Quoted || token.Depth != 0 || index+2 >= len(tokens) {
+			continue
+		}
+		kind := Kind("")
+		switch {
+		case token.Lower == "delete" && (tokens[index+1].keyword("where") || tokens[index+1].keyword("in")):
+			kind = Delete
+		case token.Lower == "update" && tokens[index+2].Text == "=":
+			kind = Update
+		default:
+			continue
+		}
+		scoped := false
+		for next := index + 1; next < len(tokens); next++ {
+			if tokens[next].Depth == 0 && tokens[next].keyword("where") {
+				scoped = !whereAtDepthIsTautology(tokens[next+1:], 0)
+				break
+			}
+		}
+		if !scoped {
+			unscoped = append(unscoped, kind)
+		}
+	}
+	return unscoped
 }

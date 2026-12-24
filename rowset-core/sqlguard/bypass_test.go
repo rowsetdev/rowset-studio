@@ -112,3 +112,20 @@ func TestFromInsideAFunctionNamesNoTable(t *testing.T) {
 		t.Fatalf("subquery table lost: %#v", info.Tables)
 	}
 }
+
+func TestClickHouseMutationsOfEveryRow(t *testing.T) {
+	cases := map[string]Kind{
+		"ALTER TABLE t DELETE WHERE 1": Delete, "ALTER TABLE t UPDATE a = 1 WHERE 1 = 1": Update,
+		"ALTER TABLE t DELETE IN PARTITION 1 WHERE true": Delete, "SELECT 1; ALTER TABLE t DELETE WHERE 1": Delete,
+	}
+	for sql, kind := range cases {
+		if info, err := ParseDialect(DialectGeneric, sql); err != nil || !info.LacksWhere(kind) {
+			t.Errorf("%q: unscoped %v, error %v", sql, info.Unscoped, err)
+		}
+	}
+	for _, sql := range []string{"ALTER TABLE t DELETE WHERE id = 1", "ALTER TABLE t UPDATE a = 1 WHERE id = 1", "ALTER TABLE t ADD CONSTRAINT f FOREIGN KEY (a) REFERENCES u ON DELETE CASCADE ON UPDATE CASCADE", "ALTER TABLE t ADD COLUMN update Int32"} {
+		if info, _ := ParseDialect(DialectGeneric, sql); info.LacksWhere(Delete) || info.LacksWhere(Update) {
+			t.Errorf("%q: unscoped %v", sql, info.Unscoped)
+		}
+	}
+}
