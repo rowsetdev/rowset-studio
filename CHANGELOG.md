@@ -42,6 +42,9 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
   own, so a lock cannot stay held on a pooled connection.
   `pg_read_file`, `pg_read_binary_file` and `pg_ls_dir` count as
   administration.
+- Closing the browser window or tab with a manual transaction open rolls it
+  back straight away. Before, it kept its locks until the idle timeout (an
+  hour on the desktop).
 - DuckDB 2.0.1 (was 1.5.5): files created by DuckDB 2.x open. A second
   connection to the same DuckDB file works; before, it failed with
   "the configuration has been locked".

@@ -278,16 +278,32 @@ function EditorWorkspace({ snapshot, initial }: { snapshot: WorkspaceSnapshot; i
     const leaving = (event: BeforeUnloadEvent) => {
       if (Object.keys(transactions.current).length || Object.keys(controllers.current).length || Object.keys(multiControllers.current).length || transactionOperations.current.size || Object.values(scripts.current).some(Boolean)) { event.preventDefault(); event.returnValue = ""; }
     };
+    // A closed window or tab never unmounts, so its open transactions would
+    // hold their locks until the idle timeout. The rollback is sent with
+    // keepalive so it outlives the page. Only the transaction's own endpoint
+    // knows its id; the other answers "not found".
+    const hidden = (event: PageTransitionEvent) => {
+      if (event.persisted) return;
+      for (const tx of Object.values(transactions.current)) {
+        void rollbackTxn(tx.connectionId, tx.id, true).catch(() => undefined);
+        void mongoRollbackTxn(tx.connectionId, tx.id, true).catch(() => undefined);
+      }
+    };
     window.addEventListener("beforeunload", leaving);
+    window.addEventListener("pagehide", hidden);
     const running = controllers.current, txns = transactions.current, batches = scripts.current, multi = multiControllers.current, planRequests = planControllers.current;
     return () => {
       mounted.current = false;
       Object.keys(batches).forEach(id => { batches[id] = false; });
       window.removeEventListener("beforeunload", leaving);
+      window.removeEventListener("pagehide", hidden);
       Object.values(running).forEach(c => c.abort());
       Object.values(multi).forEach(c => c.abort());
       Object.values(planRequests).forEach(c => c.abort());
-      Object.values(txns).forEach(t => void rollbackTxn(t.connectionId, t.id).catch(() => undefined));
+      Object.values(txns).forEach(t => {
+        void rollbackTxn(t.connectionId, t.id).catch(() => undefined);
+        void mongoRollbackTxn(t.connectionId, t.id).catch(() => undefined);
+      });
     };
   }, []);
 

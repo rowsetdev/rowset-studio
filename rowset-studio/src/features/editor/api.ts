@@ -203,8 +203,8 @@ export function commitTxn(connectionId: string, txnId: string) {
   return api<void>(`/connections/${connectionId}/txn/${txnId}/commit`, { method: "POST" });
 }
 
-export function rollbackTxn(connectionId: string, txnId: string) {
-  return api<void>(`/connections/${connectionId}/txn/${txnId}/rollback`, { method: "POST" });
+export function rollbackTxn(connectionId: string, txnId: string, keepalive = false) {
+  return api<void>(`/connections/${connectionId}/txn/${txnId}/rollback`, { method: "POST", keepalive });
 }
 
 export interface PlanResult {
@@ -296,8 +296,8 @@ export function mongoCommitTxn(connectionId: string, txnId: string) {
   return api<void>(`/connections/${connectionId}/documents/txn/${txnId}/commit`, { method: "POST" });
 }
 
-export function mongoRollbackTxn(connectionId: string, txnId: string) {
-  return api<void>(`/connections/${connectionId}/documents/txn/${txnId}/rollback`, { method: "POST" });
+export function mongoRollbackTxn(connectionId: string, txnId: string, keepalive = false) {
+  return api<void>(`/connections/${connectionId}/documents/txn/${txnId}/rollback`, { method: "POST", keepalive });
 }
 
 export function redisWrite(connectionId: string, request: { database?: string; key: string; type: "string" | "hash"; field?: string; value: string; ttlSeconds?: number; backup?: boolean }) {

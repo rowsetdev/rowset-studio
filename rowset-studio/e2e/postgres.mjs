@@ -256,7 +256,24 @@ try {
   await search.press("Escape");
   assert.equal(await readonlyBranch.getByRole("button", { name: "public.browser_probe", exact: true }).count(), 0, "clearing search should restore the collapsed database");
   assert.equal(unopenedMetadataRequests, 0, "the explorer connected to an unopened saved connection");
-  console.log("PostgreSQL browser E2E passed: grid edit, cancel/recover, reconnect, copy as Markdown, maintenance VACUUM, table statistics, index and table/column SQL drafts, read-only controls, collapsed-tree search and no unopened connections");
+  // Closing the window with a manual transaction open rolls it back at once
+  // instead of leaving its locks until the idle timeout.
+  const closingTicket = await request("/api/local/open", "POST", undefined, `Bearer ${state.key}`);
+  const closing = await browser.newPage();
+  await closing.goto(`${base}/connections?desktop=browser-postgres-close#local=${closingTicket.ticket}`);
+  await closing.getByRole("row", { name: /PostgreSQL browser fixture/ }).getByRole("button", { name: "Open", exact: true }).click();
+  await closing.getByTitle("New query tab").waitFor();
+  await closing.getByRole("switch", { name: "Manual commit" }).click();
+  await closing.locator(".monaco-editor .view-lines").first().click();
+  await closing.keyboard.press("ControlOrMeta+A");
+  await closing.keyboard.insertText("UPDATE browser_probe SET id = id WHERE id = 1");
+  await closing.getByRole("button", { name: /^Run/ }).first().click();
+  await closing.getByRole("button", { name: "Rollback", exact: true }).waitFor();
+  const openTransactions = () => docker("exec", pgName, "psql", "-U", "postgres", "-d", "rowset_e2e", "-tAc", "SELECT count(*) FROM pg_stat_activity WHERE state LIKE 'idle in transaction%'");
+  await waitFor(() => openTransactions() === "1", "an open transaction");
+  await closing.close({ runBeforeUnload: false });
+  await waitFor(() => openTransactions() === "0", "rollback after the window closed", 40);
+  console.log("PostgreSQL browser E2E passed: grid edit, cancel/recover, reconnect, copy as Markdown, maintenance VACUUM, table statistics, index and table/column SQL drafts, read-only controls, collapsed-tree search, no unopened connections and rollback when the window closes");
 } finally {
   await browser?.close();
   await stopDesktop();
