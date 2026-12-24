@@ -22,6 +22,10 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
   MariaDB and SQLite opens the connection in the database's own read-only
   mode, so a function that writes (`SELECT purge_orders()`) fails too. A
   statement that turns that mode off is refused.
+- Explain: a statement that starts with `ANALYZE` or `EXPLAIN` is refused.
+  Explain puts `EXPLAIN` in front of the statement, so `ANALYZE DELETE FROM
+  t` became `EXPLAIN ANALYZE DELETE FROM t` and, on DuckDB and CockroachDB,
+  deleted the rows past every policy, Safe mode included.
 - Row backups:
   - A backed-up UPDATE or DELETE outside a transaction now runs in one with
     its backup read, and is rolled back if it changed a different number of
