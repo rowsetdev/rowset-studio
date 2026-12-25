@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -262,33 +263,26 @@ func (s *Server) saveNewConnection(w http.ResponseWriter, r *http.Request, input
 		}
 		s.rollbackSecrets(r, createdSSH)
 	}
-	ciphertext, nonce, err := s.vault.Encrypt([]byte(input.Password))
-	if err != nil {
+	passwordID, ok := s.storeSecret(w, r, input.Password)
+	if !ok {
 		discardKey()
-		writeError(w, http.StatusInternalServerError, "INTERNAL", "secret encryption failed")
 		return false
 	}
-	secret := domain.Secret{ID: id.New(), Ciphertext: ciphertext, Nonce: nonce}
-	connection.SecretID = secret.ID
-	if err := s.store.CreateSecret(r.Context(), secret); err != nil {
-		discardKey()
-		writeStoreError(w, err)
-		return false
-	}
+	connection.SecretID = passwordID
 	if err := s.store.CreateConnection(r.Context(), connection); err != nil {
-		_ = s.store.DeleteSecret(r.Context(), secret.ID)
+		_ = s.store.DeleteSecret(r.Context(), passwordID)
 		discardKey()
 		writeStoreError(w, err)
 		return false
 	}
 	if err := s.store.ReplaceConnectionNodes(r.Context(), connection.ID, nodes); err != nil {
 		_ = s.store.DeleteConnection(r.Context(), connection.ID)
-		_ = s.store.DeleteSecret(r.Context(), secret.ID)
+		_ = s.store.DeleteSecret(r.Context(), passwordID)
 		discardKey()
 		writeStoreError(w, err)
 		return false
 	}
-	err = nil
+	var err error
 	if source != nil {
 		err = s.copyConnectionRules(r.Context(), *source, connection)
 	}
@@ -297,7 +291,7 @@ func (s *Server) saveNewConnection(w http.ResponseWriter, r *http.Request, input
 	}
 	if err != nil {
 		_ = s.store.DeleteConnection(r.Context(), connection.ID)
-		_ = s.store.DeleteSecret(r.Context(), secret.ID)
+		_ = s.store.DeleteSecret(r.Context(), passwordID)
 		discardKey()
 		writeStoreError(w, err)
 		return false
@@ -348,24 +342,17 @@ func (s *Server) updateConnection(w http.ResponseWriter, r *http.Request) {
 		}
 		s.rollbackSecrets(r, createdSSH)
 	}
-	var newSecret *domain.Secret
+	newSecretID := ""
 	if input.Password != "" {
-		ciphertext, nonce, err := s.vault.Encrypt([]byte(input.Password))
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "INTERNAL", "secret encryption failed")
-			return
-		}
-		newSecret = &domain.Secret{ID: id.New(), Ciphertext: ciphertext, Nonce: nonce}
-		connection.SecretID = newSecret.ID
-		if err := s.store.CreateSecret(r.Context(), *newSecret); err != nil {
+		if newSecretID, ok = s.storeSecret(w, r, input.Password); !ok {
 			discardKey()
-			writeStoreError(w, err)
 			return
 		}
+		connection.SecretID = newSecretID
 	}
 	if err := s.store.UpdateConnection(r.Context(), connection); err != nil {
-		if newSecret != nil {
-			_ = s.store.DeleteSecret(r.Context(), newSecret.ID)
+		if newSecretID != "" {
+			_ = s.store.DeleteSecret(r.Context(), newSecretID)
 		}
 		discardKey()
 		writeStoreError(w, err)
@@ -382,14 +369,14 @@ func (s *Server) updateConnection(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := s.store.ReplaceConnectionNodes(r.Context(), connection.ID, nodes); err != nil {
 		_ = s.store.UpdateConnection(r.Context(), existing)
-		if newSecret != nil {
-			_ = s.store.DeleteSecret(r.Context(), newSecret.ID)
+		if newSecretID != "" {
+			_ = s.store.DeleteSecret(r.Context(), newSecretID)
 		}
 		discardKey()
 		writeStoreError(w, err)
 		return
 	}
-	if newSecret != nil {
+	if newSecretID != "" {
 		_ = s.store.DeleteSecret(r.Context(), existing.SecretID)
 	}
 	if replacedKey != "" {
@@ -442,11 +429,7 @@ func (s *Server) engineConnectionAt(ctx context.Context, connection domain.Conne
 	if engine.FileEngine(connection.Engine) && database != "" && database != connection.Database {
 		return engine.Connection{}, fmt.Errorf("a local connection can only open its configured database file")
 	}
-	secret, err := s.store.SecretForConnection(ctx, connection.OrgID, connection.ID)
-	if err != nil {
-		return engine.Connection{}, err
-	}
-	plaintext, err := s.vault.Decrypt(secret.Ciphertext, secret.Nonce)
+	password, err := s.openSecret(s.store.SecretForConnection(ctx, connection.OrgID, connection.ID))
 	if err != nil {
 		return engine.Connection{}, err
 	}
@@ -455,15 +438,9 @@ func (s *Server) engineConnectionAt(ctx context.Context, connection domain.Conne
 	}
 	settings := engine.TLSSettings{Mode: connection.EffectiveTLSMode(), ServerName: connection.TLSServerName, CAPEM: connection.TLSCAPEM, ClientCertPEM: connection.TLSClientCertPEM}
 	if connection.TLSClientKeySecret != "" {
-		keySecret, err := s.store.TLSClientKeySecretForConnection(ctx, connection.OrgID, connection.ID)
-		if err != nil {
+		if settings.ClientKeyPEM, err = s.openSecret(s.store.TLSClientKeySecretForConnection(ctx, connection.OrgID, connection.ID)); err != nil {
 			return engine.Connection{}, err
 		}
-		key, err := s.vault.Decrypt(keySecret.Ciphertext, keySecret.Nonce)
-		if err != nil {
-			return engine.Connection{}, err
-		}
-		settings.ClientKeyPEM = string(key)
 	}
 	sshConfig, err := s.sshConfigForConnection(ctx, connection)
 	if err != nil {
@@ -478,7 +455,7 @@ func (s *Server) engineConnectionAt(ctx context.Context, connection domain.Conne
 			}
 		}
 	}
-	return engine.Connection{ID: connection.ID, Engine: connection.Engine, Host: host, Port: port, Database: database, Username: connection.ConnectionUsername, Password: string(plaintext), TLS: settings, PoolSize: s.poolSize(connection.Engine), SSH: sshConfig, ContactPoints: contacts, CassandraConsistency: connection.CassandraConsistency, CassandraPageSize: connection.CassandraPageSize, ReadOnly: connection.ReadOnly}, nil
+	return engine.Connection{ID: connection.ID, Engine: connection.Engine, Host: host, Port: port, Database: database, Username: connection.ConnectionUsername, Password: password, TLS: settings, PoolSize: s.poolSize(connection.Engine), SSH: sshConfig, ContactPoints: contacts, CassandraConsistency: connection.CassandraConsistency, CassandraPageSize: connection.CassandraPageSize, ReadOnly: connection.ReadOnly}, nil
 }
 
 func (s *Server) sshConfigForConnection(ctx context.Context, connection domain.Connection) (engine.SSHConfig, error) {
@@ -487,30 +464,22 @@ func (s *Server) sshConfigForConnection(ctx context.Context, connection domain.C
 	}
 	config := engine.SSHConfig{Host: connection.SSHHost, Port: connection.SSHPort, User: connection.SSHUser, AuthMethod: connection.SSHAuthMethod, KnownHost: connection.SSHKnownHost}
 	if connection.SSHSecretID != "" {
-		secret, err := s.store.SSHSecretForConnection(ctx, connection.OrgID, connection.ID)
-		if err != nil {
-			return engine.SSHConfig{}, err
-		}
-		plain, err := s.vault.Decrypt(secret.Ciphertext, secret.Nonce)
+		secret, err := s.openSecret(s.store.SSHSecretForConnection(ctx, connection.OrgID, connection.ID))
 		if err != nil {
 			return engine.SSHConfig{}, err
 		}
 		if connection.SSHAuthMethod == "key" {
-			config.PrivateKey = string(plain)
+			config.PrivateKey = secret
 		} else {
-			config.Password = string(plain)
+			config.Password = secret
 		}
 	}
 	if connection.SSHPassphraseSecretID != "" {
-		secret, err := s.store.SSHPassphraseSecretForConnection(ctx, connection.OrgID, connection.ID)
+		secret, err := s.openSecret(s.store.SSHPassphraseSecretForConnection(ctx, connection.OrgID, connection.ID))
 		if err != nil {
 			return engine.SSHConfig{}, err
 		}
-		plain, err := s.vault.Decrypt(secret.Ciphertext, secret.Nonce)
-		if err != nil {
-			return engine.SSHConfig{}, err
-		}
-		config.Passphrase = string(plain)
+		config.Passphrase = secret
 	}
 	return config, nil
 }
@@ -530,25 +499,12 @@ func (s *Server) applySSHSecrets(w http.ResponseWriter, r *http.Request, input c
 		connection.SSHSecretID, connection.SSHPassphraseSecretID = "", ""
 		return nil, replaced, true
 	}
-	store := func(value string) (string, bool) {
-		ciphertext, nonce, err := s.vault.Encrypt([]byte(value))
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "INTERNAL", "secret encryption failed")
-			return "", false
-		}
-		secret := domain.Secret{ID: id.New(), Ciphertext: ciphertext, Nonce: nonce}
-		if err := s.store.CreateSecret(r.Context(), secret); err != nil {
-			writeStoreError(w, err)
-			return "", false
-		}
-		return secret.ID, true
-	}
 	credential := input.SSHPassword
 	if connection.SSHAuthMethod == "key" {
 		credential = input.SSHPrivateKey
 	}
 	if credential != nil && strings.TrimSpace(*credential) != "" {
-		newID, done := store(strings.TrimSpace(*credential))
+		newID, done := s.storeSecret(w, r, strings.TrimSpace(*credential))
 		if !done {
 			return created, nil, false
 		}
@@ -569,7 +525,7 @@ func (s *Server) applySSHSecrets(w http.ResponseWriter, r *http.Request, input c
 		return nil, nil, false
 	}
 	if input.SSHPassphrase != nil && strings.TrimSpace(*input.SSHPassphrase) != "" {
-		newID, done := store(strings.TrimSpace(*input.SSHPassphrase))
+		newID, done := s.storeSecret(w, r, strings.TrimSpace(*input.SSHPassphrase))
 		if !done {
 			s.rollbackSecrets(r, created)
 			return nil, nil, false
@@ -588,6 +544,31 @@ func (s *Server) applySSHSecrets(w http.ResponseWriter, r *http.Request, input c
 	return created, replaced, true
 }
 
+// storeSecret encrypts a value and stores it, returning the id it is kept
+// under; on failure the error response has been written.
+func (s *Server) storeSecret(w http.ResponseWriter, r *http.Request, value string) (string, bool) {
+	ciphertext, nonce, err := s.vault.Encrypt([]byte(value))
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL", "secret encryption failed")
+		return "", false
+	}
+	secret := domain.Secret{ID: id.New(), Ciphertext: ciphertext, Nonce: nonce}
+	if err := s.store.CreateSecret(r.Context(), secret); err != nil {
+		writeStoreError(w, err)
+		return "", false
+	}
+	return secret.ID, true
+}
+
+// openSecret decrypts a secret as the store returned it.
+func (s *Server) openSecret(secret domain.Secret, err error) (string, error) {
+	if err != nil {
+		return "", err
+	}
+	plain, err := s.vault.Decrypt(secret.Ciphertext, secret.Nonce)
+	return string(plain), err
+}
+
 func (s *Server) rollbackSecrets(r *http.Request, ids []string) {
 	for _, secretID := range ids {
 		if secretID != "" {
@@ -604,13 +585,8 @@ func (s *Server) applyTLSClientKey(w http.ResponseWriter, r *http.Request, input
 	case input.TLSClientKey != nil:
 		replaced, connection.TLSClientKeySecret = connection.TLSClientKeySecret, ""
 	case connection.TLSClientKeySecret != "" && existing != nil:
-		secret, err := s.store.TLSClientKeySecretForConnection(r.Context(), existing.OrgID, existing.ID)
-		if err == nil {
-			var plaintext []byte
-			plaintext, err = s.vault.Decrypt(secret.Ciphertext, secret.Nonce)
-			keyPEM = string(plaintext)
-		}
-		if err != nil {
+		var err error
+		if keyPEM, err = s.openSecret(s.store.TLSClientKeySecretForConnection(r.Context(), existing.OrgID, existing.ID)); err != nil {
 			writeError(w, http.StatusInternalServerError, "INTERNAL", "stored TLS client key is unreadable")
 			return "", "", false
 		}
@@ -628,18 +604,11 @@ func (s *Server) applyTLSClientKey(w http.ResponseWriter, r *http.Request, input
 	if input.TLSClientKey == nil || keyPEM == "" {
 		return "", replaced, true
 	}
-	ciphertext, nonce, err := s.vault.Encrypt([]byte(keyPEM))
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "INTERNAL", "secret encryption failed")
+	if created, ok = s.storeSecret(w, r, keyPEM); !ok {
 		return "", "", false
 	}
-	secret := domain.Secret{ID: id.New(), Ciphertext: ciphertext, Nonce: nonce}
-	if err := s.store.CreateSecret(r.Context(), secret); err != nil {
-		writeStoreError(w, err)
-		return "", "", false
-	}
-	replaced, connection.TLSClientKeySecret = connection.TLSClientKeySecret, secret.ID
-	return secret.ID, replaced, true
+	replaced, connection.TLSClientKeySecret = connection.TLSClientKeySecret, created
+	return created, replaced, true
 }
 func (s *Server) poolSize(engineName string) int {
 	switch strings.ToLower(engineName) {
@@ -1160,6 +1129,14 @@ func schemaJSON(schema engine.Schema) map[string]any {
 	}
 	bySchema := map[string]*schemaNode{}
 	names := make([]string, 0)
+	node := func(name string) *schemaNode {
+		if bySchema[name] == nil {
+			empty := []map[string]any{}
+			bySchema[name] = &schemaNode{empty, empty, empty, empty, empty, empty}
+			names = append(names, name)
+		}
+		return bySchema[name]
+	}
 	for key, columns := range schema.Tables {
 		schemaName, tableName := "default", key
 		if index := strings.Index(key, "."); index >= 0 {
@@ -1168,10 +1145,7 @@ func schemaJSON(schema engine.Schema) map[string]any {
 		if len(columns) > 0 {
 			schemaName, tableName = columns[0].Schema, columns[0].Table
 		}
-		if bySchema[schemaName] == nil {
-			bySchema[schemaName] = &schemaNode{}
-			names = append(names, schemaName)
-		}
+		parent := node(schemaName)
 		columnJSON := make([]map[string]any, 0, len(columns))
 		for _, column := range columns {
 			value := map[string]any{"name": column.Name, "dataType": column.DataType, "nullable": column.Nullable, "pk": column.PrimaryKey}
@@ -1186,77 +1160,31 @@ func schemaJSON(schema engine.Schema) map[string]any {
 		entry := map[string]any{"name": tableName, "columns": columnJSON, "indexes": schema.Indexes[key]}
 		if schema.Views[key] {
 			entry["materialized"] = schema.Materialized[key]
-			bySchema[schemaName].Views = append(bySchema[schemaName].Views, entry)
+			parent.Views = append(parent.Views, entry)
 		} else {
-			bySchema[schemaName].Tables = append(bySchema[schemaName].Tables, entry)
+			parent.Tables = append(parent.Tables, entry)
 		}
 	}
 	for _, routine := range schema.Routines {
-		name := routine.Schema
-		if name == "" {
-			name = "default"
-		}
-		if bySchema[name] == nil {
-			bySchema[name] = &schemaNode{}
-			names = append(names, name)
-		}
-		bySchema[name].Routines = append(bySchema[name].Routines, map[string]any{"name": routine.Name, "kind": routine.Kind, "arguments": routine.Arguments, "table": routine.Table})
+		parent := node(cmp.Or(routine.Schema, "default"))
+		parent.Routines = append(parent.Routines, map[string]any{"name": routine.Name, "kind": routine.Kind, "arguments": routine.Arguments, "table": routine.Table})
 	}
 	for _, object := range schema.Objects {
-		name := object.Schema
-		if name == "" {
-			name = "default"
-		}
-		if bySchema[name] == nil {
-			bySchema[name] = &schemaNode{}
-			names = append(names, name)
-		}
-		bySchema[name].Objects = append(bySchema[name].Objects, map[string]any{"name": object.Name, "kind": object.Kind, "detail": object.Detail})
+		parent := node(cmp.Or(object.Schema, "default"))
+		parent.Objects = append(parent.Objects, map[string]any{"name": object.Name, "kind": object.Kind, "detail": object.Detail})
 	}
 	for _, trigger := range schema.Triggers {
-		name := trigger.Schema
-		if name == "" {
-			name = "default"
-		}
-		if bySchema[name] == nil {
-			bySchema[name] = &schemaNode{}
-			names = append(names, name)
-		}
-		bySchema[name].Triggers = append(bySchema[name].Triggers, map[string]any{"name": trigger.Name, "table": trigger.Table, "timing": trigger.Timing, "event": trigger.Event})
+		parent := node(cmp.Or(trigger.Schema, "default"))
+		parent.Triggers = append(parent.Triggers, map[string]any{"name": trigger.Name, "table": trigger.Table, "timing": trigger.Timing, "event": trigger.Event})
 	}
 	for _, sequence := range schema.Sequences {
-		name := sequence.Schema
-		if name == "" {
-			name = "default"
-		}
-		if bySchema[name] == nil {
-			bySchema[name] = &schemaNode{}
-			names = append(names, name)
-		}
-		bySchema[name].Sequences = append(bySchema[name].Sequences, map[string]any{"name": sequence.Name})
+		parent := node(cmp.Or(sequence.Schema, "default"))
+		parent.Sequences = append(parent.Sequences, map[string]any{"name": sequence.Name})
 	}
 	sort.Strings(names)
 	output := make([]map[string]any, 0, len(names))
 	for _, name := range names {
 		node := bySchema[name]
-		if node.Tables == nil {
-			node.Tables = []map[string]any{}
-		}
-		if node.Views == nil {
-			node.Views = []map[string]any{}
-		}
-		if node.Routines == nil {
-			node.Routines = []map[string]any{}
-		}
-		if node.Triggers == nil {
-			node.Triggers = []map[string]any{}
-		}
-		if node.Sequences == nil {
-			node.Sequences = []map[string]any{}
-		}
-		if node.Objects == nil {
-			node.Objects = []map[string]any{}
-		}
 		output = append(output, map[string]any{"name": name, "objects": node.Objects, "tables": node.Tables, "views": node.Views, "routines": node.Routines, "triggers": node.Triggers, "sequences": node.Sequences})
 	}
 	warnings := schema.Warnings

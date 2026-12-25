@@ -131,14 +131,7 @@ func (s *RowStream) NextResultSet() (bool, error) {
 	if len(columns) == 0 {
 		return s.NextResultSet()
 	}
-	types := make([]string, len(columns))
-	if columnTypes, err := s.rows.ColumnTypes(); err == nil {
-		for index, columnType := range columnTypes {
-			if index < len(types) {
-				types[index] = strings.ToUpper(columnType.DatabaseTypeName())
-			}
-		}
-	}
+	types := databaseTypes(s.rows, len(columns))
 	s.columns, s.types, s.origins = columns, types, make([]domain.ColumnOrigin, len(columns))
 	return true, nil
 }
@@ -598,14 +591,7 @@ func (t *Transaction) Query(ctx context.Context, query string) (*RowStream, erro
 }
 
 func newRowStream(rows *sql.Rows, columns []string, origins []domain.ColumnOrigin, started time.Time, release func() error) *RowStream {
-	types := make([]string, len(columns))
-	if columnTypes, err := rows.ColumnTypes(); err == nil {
-		for index, columnType := range columnTypes {
-			if index < len(types) {
-				types[index] = strings.ToUpper(columnType.DatabaseTypeName())
-			}
-		}
-	}
+	types := databaseTypes(rows, len(columns))
 	if len(origins) != len(columns) {
 		origins = make([]domain.ColumnOrigin, len(columns))
 	}
@@ -875,14 +861,7 @@ func readRows(rows *sql.Rows, maxRows int) (Result, error) {
 		return Result{}, err
 	}
 	result := Result{Columns: columns, Rows: make([][]any, 0)}
-	types := make([]string, len(columns))
-	if columnTypes, err := rows.ColumnTypes(); err == nil {
-		for index, columnType := range columnTypes {
-			if index < len(types) {
-				types[index] = strings.ToUpper(columnType.DatabaseTypeName())
-			}
-		}
-	}
+	types := databaseTypes(rows, len(columns))
 	// One pointer slice for the whole read: the values have to be fresh per
 	// row because the result keeps them, the pointers into them do not.
 	pointers := make([]any, len(columns))
@@ -902,6 +881,18 @@ func readRows(rows *sql.Rows, maxRows int) (Result, error) {
 		result.Rows = append(result.Rows, values)
 	}
 	return result, rows.Err()
+}
+
+// databaseTypes names the database type of each result column, empty where
+// the driver does not know it.
+func databaseTypes(rows *sql.Rows, columns int) []string {
+	types := make([]string, columns)
+	if columnTypes, err := rows.ColumnTypes(); err == nil {
+		for index, columnType := range columnTypes[:min(len(columnTypes), columns)] {
+			types[index] = strings.ToUpper(columnType.DatabaseTypeName())
+		}
+	}
+	return types
 }
 
 // normalizeValues turns driver values into what results, exports and
