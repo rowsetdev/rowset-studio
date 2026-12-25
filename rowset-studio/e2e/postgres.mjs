@@ -1,4 +1,4 @@
-/* global process, setTimeout, console, fetch, document, navigator */
+/* global process, setTimeout, console, fetch, document, navigator, getComputedStyle */
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -83,6 +83,49 @@ try {
   await page.getByRole("button", { name: "Apply 1 statement" }).click();
   await page.getByText("browser-edited").waitFor();
   assert.equal(docker("exec", pgName, "psql", "-U", "postgres", "-d", "rowset_e2e", "-tAc", "SELECT label FROM browser_probe WHERE id=1"), "browser-edited");
+
+  // Result headers name keys and types, columns fit what they hold, the row
+  // numbers have a gutter of their own, a filter waits for Run, and a foreign
+  // key value opens the row it points at.
+  docker("exec", pgName, "psql", "-U", "postgres", "-d", "rowset_e2e", "-v", "ON_ERROR_STOP=1", "-c", "CREATE TABLE grid_customer(id integer PRIMARY KEY, name varchar(40)); INSERT INTO grid_customer VALUES (7,'Ada'),(8,'Grace'); CREATE TABLE grid_order(id bigint PRIMARY KEY, customer_id integer REFERENCES grid_customer(id), note text); INSERT INTO grid_order SELECT n, 7 + n % 2, 'note ' || n FROM generate_series(1,40) n; INSERT INTO grid_order VALUES (41, NULL, repeat('long ', 2000));");
+  await request(`/api/connections/${connection.id}/schema?database=rowset_e2e&refresh=1`, "GET", undefined, `Bearer ${auth.accessToken}`);
+  await page.reload();
+  await page.getByTitle("New query tab").waitFor();
+  await run("SELECT * FROM grid_order ORDER BY id;");
+  const headers = page.locator("thead th");
+  await headers.filter({ hasText: "customer_id" }).getByText("FK", { exact: true }).waitFor();
+  assert.equal((await headers.nth(1).innerText()).replace(/\s+/g, " ").trim(), "PK id bigint");
+  assert.equal(await headers.nth(2).getByTestId("column-type").innerText(), "integer");
+  const box = await page.locator("table").first().boundingBox();
+  assert.ok(box.width < 700, `the columns stretched to ${box.width}px`);
+  const gutterColor = await page.locator("tbody td").first().evaluate(cell => getComputedStyle(cell).backgroundColor);
+  assert.notEqual(gutterColor, await page.locator("tbody td").nth(1).evaluate(cell => getComputedStyle(cell).backgroundColor), "the gutter has its own background");
+  const rowCount = () => page.locator("tbody tr:not([aria-hidden])").count();
+  await page.getByRole("button", { name: "Filter", exact: true }).click();
+  await page.getByLabel("Filter 1 column", { exact: true }).click();
+  await page.getByRole("option", { name: "note", exact: true }).click();
+  await page.getByLabel("Filter 1 value", { exact: true }).fill("note 13");
+  await page.waitForTimeout(500);
+  assert.ok(await rowCount() > 20, "typing must not filter");
+  await page.getByLabel("Filter 1 value", { exact: true }).press("Enter");
+  await page.waitForFunction(() => document.querySelectorAll("tbody tr:not([aria-hidden])").length === 1);
+  await page.getByLabel("Filter 1 value", { exact: true }).fill("note 1");
+  assert.equal(await rowCount(), 1, "a changed filter waits for Run");
+  await page.getByRole("button", { name: "Run filter", exact: true }).click();
+  await page.waitForFunction(() => document.querySelectorAll("tbody tr:not([aria-hidden])").length === 11);
+  await page.getByRole("button", { name: "Clear filters", exact: true }).click();
+  const longCell = page.locator("tbody td").filter({ hasText: "long long" });
+  await page.locator("tbody td").nth(1).hover();
+  await page.mouse.wheel(0, 5000);
+  await longCell.waitFor();
+  assert.ok((await longCell.innerText()).length < 400, "a long cell lays out only its start");
+  await page.mouse.wheel(0, -5000);
+  await page.locator("tbody tr").first().getByText("note 1", { exact: true }).waitFor();
+  if (process.env.GRID_SHOT) await page.screenshot({ path: process.env.GRID_SHOT });
+  await page.locator("tbody tr").first().getByRole("button", { name: "8", exact: true }).click();
+  await page.locator(".monaco-editor .view-lines").filter({ hasText: "grid_customer" }).waitFor();
+  await page.getByText("Grace", { exact: true }).waitFor();
+  assert.equal(await rowCount(), 1);
 
   await run("SELECT pg_sleep(10);");
   await page.getByRole("button", { name: "Stop", exact: true }).click({ force: true });
@@ -273,7 +316,7 @@ try {
   await waitFor(() => openTransactions() === "1", "an open transaction");
   await closing.close({ runBeforeUnload: false });
   await waitFor(() => openTransactions() === "0", "rollback after the window closed", 40);
-  console.log("PostgreSQL browser E2E passed: grid edit, cancel/recover, reconnect, copy as Markdown, maintenance VACUUM, table statistics, index and table/column SQL drafts, read-only controls, collapsed-tree search, no unopened connections and rollback when the window closes");
+  console.log("PostgreSQL browser E2E passed: grid edit, headers, filter and foreign-key links, cancel/recover, reconnect, copy as Markdown, maintenance VACUUM, table statistics, index and table/column SQL drafts, read-only controls, collapsed-tree search, no unopened connections and rollback when the window closes");
 } finally {
   await browser?.close();
   await stopDesktop();

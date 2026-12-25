@@ -153,6 +153,12 @@ export function Badge({ children, tone = "neutral" }: { children: ReactNode; ton
   return <span className={`inline-flex h-5 items-center rounded border px-1.5 text-[11px] font-medium ${tones[tone]}`}>{children}</span>;
 }
 
+/** Marks a primary key or foreign key column, in the explorer and in result headers. */
+export function KeyBadge({ kind }: { kind: "PK" | "FK" }) {
+  const tone = kind === "PK" ? "bg-amber-50 text-amber-600 dark:bg-amber-500/10 dark:text-amber-400" : "bg-sky-50 text-sky-600 dark:bg-sky-500/10 dark:text-sky-400";
+  return <span className={`shrink-0 rounded px-1 text-[9px] font-medium ${tone}`}>{kind}</span>;
+}
+
 // SegTabs: underline tab-bar for in-page filtering/segmenting. Active tab carries
 // an ink underline (no accent color needed), optional leading icon and a count.
 export function SegTabs<T extends string>({

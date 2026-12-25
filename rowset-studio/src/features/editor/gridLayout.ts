@@ -18,8 +18,6 @@ export interface DensityMetrics {
   fontClass: string;
   /** Average character width at that text size, for the column widths. */
   charWidth: number;
-  /** Whether the column's database type is shown beside its name. */
-  showTypes: boolean;
   /** What the control calls this level, and what it says it does. */
   label: string;
   title: string;
@@ -29,23 +27,34 @@ export const densities: Record<GridDensity, DensityMetrics> = {
   // Dense is the default: it matches what a desktop database client fits on
   // the same screen, about a fifth more rows than Compact, at a text size
   // that is still the one those clients use by default.
-  dense: { rowHeight: 20, cellPadding: "px-1.5 py-0", fontClass: "text-[11px]", charWidth: 6.0, showTypes: false, label: "Dense", title: "Dense rows: the most rows and columns on screen. Click for compact rows." },
-  compact: { rowHeight: 24, cellPadding: "px-2 py-0.5", fontClass: "text-xs", charWidth: 6.6, showTypes: false, label: "Compact", title: "Compact rows. Click for roomier rows that also show each column's type." },
-  comfortable: { rowHeight: 32, cellPadding: "px-2 py-1.5", fontClass: "text-xs", charWidth: 6.6, showTypes: true, label: "Roomy", title: "Roomier rows, with each column's type beside its name. Click for the densest rows." },
+  dense: { rowHeight: 20, cellPadding: "px-1.5 py-0", fontClass: "text-[11px]", charWidth: 6.0, label: "Dense", title: "Dense rows: the most rows and columns on screen. Click for compact rows." },
+  compact: { rowHeight: 24, cellPadding: "px-2 py-0.5", fontClass: "text-xs", charWidth: 6.6, label: "Compact", title: "Compact rows. Click for roomier rows." },
+  comfortable: { rowHeight: 32, cellPadding: "px-2 py-1.5", fontClass: "text-xs", charWidth: 6.6, label: "Roomy", title: "Roomier rows. Click for the densest rows." },
 };
 
 // Character widths at the grid's text size. The grid is not monospaced, so
 // these are the averages that keep a column from cutting its own values off
 // without measuring every string in the DOM.
 const headerCharWidth = 6.9;
-/** Border, padding and the room the sort control needs. */
+/** The type under the name is set smaller. */
+const typeCharWidth = 5.4;
+/** A key or foreign-key mark before the name. */
+const markWidth = 27;
+/** Border and padding; the header adds its resize handle. */
 const cellChrome = 18;
-const headerChrome = 30;
+const headerChrome = 26;
 
 /** A column never narrows past this, so a one-character name stays readable. */
 export const minColumnWidth = 54;
 /** Nor past this, so one long value cannot push every other column off-screen. */
 export const maxColumnWidth = 320;
+/** A result of one column has nothing to push away: a plan, a definition. */
+export const maxOnlyColumnWidth = 1000;
+
+/** Width of the row-number gutter for a result of this many rows. */
+export function gutterWidth(rows: number, density: GridDensity): number {
+  return Math.max(30, String(rows).length * densities[density].charWidth + 16);
+}
 
 // Only the first rows decide the width. A result of 10,000 rows would other-
 // wise measure 10,000 strings on every render, and the rows someone sees
@@ -60,25 +69,27 @@ export function measureText(value: unknown): number {
 
 /**
  * The width each column gets when the user has not resized it, measured from
- * the header and the first rows.
+ * the header (name, type and the number of key marks) and the first rows.
  */
-export function autoColumnWidths(columns: string[], rows: unknown[][], types?: string[], density: GridDensity = "dense"): number[] {
+export function autoColumnWidths(columns: string[], rows: unknown[][], types?: string[], density: GridDensity = "dense", marks: number[] = []): number[] {
   const limit = Math.min(rows.length, sampleRows);
   const charWidth = densities[density].charWidth;
+  const widest = columns.length === 1 ? maxOnlyColumnWidth : maxColumnWidth;
   return columns.map((name, index) => {
-    // The type is shown beside the name only when there is room for it.
-    const headerText = densities[density].showTypes && types?.[index] ? `${name} ${types[index]}` : name;
     let longest = 0;
     for (let row = 0; row < limit; row++) {
       const length = measureText(rows[row]?.[index]);
       if (length > longest) longest = length;
       // Nothing is gained by measuring further once a column is already at
       // its widest.
-      if (longest * charWidth + cellChrome >= maxColumnWidth) break;
+      if (longest * charWidth + cellChrome >= widest) break;
     }
-    const header = headerText.length * headerCharWidth + headerChrome;
+    const header = Math.max(
+      name.length * headerCharWidth + headerChrome + (marks[index] ?? 0) * markWidth,
+      (types?.[index]?.length ?? 0) * typeCharWidth + cellChrome,
+    );
     const content = longest * charWidth + cellChrome;
-    return Math.round(Math.min(maxColumnWidth, Math.max(minColumnWidth, header, content)));
+    return Math.round(Math.min(widest, Math.max(minColumnWidth, header, content)));
   });
 }
 

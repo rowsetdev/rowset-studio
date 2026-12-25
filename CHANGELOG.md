@@ -11,6 +11,19 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
   settings, query parameters, the schema filter, the Redis key type and "At
   once" opened the operating system's own menu. Lists longer than 12 items
   have a search box.
+- Results grid: column headers show the data type and mark primary (PK) and
+  foreign (FK) keys. Clicking a foreign key value opens the row it points at
+  in a new tab. PostgreSQL, MySQL, MariaDB and SQL Server know this for any
+  query; SQLite and DuckDB for a plain `SELECT * FROM one_table`.
+- Results grid: columns are as wide as what they hold instead of stretching
+  across the window, and the row numbers sit in their own narrow gutter that
+  stays in view when scrolling sideways.
+- Results grid: a filter is applied by **Run filter** or Enter, not while
+  typing.
+- Results grid: a cell lays out the first 300 characters of a long value, so
+  results with large documents scroll smoothly. Inspecting, copying and
+  exporting use the whole value. A value Core shortened (over 1 MB) can no
+  longer be edited or copied as an INSERT.
 
 ## 0.1.20 — 2026-12-24
 

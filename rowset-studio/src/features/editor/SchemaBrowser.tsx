@@ -12,7 +12,7 @@ import { useConnections } from "../connections/useConnections";
 import SqlCode from "./SqlCode";
 import { formatDefinition } from "./ddlFormat";
 import RowMenu, { type RowMenuItem } from "../../components/RowMenu";
-import { Button, Modal, Select } from "../../components/ui";
+import { Button, KeyBadge, Modal, Select } from "../../components/ui";
 import TableInspector from "./TableInspector";
 import { foldSchemaSearch, tableMatchesSearch } from "./schemaSearch";
 import { maintenanceScript, tableStatisticsQuery } from "./maintenance";
@@ -490,8 +490,8 @@ function TableItem({ engine, schemaName, table, triggers = [], connectionId, dat
                 <Icon name="columns" size={12} className="shrink-0 text-slate-300 dark:text-slate-600" />
               )}
               <span className={`min-w-0 flex-1 truncate ${c.pk ? "font-medium text-slate-700 dark:text-slate-200" : ""}`}>{c.name}</span>
-              {c.pk && <span className="shrink-0 rounded bg-amber-50 px-1 text-[9px] font-medium text-amber-600 dark:bg-amber-500/10 dark:text-amber-400">PK</span>}
-              {c.references && <span className="shrink-0 rounded bg-sky-50 px-1 text-[9px] font-medium text-sky-600 dark:bg-sky-500/10 dark:text-sky-400">FK</span>}
+              {c.pk && <KeyBadge kind="PK" />}
+              {c.references && <KeyBadge kind="FK" />}
               <span className="ml-1 max-w-[38%] shrink-0 truncate text-right text-[10px] tracking-wide text-slate-400">{shortType(c.dataType)}</span>
             </li>
           ))}

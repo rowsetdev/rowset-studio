@@ -1,6 +1,10 @@
 import { compareCells } from "./resultSort.ts";
 export type FilterOperator = "contains" | "eq" | "neq" | "gt" | "gte" | "lt" | "lte" | "null" | "notNull";
 export interface ResultFilter { column: number; operator: FilterOperator; value: string }
+/** Whether a condition says something yet: a new one is an empty "contains". */
+export function filterIsSet(filter: ResultFilter): boolean {
+  return filter.value !== "" || ["eq", "neq", "null", "notNull"].includes(filter.operator);
+}
 export function matchesFilter(row: unknown[], filter: ResultFilter, types: string[] = []): boolean {
   const candidates = filter.column < 0 ? row.map((value, index) => ({ value, type: types[index] })) : [{ value: row[filter.column], type: types[filter.column] }];
   return candidates.some(({ value, type }) => {

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { autoColumnWidths, densities, formatXml, gridWindow, isXmlColumn, maxColumnWidth, maxScrollHeight, minColumnWidth, measureText } from './gridLayout.ts';
+import { autoColumnWidths, densities, formatXml, gridWindow, gutterWidth, isXmlColumn, maxColumnWidth, maxOnlyColumnWidth, maxScrollHeight, minColumnWidth, measureText } from './gridLayout.ts';
 
 test('a column is only as wide as what it holds', () => {
   const columns = ['id', 'session_id', 'login_name'];
@@ -16,8 +16,10 @@ test('a column is only as wide as what it holds', () => {
 });
 
 test('one very long value cannot push the other columns off screen', () => {
-  const [width] = autoColumnWidths(['x'], [['y'.repeat(100000)]]);
+  const [width] = autoColumnWidths(['x', 'id'], [['y'.repeat(100000), 1]]);
   assert.equal(width, maxColumnWidth);
+  // Alone, it has no other column to push away.
+  assert.equal(autoColumnWidths(['x'], [['y'.repeat(100000)]])[0], maxOnlyColumnWidth);
 });
 
 test('a column with no rows is still wide enough for its name', () => {
@@ -26,13 +28,17 @@ test('a column with no rows is still wide enough for its name', () => {
   assert.ok(short >= minColumnWidth);
 });
 
-test('the roomier density leaves space for the type beside the name', () => {
-  const compact = autoColumnWidths(['id'], [[1]], ['SMALLINT'], 'compact');
-  const roomy = autoColumnWidths(['id'], [[1]], ['SMALLINT'], 'comfortable');
-  assert.ok(roomy[0] > compact[0]);
+test('the header leaves room for the type and the key marks', () => {
+  const [plain, typed] = autoColumnWidths(['id', 'id'], [[1, 1]], ['', 'timestamp with time zone']);
+  assert.ok(typed > plain);
+  const [, marked] = autoColumnWidths(['a', 'customer_id'], [[1, 1]], ['', ''], 'dense', [0, 2]);
+  assert.ok(marked > autoColumnWidths(['a', 'customer_id'], [[1, 1]])[1]);
   assert.ok(densities.compact.rowHeight < densities.comfortable.rowHeight);
-  assert.equal(densities.compact.showTypes, false);
-  assert.equal(densities.comfortable.showTypes, true);
+});
+
+test('the row-number gutter grows with the number of rows', () => {
+  assert.ok(gutterWidth(9, 'dense') < 40);
+  assert.ok(gutterWidth(1_000_000, 'dense') > gutterWidth(1000, 'dense'));
 });
 
 test('NULL and objects are measured, not crashed on', () => {

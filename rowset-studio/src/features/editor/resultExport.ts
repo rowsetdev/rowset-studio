@@ -1,3 +1,4 @@
+import { cellText } from "./cellText.ts";
 import { quoteIdentifier, sqlLiteral, type ColumnOrigin } from "./rowEdits.ts";
 
 export interface ExportResult { columns: string[]; rows: unknown[][]; columnTypes?: string[]; columnOrigins?: (ColumnOrigin | null)[] }
@@ -21,8 +22,6 @@ export function resultCSV(result: ExportResult): string {
   return [result.columns.map(csvCell).join(","), ...result.rows.map(row => row.map(csvCell).join(","))].join("\r\n");
 }
 
-
-const cellText = (value: unknown) => typeof value === "object" ? JSON.stringify(value) : String(value);
 
 // Tab-separated text pastes into Excel, Numbers and Google Sheets as cells.
 // Quoting and formula escaping follow the CSV rules, with tab as separator.

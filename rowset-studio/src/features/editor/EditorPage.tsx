@@ -10,7 +10,7 @@ import { useEditorStore } from "../../stores/editorStore";
 import { listConnections } from "../connections/api";
 import HistoryPanel from "./HistoryPanel";
 import PolicyBanner from "./PolicyBanner";
-import ResultsGrid, { type ResultEditing } from "./ResultsGrid";
+import ResultsGrid, { type FollowReference, type ResultEditing } from "./ResultsGrid";
 import RunToolbar, { type WorkspaceStatus } from "./RunToolbar";
 import SaveToNotebookDialog from "../notebooks/SaveToNotebookDialog";
 import PlanPanel, { type PlanState } from "../plan/PlanPanel";
@@ -22,7 +22,7 @@ import { buildSqlCompletions, referencedCompletionDatabases } from "./sqlComplet
 import { useSchema } from "./useEditor";
 import { changesSchema, formatSql, statementAt, splitStatements } from "./sqlText";
 import { useAuth } from "../../lib/auth";
-import { SchemaActions } from "./schemaActions";
+import { referenceSelect, SchemaActions } from "./schemaActions";
 import { mongoQuery, formatMongoQuery } from "./mongoQuery";
 import MongoQueryBar from "./MongoQueryBar";
 import RedisQueryBar, { redisQuery } from "./RedisQueryBar";
@@ -399,9 +399,25 @@ function EditorWorkspace({ snapshot, initial }: { snapshot: WorkspaceSnapshot; i
   // is replaced.
   function openSqlTab(sql: string, title: string) {
     const id = crypto.randomUUID();
-    setTabs((docs) => [...docs, { id, title, sql, connectionId: activeConnectionId, database: selectedDb }]);
+    setTabs((docs) => [...docs, { id, title, sql, connectionId: activeConnectionId, database: selectedDb, ...(activeTabNodeRole ? { nodeRole: activeTabNodeRole } : {}) }]);
     setActiveTabId(id);
+    return id;
   }
+
+  // A foreign key value opens the row it points at in a tab of its own. The
+  // read runs once that tab is the active one, on the path Run uses, so
+  // policies and history apply to it like to any query.
+  const runWhenOpen = useRef<string | null>(null);
+  const followReference = useRef<FollowReference>(() => undefined);
+  followReference.current = (reference, value, type) => {
+    runWhenOpen.current = openSqlTab(referenceSelect(activeConnection?.engine ?? "", reference, value, type), reference.table);
+  };
+  const onFollow = useCallback<FollowReference>((...args) => followReference.current(...args), []);
+  useEffect(() => {
+    if (!activeTab || runWhenOpen.current !== activeTab.id) return;
+    runWhenOpen.current = null;
+    void execute(activeTab.sql);
+  });
 
   function patchRun(tabId: string, patch: Partial<TabRunState>) {
     if (closingTabs.current.has(tabId)) return;
@@ -1126,6 +1142,8 @@ function EditorWorkspace({ snapshot, initial }: { snapshot: WorkspaceSnapshot; i
               multiRun={multiRuns[activeTabId]}
               onStopMultiRun={() => multiControllers.current[activeTabId]?.abort()}
               rowEditing={rowEditing}
+              schema={schema}
+              onFollow={onFollow}
               onSelectResult={(index) => patchRun(activeTabId, { activeResult: index })}
               chartRunner={activeConnectionId && !transactionIDs[activeTabId] ? (sql, signal) => runQuery(activeConnectionId, sql, selectedDb || undefined, selectedNodeRole, signal) : undefined}
               onExportParquet={capabilities.parquetExport && activeConnectionId && !transactionIDs[activeTabId] ? (sql) =>
@@ -1331,6 +1349,8 @@ function BottomPanel({
   multiRun,
   onStopMultiRun,
   rowEditing,
+  schema,
+  onFollow,
   onSelectResult,
   onExportAllRows,
   onExportParquet,
@@ -1350,6 +1370,8 @@ function BottomPanel({
   multiRun?: MultiRunState;
   onStopMultiRun?: () => void;
   rowEditing?: RowEditing;
+  schema?: SchemaInfo;
+  onFollow?: FollowReference;
   onSelectResult?: (index: number) => void;
   /** Downloads every row of the statement's result. */
   onExportAllRows?: () => Promise<void>;
@@ -1437,7 +1459,7 @@ function BottomPanel({
             {(shownRun.status === "error" || shownRun.status === "pending") && shownRun.error ? (
               <PolicyBanner error={shownRun.error} context={denialContext} />
             ) : shownRun.data ? (
-              <ResultsGrid key={`${run.startedAt}:${activeResult}`} result={shownRun.data} editing={editing} engine={engine} onFilteredCount={reportFilteredCount} onExportParquet={onExportParquet && editedSql && shownRun.status === "success" ? () => onExportParquet(editedSql) : undefined} chartSource={chartSource} />
+              <ResultsGrid key={`${run.startedAt}:${activeResult}`} result={shownRun.data} editing={editing} engine={engine} schema={schema} sql={editedSql} onFollow={onFollow} onFilteredCount={reportFilteredCount} onExportParquet={onExportParquet && editedSql && shownRun.status === "success" ? () => onExportParquet(editedSql) : undefined} chartSource={chartSource} />
             ) : (
               run.status !== "running" && (
                 <EmptyState title="No results yet" text="Run a query to populate the result grid." />

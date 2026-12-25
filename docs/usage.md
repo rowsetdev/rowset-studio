@@ -248,6 +248,14 @@ its database file on disk.
 
 ## Query results and parameters
 
+Each column header shows the column's data type, a **PK** mark on primary keys
+and an **FK** mark on foreign keys. Click a foreign key value to open the row
+it points at in a new tab; the read runs under the same policies as any
+query. PostgreSQL, CockroachDB, MySQL, MariaDB and SQL Server report where a
+column comes from for any query. For SQLite and DuckDB the marks appear on a
+plain `SELECT * FROM one_table`. Columns are as wide as what they hold; drag a
+header's edge to change that.
+
 The result toolbar filters already loaded rows without querying the
 database. Add conditions for a column or search all columns; conditions
 combine with AND. Numeric comparisons preserve decimal and integer
