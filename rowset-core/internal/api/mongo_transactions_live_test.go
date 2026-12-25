@@ -147,6 +147,20 @@ func TestLiveMongoTransactionAPIRollbackAndCommit(t *testing.T) {
 	if w.Code != 200 {
 		t.Fatalf("update on another database: %d %s", w.Code, w.Body.String())
 	}
+	// The delete sees the update made inside the same transaction, and so
+	// does its backup.
+	w = httptest.NewRecorder()
+	r = personalRequest(identity, fmt.Sprintf(`{"collection":%q,"filter":{"x":4},"backup":true}`, collection))
+	r.SetPathValue("id", connID)
+	r.SetPathValue("txn_id", other.TxnID)
+	s.mongoTxnDelete(w, r)
+	var removed struct {
+		DeletedCount int
+		Backup       struct{ Rows int }
+	}
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &removed) != nil || removed.DeletedCount != 1 || removed.Backup.Rows != 1 {
+		t.Fatalf("delete on another database: %d %s", w.Code, w.Body.String())
+	}
 	list := httptest.NewRecorder()
 	s.listRowBackups(list, personalRequest(identity, ""))
 	var listed struct {

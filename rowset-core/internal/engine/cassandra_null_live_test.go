@@ -35,7 +35,7 @@ func TestLiveCassandraKeepsNullsTuplesAndRepeatedColumns(t *testing.T) {
 		}
 		return result
 	}
-	run("CREATE KEYSPACE IF NOT EXISTS rowset_probe WITH replication = {'class':'SimpleStrategy','replication_factor':1}")
+	createProbeKeyspace(ctx, t, manager, c)
 	run("DROP TABLE IF EXISTS rowset_probe.nullable_probe")
 	run("CREATE TABLE rowset_probe.nullable_probe (id int PRIMARY KEY, qty int, label text, pair frozen<tuple<int, text>>)")
 	t.Cleanup(func() {
@@ -72,8 +72,8 @@ func TestLiveCassandraDefinitionKeepsFrozenStaticAndIndexes(t *testing.T) {
 	defer cancel()
 	c := Connection{ID: "cassandra", Engine: "cassandra", Host: host, Port: port, TLS: TLSSettings{Mode: TLSDisable}}
 	manager := NewManager()
+	createProbeKeyspace(ctx, t, manager, c)
 	for _, query := range []string{
-		"CREATE KEYSPACE IF NOT EXISTS rowset_probe WITH replication = {'class':'SimpleStrategy','replication_factor':1}",
 		"DROP TABLE IF EXISTS rowset_probe.ddl_shape",
 		"CREATE TABLE rowset_probe.ddl_shape (pk int, ck int, owner text STATIC, tags frozen<list<text>>, scores map<text, int>, PRIMARY KEY (pk, ck)) WITH CLUSTERING ORDER BY (ck DESC)",
 		"CREATE INDEX ddl_shape_tags ON rowset_probe.ddl_shape (full(tags))",
@@ -149,5 +149,15 @@ func TestLiveCassandraNamesAServerWithoutTLS(t *testing.T) {
 	_, err = NewManager().CassandraQuery(ctx, c, CassandraQueryInput{Query: "SELECT now() FROM system.local", Limit: 1})
 	if err == nil || !strings.Contains(err.Error(), "set the connection's TLS mode to disable") {
 		t.Fatalf("error = %v", err)
+	}
+}
+
+// createProbeKeyspace works from the system keyspace: a session cannot open on
+// a keyspace that does not exist yet.
+func createProbeKeyspace(ctx context.Context, t *testing.T, manager *Manager, c Connection) {
+	t.Helper()
+	const query = "CREATE KEYSPACE IF NOT EXISTS rowset_probe WITH replication = {'class':'SimpleStrategy','replication_factor':1}"
+	if _, err := manager.CassandraQuery(ctx, c, CassandraQueryInput{Keyspace: "system", Query: query, Limit: 1}); err != nil {
+		t.Fatal(err)
 	}
 }

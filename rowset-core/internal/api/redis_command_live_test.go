@@ -75,6 +75,31 @@ func TestLiveRedisCommandRunsDataCommandsUnderTheGuardrails(t *testing.T) {
 	if got := command(false, "HGET", hash, "name")["result"]; got != "ada" {
 		t.Fatalf("HGET after restore: %v", got)
 	}
+	// The key editor's own write and delete keep the same backups.
+	for _, step := range []struct {
+		handler func(http.ResponseWriter, *http.Request)
+		payload map[string]any
+		after   any
+	}{
+		{s.redisWrite, map[string]any{"key": hash, "type": "hash", "field": "name", "value": "linus", "backup": true}, "linus"},
+		{s.redisDelete, map[string]any{"key": hash, "backup": true}, nil},
+	} {
+		encoded, _ := json.Marshal(step.payload)
+		code, response := send(step.handler, connection.ID, string(encoded))
+		saved, _ := response["backup"].(map[string]any)
+		if code != http.StatusOK || saved == nil {
+			t.Fatalf("%s: %d %v", encoded, code, response)
+		}
+		if got := command(false, "HGET", hash, "name")["result"]; got != step.after {
+			t.Fatalf("after %s: %v", encoded, got)
+		}
+		if code, response := send(s.applyRowBackup, saved["id"].(string), ""); code != http.StatusOK {
+			t.Fatalf("restore after %s: %d %v", encoded, code, response)
+		}
+		if got := command(false, "HGET", hash, "name")["result"]; got != "ada" {
+			t.Fatalf("after restoring %s: %v", encoded, got)
+		}
+	}
 	command(false, "RPUSH", prefix+"queue", "a", "b", "c")
 	if got, _ := command(false, "LRANGE", prefix+"queue", "0", "-1")["result"].([]any); len(got) != 3 || got[2] != "c" {
 		t.Fatalf("LRANGE: %v", got)

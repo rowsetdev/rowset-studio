@@ -667,18 +667,7 @@ func (m *Manager) MongoAggregate(ctx context.Context, connection Connection, inp
 		return nil, false, err
 	}
 	defer cursor.Close(ctx)
-	docs := []json.RawMessage{}
-	for cursor.Next(ctx) {
-		if len(docs) == input.Limit {
-			return docs, true, nil
-		}
-		raw, err := bson.MarshalExtJSON(cursor.Current, true, false)
-		if err != nil {
-			return nil, false, err
-		}
-		docs = append(docs, json.RawMessage(raw))
-	}
-	return docs, false, cursor.Err()
+	return mongoDocuments(ctx, cursor, input.Limit)
 }
 
 func (m *Manager) MongoFind(ctx context.Context, connection Connection, input MongoFindInput) ([]json.RawMessage, bool, error) {
@@ -757,9 +746,15 @@ func mongoFindWith(ctx context.Context, client *mongo.Client, database string, i
 		return nil, false, err
 	}
 	defer cursor.Close(ctx)
+	return mongoDocuments(ctx, cursor, input.Limit)
+}
+
+// mongoDocuments reads up to limit documents as Extended JSON and reports
+// whether more were left.
+func mongoDocuments(ctx context.Context, cursor *mongo.Cursor, limit int) ([]json.RawMessage, bool, error) {
 	docs := []json.RawMessage{}
 	for cursor.Next(ctx) {
-		if len(docs) == input.Limit {
+		if len(docs) == limit {
 			return docs, true, nil
 		}
 		raw, err := bson.MarshalExtJSON(cursor.Current, true, false)

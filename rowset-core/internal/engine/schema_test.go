@@ -13,8 +13,12 @@ func TestApplyKeyMetadataAcrossNonDefaultSchemas(t *testing.T) {
 	schema := Schema{Tables: map[string][]Column{
 		"apm.ApmProvider": {{Schema: "apm", Table: "ApmProvider", Name: "Id"}, {Schema: "apm", Table: "ApmProvider", Name: "CategoryId"}},
 	}}
-	applyPrimaryKeys(&schema, map[string]bool{"apm.ApmProvider.Id": true})
-	applyForeignKeys(&schema, map[string]string{"apm.ApmProvider.CategoryId": "apm.ApmProviderCategory.Id"})
+	eachColumn(&schema, func(name string, column *Column) {
+		column.PrimaryKey = map[string]bool{"apm.ApmProvider.Id": true}[name]
+	})
+	eachColumn(&schema, func(name string, column *Column) {
+		column.References = map[string]string{"apm.ApmProvider.CategoryId": "apm.ApmProviderCategory.Id"}[name]
+	})
 
 	columns := schema.Tables["apm.ApmProvider"]
 	if !columns[0].PrimaryKey {

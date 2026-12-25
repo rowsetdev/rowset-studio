@@ -142,9 +142,9 @@ func (m *Manager) Schema(ctx context.Context, connection Connection) (Schema, er
 		}
 		switch enrichment.name {
 		case "primary keys":
-			applyPrimaryKeys(&result, enrichment.primaryKeys)
+			eachColumn(&result, func(name string, column *Column) { column.PrimaryKey = enrichment.primaryKeys[name] })
 		case "foreign keys":
-			applyForeignKeys(&result, enrichment.foreignKeys)
+			eachColumn(&result, func(name string, column *Column) { column.References = enrichment.foreignKeys[name] })
 		case "indexes":
 			result.Indexes = enrichment.indexes
 		case "views":
@@ -302,23 +302,13 @@ func loadSchemaEnrichments(ctx context.Context, db *sql.DB, engine string, postg
 	return output
 }
 
-func applyPrimaryKeys(schema *Schema, keys map[string]bool) {
-	for tableKey, columns := range schema.Tables {
+// eachColumn visits every column under the "table.column" name the key
+// queries return.
+func eachColumn(schema *Schema, visit func(name string, column *Column)) {
+	for table, columns := range schema.Tables {
 		for index := range columns {
-			coord := tableKey + "." + columns[index].Name
-			columns[index].PrimaryKey = keys[coord]
+			visit(table+"."+columns[index].Name, &columns[index])
 		}
-		schema.Tables[tableKey] = columns
-	}
-}
-
-func applyForeignKeys(schema *Schema, keys map[string]string) {
-	for tableKey, columns := range schema.Tables {
-		for index := range columns {
-			coord := tableKey + "." + columns[index].Name
-			columns[index].References = keys[coord]
-		}
-		schema.Tables[tableKey] = columns
 	}
 }
 

@@ -110,6 +110,28 @@ func TestLiveElasticsearchRequestRunsDevToolsRequestsUnderTheGuardrails(t *testi
 	if got["qty"] != float64(1) {
 		t.Fatalf("document after restore: %v", got)
 	}
+	// The document editor's own update and delete keep the same backups.
+	for _, step := range []struct {
+		handler func(http.ResponseWriter, *http.Request)
+		payload string
+	}{
+		{s.elasticsearchUpdate, `{"index":"` + index + `","id":"1","doc":{"qty":9},"backup":true}`},
+		{s.elasticsearchDelete, `{"index":"` + index + `","id":"1","backup":true}`},
+	} {
+		code, response := send(step.handler, connection.ID, step.payload)
+		saved, _ := response["backup"].(map[string]any)
+		if code != http.StatusOK || saved == nil {
+			t.Fatalf("%s: %d %v", step.payload, code, response)
+		}
+		if code, response := send(s.applyRowBackup, saved["id"].(string), ""); code != http.StatusOK {
+			t.Fatalf("restore after %s: %d %v", step.payload, code, response)
+		}
+		got := request(false, "GET", "/"+index+"/_doc/1", "")["result"].(map[string]any)["_source"].(map[string]any)
+		if got["qty"] != float64(1) {
+			t.Fatalf("after restoring %s: %v", step.payload, got)
+		}
+	}
+	request(false, "POST", "/"+index+"/_refresh", "")
 
 	policy("limit_rows", true, "1")
 	search := request(false, "POST", "/"+index+"/_search", `{"size":50,"query":{"match_all":{}}}`)
