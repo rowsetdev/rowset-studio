@@ -762,7 +762,7 @@ func (s *shellWorkspace) startQuery(tab *shellTab) tea.Cmd {
 				if s.format == "table" && set.displayText != "" {
 					text := set.displayText
 					if connection.Engine == "mongodb" {
-						text = shellHighlightEditorColors(text, text, 0, shellSyntaxColorsFor("mongodb", text))
+						text = shellHighlightEditor(text, text, 0, shellSyntaxColorsFor("mongodb", text))
 					}
 					output.WriteString(text)
 				} else if printErr := printCLIRows(&output, set.Columns, set.Rows, s.format); printErr != nil && err == nil {
@@ -1150,7 +1150,7 @@ func (s *shellWorkspace) tabView(height int) []string {
 			tab.syntaxEngine = tab.connection.Engine
 			tab.syntaxColors = shellSyntaxColorsFor(tab.connection.Engine, source)
 		}
-		editorView = shellHighlightEditorColors(editorView, source, promptWidth, tab.syntaxColors)
+		editorView = shellHighlightEditor(editorView, source, promptWidth, tab.syntaxColors)
 	}
 	lines = append(lines, strings.Split(editorView, "\n")...)
 	lines = append(lines, menu...)

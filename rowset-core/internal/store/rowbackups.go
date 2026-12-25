@@ -22,7 +22,7 @@ const rowBackupColumns = "id, org_id, user_id, connection_id, database_name, sch
 // rowBackupsKept is how many backups each user keeps; older ones are removed.
 const rowBackupsKept = 100
 
-func scanRowBackup(scanner interface{ Scan(...any) error }) (RowBackup, error) {
+func scanRowBackup(scanner rowScanner) (RowBackup, error) {
 	var item RowBackup
 	err := scanner.Scan(&item.ID, &item.OrgID, &item.UserID, &item.ConnectionID, &item.Database, &item.Schema, &item.Table, &item.Kind, &item.Rows, &item.Ciphertext, &item.Nonce, &item.CreatedAt, &item.RestoredAt)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -41,20 +41,7 @@ func (s *Store) CreateRowBackup(ctx context.Context, item RowBackup) error {
 }
 
 func (s *Store) ListRowBackups(ctx context.Context, userID string) ([]RowBackup, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT "+rowBackupColumns+" FROM row_backups WHERE user_id = ? ORDER BY created_at DESC", userID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []RowBackup{}
-	for rows.Next() {
-		item, err := scanRowBackup(rows)
-		if err != nil {
-			return nil, err
-		}
-		items = append(items, item)
-	}
-	return items, rows.Err()
+	return list(ctx, s.db, scanRowBackup, "SELECT "+rowBackupColumns+" FROM row_backups WHERE user_id = ? ORDER BY created_at DESC", userID)
 }
 
 func (s *Store) RowBackup(ctx context.Context, id, userID string) (RowBackup, error) {
@@ -70,28 +57,11 @@ func (s *Store) OrgRowBackup(ctx context.Context, id, orgID string) (RowBackup, 
 
 // ListOrgRowBackups lists every backup in the organisation, newest first.
 func (s *Store) ListOrgRowBackups(ctx context.Context, orgID string) ([]RowBackup, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT "+rowBackupColumns+" FROM row_backups WHERE org_id = ? ORDER BY created_at DESC", orgID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []RowBackup{}
-	for rows.Next() {
-		item, err := scanRowBackup(rows)
-		if err != nil {
-			return nil, err
-		}
-		items = append(items, item)
-	}
-	return items, rows.Err()
+	return list(ctx, s.db, scanRowBackup, "SELECT "+rowBackupColumns+" FROM row_backups WHERE org_id = ? ORDER BY created_at DESC", orgID)
 }
 
 func (s *Store) DeleteRowBackup(ctx context.Context, id, userID string) error {
-	result, err := s.db.ExecContext(ctx, "DELETE FROM row_backups WHERE id = ? AND user_id = ?", id, userID)
-	if err != nil {
-		return err
-	}
-	return requireChanged(result)
+	return s.change(ctx, "DELETE FROM row_backups WHERE id = ? AND user_id = ?", id, userID)
 }
 
 // MarkRowBackupRestored records that a backup was put back.

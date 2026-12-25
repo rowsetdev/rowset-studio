@@ -10,13 +10,13 @@ import (
 const userColumns = "id,org_id,email,password_hash,status,created_at"
 const roleColumns = "id,org_id,name,is_readonly"
 
-func scanUser(scanner interface{ Scan(...any) error }) (domain.User, error) {
+func scanUser(scanner rowScanner) (domain.User, error) {
 	var user domain.User
 	err := scanner.Scan(&user.ID, &user.OrgID, &user.Email, &user.PasswordHash, &user.Status, &user.CreatedAt)
 	return user, mapError(err)
 }
 
-func scanRole(scanner interface{ Scan(...any) error }) (domain.Role, error) {
+func scanRole(scanner rowScanner) (domain.Role, error) {
 	var role domain.Role
 	err := scanner.Scan(&role.ID, &role.OrgID, &role.Name, &role.IsReadOnly)
 	return role, mapError(err)

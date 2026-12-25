@@ -29,7 +29,7 @@ type ScheduledRun struct {
 const scheduledColumns = "id, org_id, user_id, connection_id, database_name, name, ciphertext, nonce, schedule, output_dir, output_format, catch_up, enabled, next_run_at, created_at, updated_at"
 const scheduledRunColumns = "id, query_id, trigger, started_at, finished_at, status, row_count, output_path, error"
 
-func scanScheduled(scanner interface{ Scan(...any) error }) (ScheduledQuery, error) {
+func scanScheduled(scanner rowScanner) (ScheduledQuery, error) {
 	var item ScheduledQuery
 	var next sql.NullString
 	err := scanner.Scan(&item.ID, &item.OrgID, &item.UserID, &item.ConnectionID, &item.Database, &item.Name, &item.Ciphertext, &item.Nonce, &item.Schedule, &item.OutputDir, &item.OutputFormat, &item.CatchUp, &item.Enabled, &next, &item.CreatedAt, &item.UpdatedAt)
@@ -42,7 +42,7 @@ func scanScheduled(scanner interface{ Scan(...any) error }) (ScheduledQuery, err
 	return item, err
 }
 
-func scanScheduledRun(scanner interface{ Scan(...any) error }) (ScheduledRun, error) {
+func scanScheduledRun(scanner rowScanner) (ScheduledRun, error) {
 	var run ScheduledRun
 	var finished, path, message sql.NullString
 	err := scanner.Scan(&run.ID, &run.QueryID, &run.Trigger, &run.StartedAt, &finished, &run.Status, &run.Rows, &path, &message)
@@ -51,20 +51,7 @@ func scanScheduledRun(scanner interface{ Scan(...any) error }) (ScheduledRun, er
 }
 
 func (s *Store) listScheduled(ctx context.Context, where string, args ...any) ([]ScheduledQuery, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT "+scheduledColumns+" FROM scheduled_queries "+where, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ScheduledQuery{}
-	for rows.Next() {
-		item, err := scanScheduled(rows)
-		if err != nil {
-			return nil, err
-		}
-		items = append(items, item)
-	}
-	return items, rows.Err()
+	return list(ctx, s.db, scanScheduled, "SELECT "+scheduledColumns+" FROM scheduled_queries "+where, args...)
 }
 
 func (s *Store) ListScheduledQueries(ctx context.Context, userID string) ([]ScheduledQuery, error) {
@@ -87,11 +74,7 @@ func (s *Store) CreateScheduledQuery(ctx context.Context, item ScheduledQuery) e
 }
 
 func (s *Store) UpdateScheduledQuery(ctx context.Context, item ScheduledQuery) error {
-	result, err := s.db.ExecContext(ctx, "UPDATE scheduled_queries SET connection_id = ?, database_name = ?, name = ?, ciphertext = ?, nonce = ?, schedule = ?, output_dir = ?, output_format = ?, catch_up = ?, enabled = ?, next_run_at = ?, updated_at = ? WHERE id = ? AND user_id = ?", item.ConnectionID, item.Database, item.Name, item.Ciphertext, item.Nonce, item.Schedule, item.OutputDir, item.OutputFormat, item.CatchUp, item.Enabled, item.NextRunAt, item.UpdatedAt, item.ID, item.UserID)
-	if err != nil {
-		return mapError(err)
-	}
-	return requireChanged(result)
+	return s.change(ctx, "UPDATE scheduled_queries SET connection_id = ?, database_name = ?, name = ?, ciphertext = ?, nonce = ?, schedule = ?, output_dir = ?, output_format = ?, catch_up = ?, enabled = ?, next_run_at = ?, updated_at = ? WHERE id = ? AND user_id = ?", item.ConnectionID, item.Database, item.Name, item.Ciphertext, item.Nonce, item.Schedule, item.OutputDir, item.OutputFormat, item.CatchUp, item.Enabled, item.NextRunAt, item.UpdatedAt, item.ID, item.UserID)
 }
 
 func (s *Store) SetScheduledNextRun(ctx context.Context, id string, next *string) error {
@@ -100,11 +83,7 @@ func (s *Store) SetScheduledNextRun(ctx context.Context, id string, next *string
 }
 
 func (s *Store) DeleteScheduledQuery(ctx context.Context, id, userID string) error {
-	result, err := s.db.ExecContext(ctx, "DELETE FROM scheduled_queries WHERE id = ? AND user_id = ?", id, userID)
-	if err != nil {
-		return err
-	}
-	return requireChanged(result)
+	return s.change(ctx, "DELETE FROM scheduled_queries WHERE id = ? AND user_id = ?", id, userID)
 }
 
 // CreateScheduledRun records a started run and keeps the latest 100 per query.
@@ -122,20 +101,7 @@ func (s *Store) FinishScheduledRun(ctx context.Context, run ScheduledRun) error 
 }
 
 func (s *Store) ListScheduledRuns(ctx context.Context, queryID string, limit int) ([]ScheduledRun, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT "+scheduledRunColumns+" FROM scheduled_query_runs WHERE query_id = ? ORDER BY started_at DESC LIMIT ?", queryID, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	runs := []ScheduledRun{}
-	for rows.Next() {
-		run, err := scanScheduledRun(rows)
-		if err != nil {
-			return nil, err
-		}
-		runs = append(runs, run)
-	}
-	return runs, rows.Err()
+	return list(ctx, s.db, scanScheduledRun, "SELECT "+scheduledRunColumns+" FROM scheduled_query_runs WHERE query_id = ? ORDER BY started_at DESC LIMIT ?", queryID, limit)
 }
 
 // LatestScheduledRuns returns the newest run of each of the user's queries.

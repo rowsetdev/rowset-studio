@@ -38,7 +38,7 @@ func (s *Store) DeletePolicyOverride(ctx context.Context, orgID, key string) err
 	return mapError(err)
 }
 
-func scanCustomPolicy(scanner interface{ Scan(...any) error }) (domain.CustomPolicy, error) {
+func scanCustomPolicy(scanner rowScanner) (domain.CustomPolicy, error) {
 	var item domain.CustomPolicy
 	var connectionID, roleName sql.NullString
 	var enabled int64
@@ -56,43 +56,18 @@ func scanCustomPolicy(scanner interface{ Scan(...any) error }) (domain.CustomPol
 	return item, nil
 }
 func (s *Store) ListCustomPolicies(ctx context.Context, orgID string) ([]domain.CustomPolicy, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT id,org_id,name,kind,config,connection_id,role_name,enabled,created_at FROM custom_policies WHERE org_id=? ORDER BY created_at", orgID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var result []domain.CustomPolicy
-	for rows.Next() {
-		item, err := scanCustomPolicy(rows)
-		if err != nil {
-			return nil, err
-		}
-		result = append(result, item)
-	}
-	return result, rows.Err()
+	return list(ctx, s.db, scanCustomPolicy, "SELECT id,org_id,name,kind,config,connection_id,role_name,enabled,created_at FROM custom_policies WHERE org_id=? ORDER BY created_at", orgID)
 }
 func (s *Store) CreateCustomPolicy(ctx context.Context, item domain.CustomPolicy) error {
 	_, err := s.db.ExecContext(ctx, "INSERT INTO custom_policies(id,org_id,name,kind,config,connection_id,role_name,enabled,created_at) VALUES(?,?,?,?,?,?,?,?,?)", item.ID, item.OrgID, item.Name, item.Kind, item.Config, item.ConnectionID, item.RoleName, item.Enabled, item.CreatedAt)
 	return mapError(err)
 }
 func (s *Store) UpdateCustomPolicy(ctx context.Context, item domain.CustomPolicy) error {
-	result, err := s.db.ExecContext(ctx, "UPDATE custom_policies SET name=?,kind=?,config=?,connection_id=?,role_name=?,enabled=? WHERE id=? AND org_id=?", item.Name, item.Kind, item.Config, item.ConnectionID, item.RoleName, item.Enabled, item.ID, item.OrgID)
-	if err != nil {
-		return mapError(err)
-	}
-	return requireChanged(result)
+	return s.change(ctx, "UPDATE custom_policies SET name=?,kind=?,config=?,connection_id=?,role_name=?,enabled=? WHERE id=? AND org_id=?", item.Name, item.Kind, item.Config, item.ConnectionID, item.RoleName, item.Enabled, item.ID, item.OrgID)
 }
 func (s *Store) SetCustomPolicyEnabled(ctx context.Context, id, orgID string, enabled bool) error {
-	result, err := s.db.ExecContext(ctx, "UPDATE custom_policies SET enabled=? WHERE id=? AND org_id=?", enabled, id, orgID)
-	if err != nil {
-		return err
-	}
-	return requireChanged(result)
+	return s.change(ctx, "UPDATE custom_policies SET enabled=? WHERE id=? AND org_id=?", enabled, id, orgID)
 }
 func (s *Store) DeleteCustomPolicy(ctx context.Context, id, orgID string) error {
-	result, err := s.db.ExecContext(ctx, "DELETE FROM custom_policies WHERE id=? AND org_id=?", id, orgID)
-	if err != nil {
-		return err
-	}
-	return requireChanged(result)
+	return s.change(ctx, "DELETE FROM custom_policies WHERE id=? AND org_id=?", id, orgID)
 }

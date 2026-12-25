@@ -69,11 +69,7 @@ func shellSyntaxColorsFor(engineName, source string) []string {
 	return colors
 }
 
-func shellHighlightEditor(view, source string, promptWidth int) string {
-	return shellHighlightEditorColors(view, source, promptWidth, shellSyntaxColors(source))
-}
-
-func shellHighlightEditorColors(view, source string, promptWidth int, colors []string) string {
+func shellHighlightEditor(view, source string, promptWidth int, colors []string) string {
 	// Respect the renderer's detection, including NO_COLOR and plain output.
 	if !strings.Contains(lipgloss.NewStyle().Foreground(lipgloss.Color("141")).Render("x"), "\x1b[") {
 		return view

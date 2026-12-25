@@ -18,7 +18,7 @@ type Notebook struct {
 
 const notebookColumns = "id, org_id, user_id, revision, ciphertext, nonce, created_at, updated_at"
 
-func scanNotebook(scanner interface{ Scan(...any) error }) (Notebook, error) {
+func scanNotebook(scanner rowScanner) (Notebook, error) {
 	var item Notebook
 	err := scanner.Scan(&item.ID, &item.OrgID, &item.UserID, &item.Revision, &item.Ciphertext, &item.Nonce, &item.CreatedAt, &item.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -28,20 +28,7 @@ func scanNotebook(scanner interface{ Scan(...any) error }) (Notebook, error) {
 }
 
 func (s *Store) ListNotebooks(ctx context.Context, userID string) ([]Notebook, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT "+notebookColumns+" FROM notebooks WHERE user_id = ? ORDER BY updated_at DESC, id", userID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	result := make([]Notebook, 0)
-	for rows.Next() {
-		item, err := scanNotebook(rows)
-		if err != nil {
-			return nil, err
-		}
-		result = append(result, item)
-	}
-	return result, rows.Err()
+	return list(ctx, s.db, scanNotebook, "SELECT "+notebookColumns+" FROM notebooks WHERE user_id = ? ORDER BY updated_at DESC, id", userID)
 }
 
 func (s *Store) Notebook(ctx context.Context, id, userID string) (Notebook, error) {
@@ -71,11 +58,7 @@ func (s *Store) SaveNotebook(ctx context.Context, id, userID string, expected in
 }
 
 func (s *Store) DeleteNotebook(ctx context.Context, id, userID string) error {
-	result, err := s.db.ExecContext(ctx, "DELETE FROM notebooks WHERE id = ? AND user_id = ?", id, userID)
-	if err != nil {
-		return err
-	}
-	return requireChanged(result)
+	return s.change(ctx, "DELETE FROM notebooks WHERE id = ? AND user_id = ?", id, userID)
 }
 
 func (s *Store) SavedQueriesImported(ctx context.Context, userID string) (bool, error) {

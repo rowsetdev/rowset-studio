@@ -28,11 +28,7 @@ func (s *Store) CreateSavedQuery(ctx context.Context, item domain.SavedQuery) er
 	return mapError(err)
 }
 func (s *Store) DeleteSavedQuery(ctx context.Context, id, userID string) error {
-	result, err := s.db.ExecContext(ctx, "DELETE FROM saved_queries WHERE id=? AND user_id=?", id, userID)
-	if err != nil {
-		return err
-	}
-	return requireChanged(result)
+	return s.change(ctx, "DELETE FROM saved_queries WHERE id=? AND user_id=?", id, userID)
 }
 
 const insertQueryHistory = "INSERT INTO query_history(id,user_id,connection_id,sql,normalized_sql,query_hash,status,rows_returned,duration_ms,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)"

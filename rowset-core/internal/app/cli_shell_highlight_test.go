@@ -16,7 +16,7 @@ func TestShellHighlightPreservesUTF8WrappingAndCursor(t *testing.T) {
 	defer lipgloss.SetColorProfile(old)
 	source := "SELECT 'İstanbul', 42 -- note\nFROM \"注文\";"
 	view := "db> SELECT 'İstanbul', \x1b[7m4\x1b[27m2 -- note\n -> FROM \"注文\";"
-	got := shellHighlightEditor(view, source, 4)
+	got := shellHighlightEditor(view, source, 4, shellSyntaxColors(source))
 	if ansi.Strip(got) != ansi.Strip(view) || !strings.Contains(got, "\x1b[7m") || !strings.Contains(got, "\x1b[27m") {
 		t.Fatal("painting changed text or cursor", got)
 	}
@@ -26,7 +26,7 @@ func TestShellHighlightPreservesUTF8WrappingAndCursor(t *testing.T) {
 		}
 	}
 	wrapped := "db> SELECT 'İstan\n -> bul', 42 -- note\n -> FROM \"注文\";"
-	if got := shellHighlightEditor(wrapped, source, 4); ansi.Strip(got) != ansi.Strip(wrapped) {
+	if got := shellHighlightEditor(wrapped, source, 4, shellSyntaxColors(source)); ansi.Strip(got) != ansi.Strip(wrapped) {
 		t.Fatal("wrapped rendering changed")
 	}
 	colors := shellSyntaxColors("SELECT $$FROM 'x' 42$$, 'unfinished")
@@ -34,7 +34,7 @@ func TestShellHighlightPreservesUTF8WrappingAndCursor(t *testing.T) {
 		t.Fatal("unfinished and dollar strings should retain string color")
 	}
 	lipgloss.SetColorProfile(termenv.Ascii)
-	if shellHighlightEditor(view, source, 4) != view {
+	if shellHighlightEditor(view, source, 4, shellSyntaxColors(source)) != view {
 		t.Fatal("plain rendering must honor no color")
 	}
 }
