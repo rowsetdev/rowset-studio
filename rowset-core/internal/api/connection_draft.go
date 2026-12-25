@@ -18,8 +18,7 @@ import (
 func (s *Server) testConnectionDraft(w http.ResponseWriter, r *http.Request) {
 	identity := identityFromContext(r.Context())
 	var input connectionInput
-	_, ok := s.decodeConnectionInput(w, r, &input)
-	if !ok {
+	if !decodeJSON(w, r, &input) {
 		return
 	}
 	// The name is not needed to connect.

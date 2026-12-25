@@ -44,7 +44,7 @@ func TestStreamQueryResponseHasNoLegacyTenThousandRowCeiling(t *testing.T) {
 	server := streamTestServer(t)
 	request := httptest.NewRequest("POST", "/api/connections/c/query", nil)
 	response := httptest.NewRecorder()
-	server.streamQueryResponse(response, request, domain.Connection{ID: "c"}, "select", "SELECT", "hash", "", &fakeQueryStream{columns: []string{"value", "n"}, count: 12_345}, nil, Annotations{"rewritten": true}, false, 0)
+	server.streamQueryResponse(response, request, domain.Connection{ID: "c"}, "select", "SELECT", "hash", &fakeQueryStream{columns: []string{"value", "n"}, count: 12_345}, Annotations{"rewritten": true}, false, 0)
 	var body struct {
 		Rows      [][]any `json:"rows"`
 		RowCount  int     `json:"rowCount"`
@@ -59,11 +59,11 @@ func TestStreamQueryResponseHasNoLegacyTenThousandRowCeiling(t *testing.T) {
 	}
 }
 
-func TestStreamQueryResponseMasksAndUsesProbeRowForExactTruncation(t *testing.T) {
+func TestStreamQueryResponseUsesProbeRowForExactTruncation(t *testing.T) {
 	server := streamTestServer(t)
 	request := httptest.NewRequest("POST", "/api/connections/c/query", nil)
 	response := httptest.NewRecorder()
-	server.streamQueryResponse(response, request, domain.Connection{ID: "c"}, "select", "SELECT", "hash", "", &fakeQueryStream{columns: []string{"value", "n"}, count: 3}, ResultTransforms{0: func(any) any { return "******" }}, Annotations{}, true, 2)
+	server.streamQueryResponse(response, request, domain.Connection{ID: "c"}, "select", "SELECT", "hash", &fakeQueryStream{columns: []string{"value", "n"}, count: 3}, Annotations{}, true, 2)
 	var body struct {
 		Rows         [][]any `json:"rows"`
 		RowCount     int     `json:"rowCount"`
@@ -73,7 +73,7 @@ func TestStreamQueryResponseMasksAndUsesProbeRowForExactTruncation(t *testing.T)
 	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)
 	}
-	if body.RowCount != 2 || len(body.Rows) != 2 || !body.Truncated || body.Rows[0][0] != "******" || body.PolicyNotice == "" {
+	if body.RowCount != 2 || len(body.Rows) != 2 || !body.Truncated || body.PolicyNotice == "" {
 		t.Fatalf("unexpected response: %#v", body)
 	}
 }

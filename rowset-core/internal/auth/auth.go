@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strconv"
 	"strings"
 	"time"
 
@@ -121,37 +120,6 @@ func HashPassword(password string) (string, error) {
 	hash := argon2.IDKey([]byte(password), salt, iterations, memory, parallelism, keyLength)
 	return fmt.Sprintf("$argon2id$v=19$m=%d,t=%d,p=%d$%s$%s", memory, iterations, parallelism,
 		base64.RawStdEncoding.EncodeToString(salt), base64.RawStdEncoding.EncodeToString(hash)), nil
-}
-
-func VerifyPassword(password, encoded string) error {
-	parts := strings.Split(encoded, "$")
-	if len(parts) != 6 || parts[1] != "argon2id" || parts[2] != "v=19" {
-		return ErrBadCredentials
-	}
-	params := strings.Split(parts[3], ",")
-	if len(params) != 3 {
-		return ErrBadCredentials
-	}
-	memory, err1 := parseParam(params[0], "m=")
-	iterations, err2 := parseParam(params[1], "t=")
-	parallel, err3 := parseParam(params[2], "p=")
-	salt, err4 := base64.RawStdEncoding.DecodeString(parts[4])
-	want, err5 := base64.RawStdEncoding.DecodeString(parts[5])
-	if err1 != nil || err2 != nil || err3 != nil || err4 != nil || err5 != nil || memory == 0 || iterations == 0 || parallel == 0 || len(want) == 0 {
-		return ErrBadCredentials
-	}
-	got := argon2.IDKey([]byte(password), salt, uint32(iterations), uint32(memory), uint8(parallel), uint32(len(want)))
-	if !hmac.Equal(got, want) {
-		return ErrBadCredentials
-	}
-	return nil
-}
-
-func parseParam(value, prefix string) (uint64, error) {
-	if !strings.HasPrefix(value, prefix) {
-		return 0, ErrBadCredentials
-	}
-	return strconv.ParseUint(strings.TrimPrefix(value, prefix), 10, 32)
 }
 
 func PasswordAuthVersion(passwordHash string) string {

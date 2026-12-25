@@ -44,25 +44,17 @@ type Server struct {
 	stopTransactions     context.CancelFunc
 	topologyMu           sync.Mutex
 	// probeNode replaces probeTopologyNode in tests.
-	probeNode           func(context.Context, domain.Connection, domain.ConnectionNode) (string, bool, error)
-	topologyLocks       map[string]*sync.Mutex
-	stopTopology        context.CancelFunc
-	rateMu              sync.Mutex
-	rateClients         map[string]*rateWindow
-	statementHooks      []statementHook
-	resultHooks         []resultHook
-	routeRegistrars     []RouteRegistrar
-	escalation          Escalation
-	access              Access
-	webUI               http.Handler
-	connectionDetails   []func(context.Context, domain.Connection, map[string]any)
-	connectionSaveHooks []ConnectionSaveHook
-	connectionFields    map[string]bool
-	scheduleMu          sync.Mutex
-	scheduleRunning     map[string]bool
-	scheduleContext     context.Context
-	stopSchedules       context.CancelFunc
-	scheduleRuns        sync.WaitGroup
+	probeNode       func(context.Context, domain.Connection, domain.ConnectionNode) (string, bool, error)
+	topologyLocks   map[string]*sync.Mutex
+	stopTopology    context.CancelFunc
+	rateMu          sync.Mutex
+	rateClients     map[string]*rateWindow
+	access          Access
+	scheduleMu      sync.Mutex
+	scheduleRunning map[string]bool
+	scheduleContext context.Context
+	stopSchedules   context.CancelFunc
+	scheduleRuns    sync.WaitGroup
 	// notifications counts the notification goroutines a request leaves
 	// behind, so shutdown waits for them instead of letting one read the
 	// store after it closes.
@@ -78,19 +70,15 @@ type Server struct {
 }
 
 func New(cfg config.Config, data *store.Store, issuer *auth.Issuer, logger *slog.Logger) *Server {
-	// Statements are recorded by one background writer in batches, so an
-	// audit write never holds up the statement it describes.
-	return NewWithActivity(cfg, data, activity.NewBuffered(activity.SQLite{Data: data}, 4096), issuer, logger)
-}
-
-func NewWithActivity(cfg config.Config, data *store.Store, activityStore activity.Store, issuer *auth.Issuer, logger *slog.Logger) *Server {
 	if logger == nil {
 		logger = slog.Default()
 	}
+	// Statements are recorded by one background writer in batches, so an audit
+	// write never holds up the statement it describes.
 	secretVault, _ := vault.New(cfg.EncryptionKey, cfg.EncryptionKeyPrevious)
 	txnContext, cancel := context.WithCancel(context.Background())
 	topologyContext, stopTopology := context.WithCancel(context.Background())
-	server := &Server{config: cfg, store: data, activity: activityStore, issuer: issuer, logger: logger, vault: secretVault, engines: engine.NewManager(), txns: make(map[string]*transactionEntry), mongoTxns: make(map[string]*mongoTxnEntry), stopTransactions: cancel, topologyLocks: make(map[string]*sync.Mutex), stopTopology: stopTopology, rateClients: make(map[string]*rateWindow)}
+	server := &Server{config: cfg, store: data, activity: activity.NewBuffered(activity.SQLite{Data: data}, 4096), issuer: issuer, logger: logger, vault: secretVault, engines: engine.NewManager(), txns: make(map[string]*transactionEntry), mongoTxns: make(map[string]*mongoTxnEntry), stopTransactions: cancel, topologyLocks: make(map[string]*sync.Mutex), stopTopology: stopTopology, rateClients: make(map[string]*rateWindow)}
 	server.loop(func() { server.transactionReaper(txnContext) })
 	server.loop(func() { server.topologyRefresher(topologyContext) })
 	retentionContext, stopRetention := context.WithCancel(context.Background())
@@ -326,17 +314,10 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("PUT /api/policies/custom/{id}", s.requireAdmin(http.HandlerFunc(s.updateCustomPolicy)))
 	mux.Handle("PATCH /api/policies/custom/{id}", s.requireAdmin(http.HandlerFunc(s.patchCustomPolicy)))
 	mux.Handle("DELETE /api/policies/custom/{id}", s.requireAdmin(http.HandlerFunc(s.deleteCustomPolicy)))
-	for _, register := range s.routeRegistrars {
-		register(mux, Kit{server: s})
-	}
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "NOT_FOUND", "route not found")
 	})
-	ui := s.webUI
-	if ui == nil {
-		ui = web.Handler()
-	}
-	mux.Handle("/", ui)
+	mux.Handle("/", web.Handler())
 	return s.middleware(mux)
 }
 
@@ -440,12 +421,8 @@ func writeError(w http.ResponseWriter, status int, code, message string) {
 	writeJSON(w, status, map[string]any{"error": map[string]string{"code": code, "message": message}})
 }
 
-func writePolicyError(w http.ResponseWriter, status int, code string, decision policy.Decision, details map[string]any) {
-	body := map[string]any{"code": code, "message": decision.Reason, "policy": decision.PolicyID, "risk": decision.Risk}
-	for key, value := range details {
-		body[key] = value
-	}
-	writeJSON(w, status, map[string]any{"error": body})
+func writePolicyError(w http.ResponseWriter, status int, code string, decision policy.Decision) {
+	writeJSON(w, status, map[string]any{"error": map[string]any{"code": code, "message": decision.Reason, "policy": decision.PolicyID, "risk": decision.Risk}})
 }
 
 func writeStoreError(w http.ResponseWriter, err error) {

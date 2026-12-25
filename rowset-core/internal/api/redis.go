@@ -203,7 +203,7 @@ func (s *Server) redisAllowedEntries(r *http.Request, connection domain.Connecti
 	allowed := make([]engine.RedisEntry, 0, len(entries))
 	for _, entry := range entries {
 		if named[strings.ToLower(entry.Key)] {
-			decision, _, err := s.applyCustomPolicies(r, identity, connection, nosqlStatement(sqlguard.Select, database, entry.Key, true), false, policy.Decision{Effect: policy.Allow}, 0)
+			decision, _, err := s.applyCustomPolicies(r, identity, connection, nosqlStatement(sqlguard.Select, database, entry.Key, true), policy.Decision{Effect: policy.Allow}, 0)
 			if err != nil {
 				return nil, err
 			}

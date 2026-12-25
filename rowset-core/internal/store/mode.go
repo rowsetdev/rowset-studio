@@ -6,9 +6,6 @@ import (
 	"errors"
 )
 
-// recordedMode lets other files report a mode recorded by earlier releases.
-var recordedMode func(context.Context, *sql.Tx) (string, error)
-
 // ClaimMode records whether the control database belongs to a shared
 // installation. A shared database is never reopened as a personal workspace;
 // databases that already hold users but carry no marker count as shared.
@@ -28,19 +25,12 @@ func (s *Store) ClaimMode(ctx context.Context, shared bool) error {
 	var current string
 	err = tx.QueryRowContext(ctx, `SELECT mode FROM installation_mode WHERE id=1`).Scan(&current)
 	if errors.Is(err, sql.ErrNoRows) {
-		if recordedMode != nil {
-			if current, err = recordedMode(ctx, tx); err != nil {
-				return err
-			}
+		var count int
+		if err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM users`).Scan(&count); err != nil {
+			return err
 		}
-		if current == "" {
-			var count int
-			if err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM users`).Scan(&count); err != nil {
-				return err
-			}
-			if count > 0 {
-				current = "shared"
-			}
+		if count > 0 {
+			current = "shared"
 		}
 	} else if err != nil {
 		return err

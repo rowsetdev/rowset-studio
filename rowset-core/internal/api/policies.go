@@ -9,29 +9,25 @@ import (
 
 	"github.com/rowsetdev/rowset-studio/rowset-core/internal/domain"
 	"github.com/rowsetdev/rowset-studio/rowset-core/internal/id"
-	"github.com/rowsetdev/rowset-studio/rowset-core/internal/policy"
 	"github.com/rowsetdev/rowset-studio/rowset-core/internal/store"
-	sqlguard "github.com/rowsetdev/rowset-studio/rowset-core/sqlguard"
 )
 
 type policyDefinition struct {
 	Key, Description, Risk, Detail string
 	HasValue                       bool
 	Default                        bool
-	// Shared definitions only exist in shared installations.
-	Shared bool
 }
 
 var policyCatalog = []policyDefinition{
-	{"deny_select_without_where", "Block table SELECT statements without a WHERE clause", "medium", "Blocks unbounded reads from physical tables. Constant queries such as SELECT 1 remain available.", false, false, false},
-	{"deny_delete_without_where", "Block DELETE statements without a WHERE clause", "critical", "Blocks DELETEs with no effective WHERE clause.", false, true, false},
-	{"deny_update_without_where", "Block UPDATE statements without a WHERE clause", "critical", "Blocks UPDATEs with no effective WHERE clause.", false, true, false},
-	{"deny_drop", "Block DROP statements", "critical", "Blocks DROP on any object.", false, true, false},
-	{"deny_truncate", "Block TRUNCATE statements", "high", "Blocks full-table TRUNCATE operations.", false, true, false},
-	{"limit_rows", "Limit how many rows a result returns", "low", "Rowset stops reading after this many rows and cancels the rest; your statement is never changed. New workspaces cap results at 10,000 rows.", true, true, false},
-	{"query_timeout_seconds", "Stop queries after a fixed number of seconds", "medium", "Applies the shortest of this policy, the saved connection timeout and the server stream timeout.", true, false, false},
-	{"deny_multi_statement", "Block running several SQL statements at once", "high", "Blocks a script of several statements. With it off, a script is read as one statement carrying the riskiest thing in it, so a DROP or a DELETE without a WHERE buried in a script is still refused by the rules above. A shared installation starts with this on; a personal workspace starts with it off so maintenance scripts run.", false, false, false},
-	{"deny_unclassified", "Block SQL statements the parser cannot classify", "high", "Fails closed on syntax Rowset has not learned yet. A shared installation starts with this on; a personal workspace starts with it off and marks such statements in the result instead, so they can be reported and recognised in a later release.", false, false, false},
+	{"deny_select_without_where", "Block table SELECT statements without a WHERE clause", "medium", "Blocks unbounded reads from physical tables. Constant queries such as SELECT 1 remain available.", false, false},
+	{"deny_delete_without_where", "Block DELETE statements without a WHERE clause", "critical", "Blocks DELETEs with no effective WHERE clause.", false, true},
+	{"deny_update_without_where", "Block UPDATE statements without a WHERE clause", "critical", "Blocks UPDATEs with no effective WHERE clause.", false, true},
+	{"deny_drop", "Block DROP statements", "critical", "Blocks DROP on any object.", false, true},
+	{"deny_truncate", "Block TRUNCATE statements", "high", "Blocks full-table TRUNCATE operations.", false, true},
+	{"limit_rows", "Limit how many rows a result returns", "low", "Rowset stops reading after this many rows and cancels the rest; your statement is never changed. New workspaces cap results at 10,000 rows.", true, true},
+	{"query_timeout_seconds", "Stop queries after a fixed number of seconds", "medium", "Applies the shortest of this policy, the saved connection timeout and the server stream timeout.", true, false},
+	{"deny_multi_statement", "Block running several SQL statements at once", "high", "Blocks a script of several statements. With it off, a script is read as one statement carrying the riskiest thing in it, so a DROP or a DELETE without a WHERE buried in a script is still refused by the rules above. A shared installation starts with this on; a personal workspace starts with it off so maintenance scripts run.", false, false},
+	{"deny_unclassified", "Block SQL statements the parser cannot classify", "high", "Fails closed on syntax Rowset has not learned yet. A shared installation starts with this on; a personal workspace starts with it off and marks such statements in the result instead, so they can be reported and recognised in a later release.", false, false},
 }
 
 func policyKnown(key string) (policyDefinition, bool) {
@@ -53,9 +49,6 @@ func (s *Server) listPolicies(w http.ResponseWriter, r *http.Request) {
 	role := strings.TrimSpace(r.URL.Query().Get("role"))
 	out := make([]map[string]any, 0, len(policyCatalog))
 	for _, definition := range policyCatalog {
-		if definition.Shared && !s.config.Shared {
-			continue
-		}
 		enabled, value, scope := definition.Default, (*string)(nil), "global"
 		var global *domain.PolicyOverride
 		for index := range items {
@@ -182,26 +175,14 @@ func (s *Server) deletePolicyScope(w http.ResponseWriter, r *http.Request) {
 
 var customKinds = map[string]bool{"deny_table": true, "deny_schema": true, "deny_statement": true, "limit_rows": true, "deny_write_outside_hours": true}
 
-// customRule adds a custom policy kind, evaluated when a statement is not
-// otherwise blocked.
-type customRule struct {
-	statementConfig bool // the config names a statement kind
-	shared          bool // only available in shared installations
-	evaluate        func(item domain.CustomPolicy, info sqlguard.Info, matchTable bool, decision policy.Decision) (policy.Decision, bool)
-}
-
-var customRules = map[string]customRule{}
-
-// personalPolicyAllowed refuses role scopes and shared-only policies in a
-// personal workspace.
+// personalPolicyAllowed refuses role scopes in a personal workspace,
+// which has one user.
 func (s *Server) personalPolicyAllowed(w http.ResponseWriter, kind string, role *string) bool {
 	if s.config.Shared {
 		return true
 	}
-	definition, builtIn := policyKnown(kind)
-	rule, custom := customRules[kind]
 	scoped := role != nil && strings.TrimSpace(*role) != "" && strings.TrimSpace(*role) != "*"
-	if scoped || builtIn && definition.Shared || custom && rule.shared {
+	if scoped {
 		writeError(w, http.StatusForbidden, "PERSONAL_WORKSPACE", "This policy is not available in a personal workspace")
 		return false
 	}
@@ -220,11 +201,10 @@ func customPolicyJSON(item domain.CustomPolicy) map[string]any {
 	return map[string]any{"id": item.ID, "name": item.Name, "kind": item.Kind, "config": item.Config, "connectionId": stringValue(item.ConnectionID), "role": stringValue(item.RoleName), "enabled": item.Enabled, "createdAt": item.CreatedAt}
 }
 func validateCustom(kind, config string) string {
-	rule, extra := customRules[kind]
-	if !customKinds[kind] && !extra {
+	if !customKinds[kind] {
 		return "unknown policy kind"
 	}
-	if kind == "deny_statement" || extra && rule.statementConfig {
+	if kind == "deny_statement" {
 		if config != "insert" && config != "update" && config != "delete" && config != "ddl" {
 			return "statement config must be one of insert, update, delete, ddl"
 		}
@@ -347,38 +327,4 @@ func (s *Server) deleteCustomPolicy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(204)
-}
-
-// PolicyDefinition is a toggle policy added to the built-in catalog of a
-// shared installation.
-type PolicyDefinition struct {
-	Key, Description, Risk, Detail string
-	// HasValue policies carry a value, such as a limit.
-	HasValue bool
-	// Default is whether a workspace has the policy on before anyone
-	// changes it.
-	Default bool
-}
-
-// RegisterPolicy adds a policy to the catalog of shared installations.
-// Call before any server is created.
-func RegisterPolicy(definition PolicyDefinition) {
-	policyCatalog = append(policyCatalog, policyDefinition{Key: definition.Key, Description: definition.Description, Risk: definition.Risk, Detail: definition.Detail, HasValue: definition.HasValue, Default: definition.Default, Shared: true})
-}
-
-// CustomPolicyKind is a kind of custom policy a shared installation offers.
-// Evaluate runs when a statement is not otherwise blocked; matchTable
-// reports whether the statement reads or writes the policy's table.
-type CustomPolicyKind struct {
-	Kind string
-	// StatementConfig kinds take a statement kind (insert, update, delete,
-	// ddl) as their configuration.
-	StatementConfig bool
-	Evaluate        func(item domain.CustomPolicy, statement sqlguard.Info, matchTable bool, decision policy.Decision) (policy.Decision, bool)
-}
-
-// RegisterCustomPolicyKind adds a custom policy kind to shared
-// installations. Call before any server is created.
-func RegisterCustomPolicyKind(kind CustomPolicyKind) {
-	customRules[kind.Kind] = customRule{statementConfig: kind.StatementConfig, shared: true, evaluate: kind.Evaluate}
 }

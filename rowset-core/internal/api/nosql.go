@@ -78,13 +78,13 @@ func (s *Server) nosqlGuard(w http.ResponseWriter, r *http.Request, connection d
 	if !ok {
 		return 0, 0, false
 	}
-	decision := rules.builtin(info, false)
+	decision := rules.builtin(info)
 	var err error
 	if slices.Contains(elasticsearchEngines.engines, connection.Engine) || info.Kind == sqlguard.Delete {
 		info, err = s.policyObjects(r, rules.identity, info)
 	}
 	if err == nil {
-		decision, limit, err = s.applyCustomPolicies(r, rules.identity, connection, info, false, decision, rules.rowLimit)
+		decision, limit, err = s.applyCustomPolicies(r, rules.identity, connection, info, decision, rules.rowLimit)
 	}
 	return limit, rules.timeout, rules.answer(w, info, rawBody, noFingerprint, decision, err)
 }

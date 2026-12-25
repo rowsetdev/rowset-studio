@@ -15,7 +15,9 @@ import (
 const currentAuditHashVersion int64 = 2
 
 func auditHash(version int64, previous string, item domain.AuditLog) string {
-	values := []string{previous, item.ID, item.UserID, item.OrgID, item.ConnectionID, item.QueryHash, item.StartedAt, item.PolicyDecision, item.Reference}
+	// The last field held a review reference in earlier releases; it stays, empty,
+	// so the hashes of existing entries still verify.
+	values := []string{previous, item.ID, item.UserID, item.OrgID, item.ConnectionID, item.QueryHash, item.StartedAt, item.PolicyDecision, ""}
 	if version == 2 {
 		values = append(values, item.SQL, item.ErrorMessage, item.ClientIP, optionalNumber(item.RowsReturned, item.RowsReturnedSet), optionalNumber(item.RowsAffected, item.RowsAffectedSet))
 	}
@@ -42,15 +44,7 @@ type ChainBreak struct {
 	AuditID string
 }
 
-// auditChainScanQuery reads what each entry's hash covers, including the
-// reference column when one is configured.
-func auditChainScanQuery() string {
-	reference := "''"
-	if auditReferenceColumn != "" {
-		reference = auditReferenceColumn
-	}
-	return "SELECT id, org_id, user_id, connection_id, query_hash, started_at, policy_decision, sql, error_message, client_ip, rows_returned, rows_affected, prev_hash, entry_hash, hash_version, " + reference + " FROM audit_logs WHERE org_id IS NOT NULL AND entry_hash IS NOT NULL ORDER BY org_id, rowid"
-}
+const auditChainScanQuery = "SELECT id, org_id, user_id, connection_id, query_hash, started_at, policy_decision, sql, error_message, client_ip, rows_returned, rows_affected, prev_hash, entry_hash, hash_version FROM audit_logs WHERE org_id IS NOT NULL AND entry_hash IS NOT NULL ORDER BY org_id, rowid"
 
 // VerifyAuditChain walks every organization's audit hash chain in insertion
 // order and confirms each entry's hash still matches what PrepareAudit wrote
@@ -59,7 +53,7 @@ func auditChainScanQuery() string {
 // one, since a single edit invalidates the rest of that org's chain too) and
 // how many entries were checked in total.
 func (s *Store) VerifyAuditChain(ctx context.Context) ([]ChainBreak, int, error) {
-	rows, err := s.db.QueryContext(ctx, auditChainScanQuery())
+	rows, err := s.db.QueryContext(ctx, auditChainScanQuery)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -70,16 +64,15 @@ func (s *Store) VerifyAuditChain(ctx context.Context) ([]ChainBreak, int, error)
 	checked := 0
 	for rows.Next() {
 		var item domain.AuditLog
-		var orgID, userID, connectionID, queryHash, startedAt, policyDecision, sqlText, errorMessage, clientIP, prevHash, reference sql.NullString
+		var orgID, userID, connectionID, queryHash, startedAt, policyDecision, sqlText, errorMessage, clientIP, prevHash sql.NullString
 		var rowsReturned, rowsAffected sql.NullInt64
-		if err := rows.Scan(&item.ID, &orgID, &userID, &connectionID, &queryHash, &startedAt, &policyDecision, &sqlText, &errorMessage, &clientIP, &rowsReturned, &rowsAffected, &prevHash, &item.EntryHash, &item.HashVersion, &reference); err != nil {
+		if err := rows.Scan(&item.ID, &orgID, &userID, &connectionID, &queryHash, &startedAt, &policyDecision, &sqlText, &errorMessage, &clientIP, &rowsReturned, &rowsAffected, &prevHash, &item.EntryHash, &item.HashVersion); err != nil {
 			return nil, 0, err
 		}
 		item.OrgID, item.UserID, item.ConnectionID, item.QueryHash = orgID.String, userID.String, connectionID.String, queryHash.String
 		item.StartedAt, item.PolicyDecision, item.SQL, item.ErrorMessage, item.ClientIP = startedAt.String, policyDecision.String, sqlText.String, errorMessage.String, clientIP.String
 		item.RowsReturned, item.RowsReturnedSet = rowsReturned.Int64, rowsReturned.Valid
 		item.RowsAffected, item.RowsAffectedSet = rowsAffected.Int64, rowsAffected.Valid
-		item.Reference = reference.String
 		checked++
 		if broken[item.OrgID] {
 			continue
@@ -103,10 +96,6 @@ func optionalNumber(value int64, set bool) string {
 	}
 	return strconv.FormatInt(value, 10)
 }
-
-// auditReferenceColumn names the column that stores AuditLog.Reference; the
-// reference is not stored when it is empty.
-var auditReferenceColumn string
 
 func (s *Store) WriteAudit(ctx context.Context, item domain.AuditLog) error {
 	return s.WriteActivity(ctx, []domain.AuditLog{item}, nil)
@@ -161,10 +150,6 @@ func (s *Store) WriteActivity(ctx context.Context, audits []domain.AuditLog, his
 		}
 		columns := "id,user_id,org_id,role,connection_id,sql,normalized_sql,query_hash,client_type,client_ip,user_agent,started_at,duration_ms,rows_returned,rows_affected,policy_decision,policy_reason,policy_id,error_message,created_at,prev_hash,entry_hash,hash_version"
 		args := []any{item.ID, nullText(item.UserID), nullText(item.OrgID), nullText(item.Role), nullText(item.ConnectionID), nullText(item.SQL), nullText(item.NormalizedSQL), nullText(item.QueryHash), nullText(item.ClientType), nullText(item.ClientIP), nullText(item.UserAgent), nullText(item.StartedAt), item.DurationMS, nullableNumber(item.RowsReturned, item.RowsReturnedSet), nullableNumber(item.RowsAffected, item.RowsAffectedSet), nullText(item.PolicyDecision), nullText(item.PolicyReason), nullText(item.PolicyID), nullText(item.ErrorMessage), item.CreatedAt, nullText(item.PreviousHash), item.EntryHash, item.HashVersion}
-		if auditReferenceColumn != "" {
-			columns += "," + auditReferenceColumn
-			args = append(args, nullText(item.Reference))
-		}
 		if _, err := conn.ExecContext(ctx, "INSERT INTO audit_logs("+columns+") VALUES("+strings.TrimSuffix(strings.Repeat("?,", len(args)), ",")+")", args...); err != nil {
 			return mapError(err)
 		}

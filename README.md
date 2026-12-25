@@ -100,4 +100,4 @@ sh scripts/build-local-binary.sh
 
 - Output: `dists/local/rowset` and `rowsetsh`.
 - Requirements: [Go](rowset-core/go.mod), Node.js/npm; native DuckDB builds also need a C/C++ toolchain.
-- [Build and extension guide](docs/usage.md#build-from-source) · [PolyForm Noncommercial license](LICENSE).
+- [Build guide](docs/usage.md#build-from-source) · [PolyForm Noncommercial license](LICENSE).

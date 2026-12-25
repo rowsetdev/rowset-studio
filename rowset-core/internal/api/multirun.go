@@ -165,7 +165,7 @@ func (s *Server) runTarget(ctx context.Context, r *http.Request, index int, targ
 	send("success")
 }
 
-// runStatementSafely turns a panic in a driver or an extension hook into an
+// runStatementSafely turns a panic in a driver into an
 // error for this connection. Multi-connection workers run outside net/http's
 // per-request panic recovery, so an unrecovered panic would end the whole
 // Core process and every open transaction with it.

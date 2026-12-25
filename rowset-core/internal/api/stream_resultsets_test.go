@@ -49,7 +49,7 @@ func TestStreamCarriesEveryResultOfABatch(t *testing.T) {
 	r.Header.Set("Accept", "application/x-ndjson")
 	r = r.WithContext(context.WithValue(r.Context(), contextKey{}, identity))
 	w := httptest.NewRecorder()
-	s.streamNDJSON(w, r, domain.Connection{ID: "c", OrgID: "org"}, "SELECT 1 SELECT 2,3", "", "", "", batch, ResultTransforms{}, Annotations{}, false, 0)
+	s.streamNDJSON(w, r, domain.Connection{ID: "c", OrgID: "org"}, "SELECT 1 SELECT 2,3", "", "", batch, Annotations{}, false, 0)
 	body := w.Body.String()
 	for _, want := range []string{`"type":"columns"`, `"first_set"`, `"type":"result"`, `"b"`, `"c"`} {
 		if !strings.Contains(body, want) {
@@ -69,7 +69,7 @@ func TestStreamOfOneResultHasNoExtraFrames(t *testing.T) {
 	r.Header.Set("Accept", "application/x-ndjson")
 	r = r.WithContext(context.WithValue(r.Context(), contextKey{}, identity))
 	w := httptest.NewRecorder()
-	s.streamNDJSON(w, r, domain.Connection{ID: "c", OrgID: "org"}, "SELECT 1", "", "", "", batch, ResultTransforms{}, Annotations{}, false, 0)
+	s.streamNDJSON(w, r, domain.Connection{ID: "c", OrgID: "org"}, "SELECT 1", "", "", batch, Annotations{}, false, 0)
 	body := w.Body.String()
 	if strings.Contains(body, `"type":"result"`) {
 		t.Fatalf("a single result announced a further one:\n%s", body)

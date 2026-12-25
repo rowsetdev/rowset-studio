@@ -50,18 +50,18 @@ func (s *Server) callerRules(w http.ResponseWriter, r *http.Request, connection 
 
 // builtin is the verdict of the built-in policies alone. A read-only role
 // and a read-only connection each make the statement read-only.
-func (g statementRules) builtin(info sqlguard.Info, cleared bool) policy.Decision {
-	return policy.Evaluate(policy.Input{Statement: info, Role: g.role.Name, ReadOnly: g.role.ReadOnly || g.connection.ReadOnly, Environment: g.connection.Environment, Cleared: cleared, Disabled: g.disabled, Enabled: g.enabled})
+func (g statementRules) builtin(info sqlguard.Info) policy.Decision {
+	return policy.Evaluate(policy.Input{Statement: info, Role: g.role.Name, ReadOnly: g.role.ReadOnly || g.connection.ReadOnly, Environment: g.connection.Environment, Disabled: g.disabled, Enabled: g.enabled})
 }
 
 // decide is the verdict of every policy, with the row cap that applies.
 // Custom policies do not bind the administrators of a shared server.
-func (g statementRules) decide(info sqlguard.Info, cleared bool) (policy.Decision, int, error) {
-	decision := g.builtin(info, cleared)
+func (g statementRules) decide(info sqlguard.Info) (policy.Decision, int, error) {
+	decision := g.builtin(info)
 	if g.server.config.Shared && g.identity.IsAdmin() {
 		return decision, g.rowLimit, nil
 	}
-	return g.server.applyCustomPolicies(g.request, g.identity, g.connection, info, cleared, decision, g.rowLimit)
+	return g.server.applyCustomPolicies(g.request, g.identity, g.connection, info, decision, g.rowLimit)
 }
 
 // fingerprint names a statement in the activity log: its normalized text
@@ -77,7 +77,7 @@ func noFingerprint(sqlguard.Info, string) (string, string) { return "", "" }
 // allow decides a statement and returns the row cap for it. When it may not
 // run, the refusal is recorded under text and the response written.
 func (g statementRules) allow(w http.ResponseWriter, info sqlguard.Info, text string, name fingerprint) (rowLimit int, ok bool) {
-	decision, rowLimit, err := g.decide(info, false)
+	decision, rowLimit, err := g.decide(info)
 	return rowLimit, g.answer(w, info, text, name, decision, err)
 }
 
@@ -89,7 +89,7 @@ func (g statementRules) answer(w http.ResponseWriter, info sqlguard.Info, text s
 	if decision.Effect != policy.Allow {
 		normalized, hash := name(info, text)
 		g.server.recordActivity(g.request, g.connection.ID, text, "blocked", 0, 0, normalized, hash, auditMeta{decision: "deny", reason: decision.Reason, policyID: decision.PolicyID})
-		writePolicyError(w, http.StatusForbidden, "POLICY_DENIED", decision, nil)
+		writePolicyError(w, http.StatusForbidden, "POLICY_DENIED", decision)
 		return false
 	}
 	return true
@@ -159,7 +159,7 @@ func (s *Server) resolvePolicies(r *http.Request, identity domain.Identity, conn
 	return disabled, enabled, rowLimit, queryTimeout, nil
 }
 
-func (s *Server) applyCustomPolicies(r *http.Request, identity domain.Identity, connection domain.Connection, info sqlguard.Info, cleared bool, decision policy.Decision, limit int) (policy.Decision, int, error) {
+func (s *Server) applyCustomPolicies(r *http.Request, identity domain.Identity, connection domain.Connection, info sqlguard.Info, decision policy.Decision, limit int) (policy.Decision, int, error) {
 	items, err := s.store.ListCustomPolicies(r.Context(), identity.OrgID)
 	if err != nil {
 		return decision, limit, err
@@ -178,15 +178,15 @@ func (s *Server) applyCustomPolicies(r *http.Request, identity domain.Identity, 
 		}
 		switch item.Kind {
 		case "deny_table":
-			if !cleared && matchTable {
+			if matchTable {
 				return blocks("policy '" + item.Name + "' blocks table " + item.Config), limit, nil
 			}
 		case "deny_schema":
-			if !cleared && matchSchema {
+			if matchSchema {
 				return blocks("policy '" + item.Name + "' blocks schema " + item.Config), limit, nil
 			}
 		case "deny_statement":
-			if !cleared && strings.EqualFold(string(info.Kind), strings.TrimSpace(item.Config)) {
+			if strings.EqualFold(string(info.Kind), strings.TrimSpace(item.Config)) {
 				return blocks("policy '" + item.Name + "' blocks " + item.Config + " statements"), limit, nil
 			}
 		case "limit_rows":
@@ -196,7 +196,7 @@ func (s *Server) applyCustomPolicies(r *http.Request, identity domain.Identity, 
 				}
 			}
 		case "deny_write_outside_hours":
-			if !cleared && sqlguard.IsWrite(info.Kind) {
+			if sqlguard.IsWrite(info.Kind) {
 				parts := strings.Split(item.Config, "-")
 				if len(parts) == 2 {
 					start, firstErr := time.Parse("15:04", strings.TrimSpace(parts[0]))
@@ -212,12 +212,6 @@ func (s *Server) applyCustomPolicies(r *http.Request, identity domain.Identity, 
 							return blocks("policy '" + item.Name + "' blocks writes outside " + item.Config), limit, nil
 						}
 					}
-				}
-			}
-		default:
-			if rule, ok := customRules[item.Kind]; ok && !cleared {
-				if next, applies := rule.evaluate(item, info, matchTable, decision); applies {
-					decision = next
 				}
 			}
 		}

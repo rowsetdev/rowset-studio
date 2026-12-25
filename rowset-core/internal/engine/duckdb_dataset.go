@@ -37,8 +37,8 @@ func CreateDuckDBDataset(ctx context.Context, database, source, extension string
 }
 
 // WriteDuckDBParquet writes the governed result to an isolated staging
-// database, preserving the native values for untransformed columns.
-func WriteDuckDBParquet(ctx context.Context, path string, stream *RowStream, transforms map[int]func(any) any, limit int) (count int64, truncated bool, err error) {
+// database, preserving the native values.
+func WriteDuckDBParquet(ctx context.Context, path string, stream *RowStream, limit int) (count int64, truncated bool, err error) {
 	db, err := openDuckDB(filepath.Join(filepath.Dir(path), "export.duckdb"))
 	if err != nil {
 		return 0, false, err
@@ -59,7 +59,7 @@ func WriteDuckDBParquet(ctx context.Context, path string, stream *RowStream, tra
 		}
 		used[strings.ToLower(unique)] = true
 		kind := kinds[i]
-		if transforms[i] != nil || kind == "ENUM" || kind == "SQLNULL" {
+		if kind == "ENUM" || kind == "SQLNULL" {
 			kind = "VARCHAR"
 		}
 		if kind == "" {
@@ -90,14 +90,6 @@ func WriteDuckDBParquet(ctx context.Context, path string, stream *RowStream, tra
 				return nil
 			}
 			for i, value := range row {
-				if transform := transforms[i]; transform != nil && value != nil {
-					normalized := []any{value}
-					normalizeValues(normalized, kinds[i:i+1])
-					value = transform(normalized[0])
-					if value != nil {
-						value = fmt.Sprint(value)
-					}
-				}
 				values[i] = value
 			}
 			if err := appender.AppendRow(values...); err != nil {

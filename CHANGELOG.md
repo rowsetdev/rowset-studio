@@ -38,6 +38,10 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
   and appear in the activity log like every other statement.
 - Inside: one place decides every policy question, and one path each backs up
   and restores rows for MongoDB, Redis and Elasticsearch.
+- Removed: the Go package `rowset-core/rowset` for building Rowset with
+  plugins, and the server hooks behind it. Nothing in Rowset used them;
+  policies, sign-in and data are unchanged. `rowset-core/sqlguard`, the SQL
+  parser, stays public.
 
 ## 0.1.20 — 2026-12-24
 

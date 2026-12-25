@@ -1142,12 +1142,6 @@ func routineDefinition(tokens []Token) bool {
 	return false
 }
 
-// Lex tokenizes with the generic dialect. Use LexDialect when the engine is
-// known so "#" is a comment only where it should be.
-func Lex(sql string) ([]Token, error) {
-	return LexDialect(DialectGeneric, sql)
-}
-
 // LexDialect tokenizes sql using dialect's comment rules.
 func LexDialect(dialect Dialect, sql string) ([]Token, error) {
 	return lexDialect(dialect, sql, false)

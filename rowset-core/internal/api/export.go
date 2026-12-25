@@ -30,7 +30,7 @@ type exportInput struct {
 }
 
 // exportTable downloads a whole table as CSV or JSON. It runs SELECT * with
-// the checks of the editor, so policies, row limits and result hooks apply.
+// the checks of the editor, so policies and row limits apply.
 // The file is written to a temporary file first, so a failure part way is
 // reported as an error instead of a truncated download.
 func (s *Server) exportTable(w http.ResponseWriter, r *http.Request) {
@@ -102,7 +102,7 @@ func (s *Server) exportTable(w http.ResponseWriter, r *http.Request) {
 		_ = os.Remove(file.Name())
 	}()
 	buffered := bufio.NewWriter(file)
-	rows, truncated, err := writeRows(buffered, input.Format, selected.stream, selected.transforms, selected.limit, connection.Engine, target)
+	rows, truncated, err := writeRows(buffered, input.Format, selected.stream, selected.limit, connection.Engine, target)
 	if err == nil {
 		err = buffered.Flush()
 	}
@@ -200,7 +200,7 @@ func exportParquet(w http.ResponseWriter, r *http.Request, selected *governedSel
 	}
 	defer os.RemoveAll(directory)
 	path := filepath.Join(directory, "result.parquet")
-	rows, truncated, err := engine.WriteDuckDBParquet(r.Context(), path, selected.stream, selected.transforms, selected.limit)
+	rows, truncated, err := engine.WriteDuckDBParquet(r.Context(), path, selected.stream, selected.limit)
 	selected.finish(rows, err)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, "EXEC_ERROR", err.Error())

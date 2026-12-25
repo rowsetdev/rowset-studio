@@ -351,47 +351,10 @@ var revisedMigrations = map[int64]string{
 	7: "4fb7b519e5b0e7f3ee425877039684f8506f387f766f762d0ad0721d1282e510",
 }
 
-// Extension adds a plugin's tables and data rules to the store. Register
-// extensions before the first Open.
-type Extension struct {
-	// Migrate creates or updates the plugin's tables. It runs after the
-	// store's own migrations every time the database opens and must be
-	// idempotent.
-	Migrate func(context.Context, *sql.Conn) error
-	// ConnectionTables have a connection_id column; their rows are deleted
-	// together with the connection.
-	ConnectionTables []string
-	// DefaultPolicies are seeded into a new workspace with the built-in ones.
-	DefaultPolicies []DefaultPolicy
-	// AuditReferenceColumn is an audit_logs column (added by Migrate) that
-	// stores AuditLog.Reference.
-	AuditReferenceColumn string
-	// RecordedMode reports an installation mode recorded by an earlier
-	// release, for a database that has no mode marker yet.
-	RecordedMode func(context.Context, *sql.Tx) (string, error)
-}
-
-// DefaultPolicy is a built-in policy a new workspace starts with.
-type DefaultPolicy struct {
+// defaultPolicy is a built-in policy a new workspace starts with.
+type defaultPolicy struct {
 	Key, Config string
 	Enabled     bool
-}
-
-var schemaExtensions []func(context.Context, *sql.Conn) error
-
-// RegisterExtension adds a plugin's schema and data rules.
-func RegisterExtension(extension Extension) {
-	if extension.Migrate != nil {
-		schemaExtensions = append(schemaExtensions, extension.Migrate)
-	}
-	connectionTables = append(connectionTables, extension.ConnectionTables...)
-	defaultPolicies = append(defaultPolicies, extension.DefaultPolicies...)
-	if extension.AuditReferenceColumn != "" {
-		auditReferenceColumn = extension.AuditReferenceColumn
-	}
-	if extension.RecordedMode != nil {
-		recordedMode = extension.RecordedMode
-	}
 }
 
 func (s *Store) migrate(ctx context.Context) error {
@@ -479,11 +442,6 @@ func (s *Store) migrate(ctx context.Context) error {
 		}
 		if err := tx.Commit(); err != nil {
 			return err
-		}
-	}
-	for _, extend := range schemaExtensions {
-		if err := extend(ctx, conn); err != nil {
-			return fmt.Errorf("extend schema: %w", err)
 		}
 	}
 	return nil
@@ -576,7 +534,7 @@ func NowString() string { return time.Now().UTC().Format(time.RFC3339) }
 // defaultPolicies seed a new workspace. Unbounded SELECTs remain available,
 // while limit_rows still prevents an accidental read from filling the editor.
 // Every policy can be changed later in My policies.
-var defaultPolicies = []DefaultPolicy{
+var defaultPolicies = []defaultPolicy{
 	{Key: "deny_select_without_where", Enabled: false},
 	{Key: "deny_delete_without_where", Enabled: true},
 	{Key: "deny_update_without_where", Enabled: true},

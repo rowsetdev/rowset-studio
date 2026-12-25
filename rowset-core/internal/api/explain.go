@@ -86,12 +86,7 @@ func (s *Server) explainQuery(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	prepared, _, err := s.prepareStatement(r.Context(), StatementRequest{Identity: identity, RoleID: role.ID, Connection: connection, Statement: info})
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "STATEMENT_REJECTED", err.Error())
-		return
-	}
-	target, _, err := s.routedEngineConnection(r.Context(), identity, connection, strings.TrimSpace(input.Database), input.NodeRole, &prepared)
+	target, _, err := s.routedEngineConnection(r.Context(), identity, connection, strings.TrimSpace(input.Database), input.NodeRole, &info)
 	if err != nil {
 		if errors.Is(err, errSecondaryUnsafe) {
 			writeError(w, http.StatusForbidden, "POLICY_DENIED", err.Error())
@@ -103,7 +98,7 @@ func (s *Server) explainQuery(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := withConnectionTimeout(r, connection, policyTimeout, 2*time.Minute)
 	defer cancel()
 	started := time.Now()
-	plan, format, err := s.engines.Explain(ctx, target, prepared.Raw, input.Analyze)
+	plan, format, err := s.engines.Explain(ctx, target, info.Raw, input.Analyze)
 	duration := elapsedMilliseconds(started)
 	if errors.Is(err, engine.ErrActualPlanUnsupported) {
 		writeError(w, http.StatusBadRequest, "BAD_REQUEST", err.Error())
@@ -111,7 +106,7 @@ func (s *Server) explainQuery(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		s.recordActivity(r, connection.ID, sql, "error", 0, duration, normalized, queryHash, auditMeta{decision: "allow", errorMessage: err.Error()})
-		writeStatementError(w, err, prepared.Raw, nil)
+		writeStatementError(w, err, info.Raw, nil)
 		return
 	}
 	s.recordActivity(r, connection.ID, sql, "explain", 0, duration, normalized, queryHash, auditMeta{decision: "allow"})

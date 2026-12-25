@@ -70,9 +70,6 @@ func (s *Server) connectionJSONWith(r *http.Request, connection domain.Connectio
 		alias = *connection.Alias
 	}
 	result := map[string]any{"id": connection.ID, "name": connection.Name, "alias": alias, "engine": connection.Engine, "host": connection.Host, "port": connection.Port, "database": connection.Database, "environment": connection.Environment, "tlsRequired": connection.EffectiveTLSMode() != engine.TLSDisable, "tlsMode": connection.EffectiveTLSMode(), "tlsServerName": connection.TLSServerName, "tlsCaPem": connection.TLSCAPEM, "tlsClientCertPem": connection.TLSClientCertPEM, "tlsClientKeyConfigured": connection.TLSClientKeySecret != "", "connectionUsername": connection.ConnectionUsername, "techUsername": connection.ConnectionUsername, "createdAt": connection.CreatedAt, "queryTimeoutSeconds": connection.QueryTimeoutSeconds, "readOnly": connection.ReadOnly, "cassandraConsistency": connection.CassandraConsistency, "cassandraPageSize": connection.CassandraPageSize, "sshHost": connection.SSHHost, "sshPort": connection.SSHPort, "sshUser": connection.SSHUser, "sshAuthMethod": connection.SSHAuthMethod, "sshKnownHost": connection.SSHKnownHost, "sshConfigured": connection.SSHSecretID != "", "nodes": nodes}
-	for _, detail := range s.connectionDetails {
-		detail(r.Context(), connection, result)
-	}
 	if identity.IsAdmin() && len(nodes) > 1 {
 		// An administrator is allowed to choose either verified role. Expose
 		// that capability just like a user-selectable role policy so personal
@@ -94,11 +91,10 @@ func (s *Server) connectionJSONWith(r *http.Request, connection domain.Connectio
 }
 func (s *Server) createConnection(w http.ResponseWriter, r *http.Request) {
 	var input connectionInput
-	body, ok := s.decodeConnectionInput(w, r, &input)
-	if !ok {
+	if !decodeJSON(w, r, &input) {
 		return
 	}
-	s.saveNewConnection(w, r, input, body, nil)
+	s.saveNewConnection(w, r, input, nil)
 }
 
 // duplicateConnection saves the form as a new connection that starts from a
@@ -111,8 +107,7 @@ func (s *Server) duplicateConnection(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input connectionInput
-	body, ok := s.decodeConnectionInput(w, r, &input)
-	if !ok {
+	if !decodeJSON(w, r, &input) {
 		return
 	}
 	stored, err := s.engineConnection(r, source, "")
@@ -121,7 +116,7 @@ func (s *Server) duplicateConnection(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	fillStoredSecrets(&input, stored)
-	s.saveNewConnection(w, r, input, body, &source)
+	s.saveNewConnection(w, r, input, &source)
 }
 
 // copyConnectionRules gives a copy the policies scoped to its original: a
@@ -154,7 +149,7 @@ func (s *Server) copyConnectionRules(ctx context.Context, source, target domain.
 	return nil
 }
 
-func (s *Server) saveNewConnection(w http.ResponseWriter, r *http.Request, input connectionInput, body []byte, source *domain.Connection) bool {
+func (s *Server) saveNewConnection(w http.ResponseWriter, r *http.Request, input connectionInput, source *domain.Connection) bool {
 	connection, nodes, message := normalizeConnectionInput(input, nil, identityFromContext(r.Context()).OrgID)
 	if message != "" {
 		writeError(w, http.StatusBadRequest, "BAD_REQUEST", message)
@@ -211,9 +206,6 @@ func (s *Server) saveNewConnection(w http.ResponseWriter, r *http.Request, input
 	if source != nil {
 		err = s.copyConnectionRules(r.Context(), *source, connection)
 	}
-	if err == nil {
-		err = s.runConnectionSaveHooks(r.Context(), connection, true, body)
-	}
 	if err != nil {
 		_ = s.store.DeleteConnection(r.Context(), connection.ID)
 		_ = s.store.DeleteSecret(r.Context(), passwordID)
@@ -233,8 +225,7 @@ func (s *Server) updateConnection(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input connectionInput
-	body, ok := s.decodeConnectionInput(w, r, &input)
-	if !ok {
+	if !decodeJSON(w, r, &input) {
 		return
 	}
 	connection, nodes, message := normalizeConnectionInput(input, &existing, identity.OrgID)
@@ -310,10 +301,6 @@ func (s *Server) updateConnection(w http.ResponseWriter, r *http.Request) {
 	s.rollbackSecrets(r, replacedSSH)
 	_ = s.engines.Invalidate(connection.ID)
 	_ = s.store.DeleteSchemaSnapshots(r.Context(), connection.ID)
-	if err := s.runConnectionSaveHooks(r.Context(), connection, false, body); err != nil {
-		writeStoreError(w, err)
-		return
-	}
 	writeJSON(w, http.StatusOK, s.connectionJSON(r, connection, identity))
 }
 
@@ -562,13 +549,4 @@ func (s *Server) connectionNameTaken(ctx context.Context, orgID, name, excludeID
 		}
 	}
 	return false, nil
-}
-
-func (s *Server) runConnectionSaveHooks(ctx context.Context, connection domain.Connection, created bool, body []byte) error {
-	for _, hook := range s.connectionSaveHooks {
-		if err := hook(ctx, connection, created, body); err != nil {
-			return err
-		}
-	}
-	return nil
 }

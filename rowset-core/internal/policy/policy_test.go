@@ -1,8 +1,9 @@
 package policy
 
 import (
-	sqlguard "github.com/rowsetdev/rowset-studio/rowset-core/sqlguard"
 	"testing"
+
+	sqlguard "github.com/rowsetdev/rowset-studio/rowset-core/sqlguard"
 )
 
 func statement(t *testing.T, sql string) sqlguard.Info {
@@ -27,14 +28,10 @@ func TestGuardrailsMatchLegacySemantics(t *testing.T) {
 	}
 }
 
-func TestReadOnlyWriteRunsOnlyOnceCleared(t *testing.T) {
+func TestReadOnlyRefusesWrites(t *testing.T) {
 	direct := Evaluate(Input{Statement: statement(t, "delete from users where id=1"), ReadOnly: true, Disabled: map[string]bool{}, Enabled: map[string]bool{}})
 	if direct.Effect != Deny || direct.PolicyID != "read_only_role" {
 		t.Fatalf("direct read-only write was not denied: %#v", direct)
-	}
-	cleared := Evaluate(Input{Statement: statement(t, "delete from users where id=1"), ReadOnly: true, Cleared: true, Disabled: map[string]bool{}, Enabled: map[string]bool{}})
-	if cleared.Effect != Allow {
-		t.Fatalf("cleared exact write was not allowed: %#v", cleared)
 	}
 }
 
@@ -53,10 +50,6 @@ func TestReadOnlyRejectsUnclassifiedStatements(t *testing.T) {
 	input := Input{Statement: statement(t, "WAITFOR DELAY '00:00:01'"), ReadOnly: true, Disabled: map[string]bool{}, Enabled: map[string]bool{}}
 	if got := Evaluate(input); got.Effect != Deny || got.PolicyID != "read_only_unclassified" {
 		t.Fatalf("read-only unclassified statement was not denied: %#v", got)
-	}
-	input.Cleared = true
-	if got := Evaluate(input); got.Effect != Allow {
-		t.Fatalf("cleared unclassified statement was not allowed: %#v", got)
 	}
 }
 

@@ -1,7 +1,6 @@
 package api
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -10,7 +9,7 @@ import (
 	"time"
 )
 
-// Run applies the row limit while reading, as Studio does: the statement runs
+// The row limit is applied while reading: the statement runs
 // as written, without LIMIT or TOP added, and the stream stops at the limit.
 // Each query here would produce billions of rows, so reading on past the
 // limit would not finish in time.
@@ -35,29 +34,20 @@ func TestLiveRunStopsAtTheRowLimitWithoutReadingTheRest(t *testing.T) {
 			if w.Code != http.StatusCreated || json.Unmarshal(w.Body.Bytes(), &created) != nil {
 				t.Fatalf("connection: %d %s", w.Code, w.Body.String())
 			}
-			connection, err := s.store.Connection(context.Background(), created.ID)
-			if err != nil {
-				t.Fatal(err)
-			}
 
 			started := time.Now()
-			outcome := s.Run(context.Background(), identity, connection, huge[engine.engine], Client{Type: "test", IP: "127.0.0.1"}, nil)
-			if outcome.Stream == nil {
-				t.Fatalf("no stream: %s %s", outcome.Code, outcome.Message)
+			query, _ := json.Marshal(map[string]any{"sql": huge[engine.engine]})
+			w = importCall(t, s, identity, s.runQuery, "POST", created.ID, "", string(query))
+			var result struct {
+				RowCount  int
+				Truncated bool
 			}
-			for {
-				_, ok, err := outcome.Stream.Next()
-				if err != nil {
-					t.Fatalf("stream: %v", err)
-				}
-				if !ok {
-					break
-				}
+			if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &result) != nil {
+				t.Fatalf("query: %d %.300s", w.Code, w.Body.String())
 			}
-			_ = outcome.Stream.Close()
 			elapsed := time.Since(started)
-			if outcome.Stream.RowCount() != 10000 || !outcome.Stream.Truncated() {
-				t.Fatalf("rows=%d truncated=%v", outcome.Stream.RowCount(), outcome.Stream.Truncated())
+			if result.RowCount != 10000 || !result.Truncated {
+				t.Fatalf("rows=%d truncated=%v", result.RowCount, result.Truncated)
 			}
 			if elapsed > 10*time.Second {
 				t.Fatalf("stopping at the limit took %s; the rest of the result was read", elapsed)

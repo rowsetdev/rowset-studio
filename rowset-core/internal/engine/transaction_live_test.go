@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-func TestLivePinnedSessionsCommitAndRollbackAcrossEngines(t *testing.T) {
+func TestLiveTransactionsCommitAndRollbackAcrossEngines(t *testing.T) {
 	tests := []struct {
 		name, passwordEnv, user, database, table string
 		port                                     int
@@ -37,36 +37,33 @@ func TestLivePinnedSessionsCommitAndRollbackAcrossEngines(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			session, err := manager.OpenSession(ctx, connection)
+			transaction, err := manager.BeginWithOptions(ctx, connection, TransactionOptions{Isolation: "serializable"})
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer session.Close()
-			if err := session.Begin(TransactionOptions{Isolation: "serializable"}); err != nil {
+			defer func() { _ = transaction.Rollback() }()
+			if _, err := transaction.Execute(ctx, fmt.Sprintf("INSERT INTO %s(id,note) VALUES(1,'rollback')", test.table), 0); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := session.Execute(ctx, fmt.Sprintf("INSERT INTO %s(id,note) VALUES(1,'rollback')", test.table), 0); err != nil {
-				t.Fatal(err)
-			}
-			if count := sessionCount(t, ctx, session, test.table); count != 1 {
+			if count := tableCount(t, transaction.Query, ctx, test.table); count != 1 {
 				t.Fatalf("transaction did not see its own row: %d", count)
 			}
-			if err := session.Rollback(); err != nil {
+			if err := transaction.Rollback(); err != nil {
 				t.Fatal(err)
 			}
-			if count := sessionCount(t, ctx, session, test.table); count != 0 {
+			if count := tableCount(t, func(ctx context.Context, sql string) (*RowStream, error) { return manager.Query(ctx, connection, sql) }, ctx, test.table); count != 0 {
 				t.Fatalf("rollback left %d rows", count)
 			}
-			if err := session.Begin(TransactionOptions{Isolation: "read committed"}); err != nil {
+			if transaction, err = manager.BeginWithOptions(ctx, connection, TransactionOptions{Isolation: "read committed"}); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := session.Execute(ctx, fmt.Sprintf("INSERT INTO %s(id,note) VALUES(2,'commit')", test.table), 0); err != nil {
+			if _, err := transaction.Execute(ctx, fmt.Sprintf("INSERT INTO %s(id,note) VALUES(2,'commit')", test.table), 0); err != nil {
 				t.Fatal(err)
 			}
-			if err := session.Commit(); err != nil {
+			if err := transaction.Commit(); err != nil {
 				t.Fatal(err)
 			}
-			if count := sessionCount(t, ctx, session, test.table); count != 1 {
+			if count := tableCount(t, func(ctx context.Context, sql string) (*RowStream, error) { return manager.Query(ctx, connection, sql) }, ctx, test.table); count != 1 {
 				t.Fatalf("commit exposed %d rows", count)
 			}
 		})
@@ -86,9 +83,9 @@ func liveSQLPort(t *testing.T, name string, fallback int) int {
 	return port
 }
 
-func sessionCount(t *testing.T, ctx context.Context, session *Session, table string) int64 {
+func tableCount(t *testing.T, query func(context.Context, string) (*RowStream, error), ctx context.Context, table string) int64 {
 	t.Helper()
-	stream, err := session.Query(ctx, "SELECT COUNT(*) FROM "+table)
+	stream, err := query(ctx, "SELECT COUNT(*) FROM "+table)
 	if err != nil {
 		t.Fatal(err)
 	}

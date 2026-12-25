@@ -121,7 +121,7 @@ const scheduledRequestPath = "/scheduled"
 // executeScheduledQuery is the run a schedule performs; tests replace it.
 var executeScheduledQuery = (*Server).executeScheduled
 
-// executeScheduledSafely records a panic in a driver or an extension hook as a
+// executeScheduledSafely records a panic in a driver as a
 // failed run. Scheduled runs happen on their own goroutine, outside net/http's
 // panic recovery, where an unrecovered panic would stop Core.
 func (s *Server) executeScheduledSafely(ctx context.Context, item store.ScheduledQuery) (rows int64, path string, err error) {
@@ -135,7 +135,7 @@ func (s *Server) executeScheduledSafely(ctx context.Context, item store.Schedule
 }
 
 // executeScheduled runs the query for its owner through the same checks as
-// the editor (access, policies, statement and result hooks) and writes the
+// the editor (access, policies) and writes the
 // result to a new file in the output folder.
 func (s *Server) executeScheduled(ctx context.Context, item store.ScheduledQuery) (int64, string, error) {
 	defer s.holdAwake()()
@@ -171,7 +171,7 @@ func (s *Server) executeScheduled(ctx context.Context, item store.ScheduledQuery
 		return 0, "", err
 	}
 	defer selected.Close()
-	rows, path, err := writeScheduledResult(item, selected.stream, selected.transforms, selected.limit)
+	rows, path, err := writeScheduledResult(item, selected.stream, selected.limit)
 	selected.finish(rows, err)
 	return rows, path, err
 }
@@ -180,10 +180,9 @@ func (s *Server) executeScheduled(ctx context.Context, item store.ScheduledQuery
 var errSelectBlocked = errors.New("blocked by policy")
 
 // governedSelect is one SELECT opened with the checks the editor applies:
-// policies (including their row limit), statement hooks and result hooks.
+// policies, including their row limit.
 type governedSelect struct {
-	stream     *engine.RowStream
-	transforms ResultTransforms
+	stream *engine.RowStream
 	// limit is the policy's row cap, or 0 when a policy sets none.
 	limit  int
 	cancel context.CancelFunc
@@ -211,34 +210,23 @@ func (s *Server) openGovernedSelect(ctx context.Context, r *http.Request, identi
 		return nil, errors.New("governance rules unavailable")
 	}
 	policyTimeout := rules.timeout
-	decision, rowLimit, err := rules.decide(info, false)
+	decision, rowLimit, err := rules.decide(info)
 	if err != nil {
 		return nil, errors.New("governance rules unavailable")
 	}
 	if decision.Effect != policy.Allow {
-		s.recordClientActivity(ctx, identity, connection, sql, normalized, hash, source, "", "", 0, 0, false, "blocked", decision, "deny", "", decision.Reason)
+		s.recordClientActivity(ctx, identity, connection, sql, normalized, hash, source, "", "", 0, 0, false, "blocked", decision, "deny", decision.Reason)
 		return nil, fmt.Errorf("%w: %s", errSelectBlocked, decision.Reason)
 	}
-	prepared, _, err := s.prepareStatement(ctx, StatementRequest{Identity: identity, RoleID: role.ID, Connection: connection, Statement: info})
-	if err != nil {
-		return nil, err
-	}
-	effectiveSQL := prepared.Raw
-	target, _, err := s.routedEngineConnection(ctx, identity, connection, database, nil, &prepared)
+	target, _, err := s.routedEngineConnection(ctx, identity, connection, database, nil, &info)
 	if err != nil {
 		return nil, err
 	}
 	runCtx, cancel := withConnectionTimeout(r, connection, policyTimeout, timeout)
-	stream, err := s.engines.Query(runCtx, target, effectiveSQL)
+	stream, err := s.engines.Query(runCtx, target, info.Raw)
 	if err != nil {
 		cancel()
-		s.recordClientActivity(ctx, identity, connection, sql, normalized, hash, source, "", "", 0, 0, false, "error", decision, "allow", "", err.Error())
-		return nil, err
-	}
-	transforms, _, err := s.prepareResult(ctx, ResultRequest{Identity: identity, Connection: connection, Statement: prepared, Columns: stream.Columns(), Origins: stream.ColumnOrigins()})
-	if err != nil {
-		stream.Close()
-		cancel()
+		s.recordClientActivity(ctx, identity, connection, sql, normalized, hash, source, "", "", 0, 0, false, "error", decision, "allow", err.Error())
 		return nil, err
 	}
 	finish := func(rows int64, err error) {
@@ -246,14 +234,14 @@ func (s *Server) openGovernedSelect(ctx context.Context, r *http.Request, identi
 		if err != nil {
 			status, message = "error", err.Error()
 		}
-		s.recordClientActivity(ctx, identity, connection, sql, normalized, hash, source, "", "", rows, stream.DurationMS(), false, status, decision, "allow", "", message)
+		s.recordClientActivity(ctx, identity, connection, sql, normalized, hash, source, "", "", rows, stream.DurationMS(), false, status, decision, "allow", message)
 	}
-	return &governedSelect{stream: stream, transforms: transforms, limit: rowLimit, cancel: cancel, finish: finish}, nil
+	return &governedSelect{stream: stream, limit: rowLimit, cancel: cancel, finish: finish}, nil
 }
 
 // writeScheduledResult streams rows into "<name>_<local time>.<format>". The
 // file appears under its final name only once it is complete.
-func writeScheduledResult(item store.ScheduledQuery, stream queryRowStream, transforms ResultTransforms, limit int) (int64, string, error) {
+func writeScheduledResult(item store.ScheduledQuery, stream queryRowStream, limit int) (int64, string, error) {
 	// A result file holds rows of the database it was exported from. On a
 	// shared server every user's folder sits under one root, so the folder
 	// and the file are the owner's alone, as the configuration file and the
@@ -275,7 +263,7 @@ func writeScheduledResult(item store.ScheduledQuery, stream queryRowStream, tran
 		return 0, "", fmt.Errorf("output file: %w", err)
 	}
 	buffered := bufio.NewWriter(file)
-	rows, _, writeErr := writeRows(buffered, item.OutputFormat, stream, transforms, limit, "", "exported_rows")
+	rows, _, writeErr := writeRows(buffered, item.OutputFormat, stream, limit, "", "exported_rows")
 	if writeErr == nil {
 		writeErr = buffered.Flush()
 	}
@@ -295,12 +283,12 @@ func writeScheduledResult(item store.ScheduledQuery, stream queryRowStream, tran
 
 // writeRows writes every row, or limit rows when a policy caps the result.
 // It reports whether rows were left behind.
-func writeRows(out *bufio.Writer, format string, stream queryRowStream, transforms ResultTransforms, limit int, engine, table string) (int64, bool, error) {
+func writeRows(out *bufio.Writer, format string, stream queryRowStream, limit int, engine, table string) (int64, bool, error) {
 	columns := stream.Columns()
 	var rows int64
 	truncated := false
 	if format == "sql" {
-		return writeInsertRows(out, stream, transforms, limit, engine, table, columns)
+		return writeInsertRows(out, stream, limit, engine, table, columns)
 	}
 	if format == "json" {
 		if _, err := out.WriteString("[\n"); err != nil {
@@ -318,7 +306,6 @@ func writeRows(out *bufio.Writer, format string, stream queryRowStream, transfor
 			if !ok {
 				break
 			}
-			transforms.apply(row)
 			object := make(map[string]any, len(columns))
 			for index, column := range columns {
 				if index < len(row) {
@@ -364,7 +351,6 @@ func writeRows(out *bufio.Writer, format string, stream queryRowStream, transfor
 		if !ok {
 			break
 		}
-		transforms.apply(row)
 		for index := range record {
 			record[index] = ""
 			if index < len(row) && row[index] != nil {
@@ -383,7 +369,7 @@ func writeRows(out *bufio.Writer, format string, stream queryRowStream, transfor
 // writeInsertRows writes the result as INSERT statements for the table,
 // batching rows so the file is a handful of multi-row inserts rather than one
 // statement per row.
-func writeInsertRows(out *bufio.Writer, stream queryRowStream, transforms ResultTransforms, limit int, engine, table string, columns []string) (int64, bool, error) {
+func writeInsertRows(out *bufio.Writer, stream queryRowStream, limit int, engine, table string, columns []string) (int64, bool, error) {
 	const batch = 200
 	quoted := make([]string, len(columns))
 	for index, column := range columns {
@@ -405,7 +391,6 @@ func writeInsertRows(out *bufio.Writer, stream queryRowStream, transforms Result
 		if !ok {
 			break
 		}
-		transforms.apply(row)
 		if inBatch == 0 {
 			if _, err := out.WriteString(prefix); err != nil {
 				return rows, truncated, err

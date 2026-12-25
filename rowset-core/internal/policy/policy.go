@@ -28,24 +28,13 @@ type Input struct {
 	Role        string
 	ReadOnly    bool
 	Environment string
-	// Cleared marks a statement already cleared for this caller; guardrail
-	// denials no longer apply to it.
-	Cleared  bool
-	Disabled map[string]bool
-	Enabled  map[string]bool
+	Disabled    map[string]bool
+	Enabled     map[string]bool
 }
-
-// Rule is an additional check evaluated after the built-in guardrails.
-type Rule func(Input) (Decision, bool)
-
-var rules []Rule
-
-// AddRule registers a rule. Call during program initialization.
-func AddRule(rule Rule) { rules = append(rules, rule) }
 
 func Evaluate(input Input) Decision {
 	deny := func(key, reason string, risk Risk) (Decision, bool) {
-		if input.Cleared || input.Disabled[key] {
+		if input.Disabled[key] {
 			return Decision{}, false
 		}
 		return Decision{Effect: Deny, PolicyID: key, Reason: reason, Risk: risk}, true
@@ -65,7 +54,7 @@ func Evaluate(input Input) Decision {
 		return Decision{Effect: Deny, PolicyID: "unknown_statement", Reason: "unclassifiable SQL is forbidden", Risk: Critical}
 	}
 	if stmt.Kind == sqlguard.Other {
-		if input.ReadOnly && !input.Cleared {
+		if input.ReadOnly {
 			return Decision{Effect: Deny, PolicyID: "read_only_unclassified", Reason: "Rowset does not recognise this statement's shape, and a read-only role may only run statements it can judge", Risk: High}
 		}
 		if input.Enabled["deny_unclassified"] {
@@ -104,16 +93,11 @@ func Evaluate(input Input) Decision {
 	}
 	// A read-only connection runs in the database's own read-only mode where
 	// the engine has one, so the setting that turns that mode off is a write.
-	if input.ReadOnly && stmt.LiftsReadOnly && !input.Cleared {
+	if input.ReadOnly && stmt.LiftsReadOnly {
 		return Decision{Effect: Deny, PolicyID: "read_only_role", Reason: "a read-only connection may not turn its read-only mode off", Risk: High}
 	}
-	if input.ReadOnly && sqlguard.IsWrite(stmt.Kind) && !input.Cleared {
+	if input.ReadOnly && sqlguard.IsWrite(stmt.Kind) {
 		return Decision{Effect: Deny, PolicyID: "read_only_role", Reason: "read-only role may not run write statements", Risk: High}
-	}
-	for _, rule := range rules {
-		if d, ok := rule(input); ok {
-			return d
-		}
 	}
 	return Decision{Effect: Allow, Risk: Low}
 }

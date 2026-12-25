@@ -203,9 +203,9 @@ jobs:
           DB_ENGINE: ${{ matrix.engine }}
         run: |
           set -o pipefail
-          go test ./internal/engine -run '^(TestLiveExplainReturnsReadablePlans|TestLivePinnedSessionsCommitAndRollbackAcrossEngines)$' -count=1 -timeout=10m -v | tee /tmp/rowset-live-sql-test.log
+          go test ./internal/engine -run '^(TestLiveExplainReturnsReadablePlans|TestLiveTransactionsCommitAndRollbackAcrossEngines)$' -count=1 -timeout=10m -v | tee /tmp/rowset-live-sql-test.log
           grep -q -- "--- PASS: TestLiveExplainReturnsReadablePlans/$DB_ENGINE " /tmp/rowset-live-sql-test.log
-          grep -q -- "--- PASS: TestLivePinnedSessionsCommitAndRollbackAcrossEngines/$DB_ENGINE " /tmp/rowset-live-sql-test.log
+          grep -q -- "--- PASS: TestLiveTransactionsCommitAndRollbackAcrossEngines/$DB_ENGINE " /tmp/rowset-live-sql-test.log
       - name: Run the API-level live tests and the feature tour
         working-directory: rowset-core
         env:

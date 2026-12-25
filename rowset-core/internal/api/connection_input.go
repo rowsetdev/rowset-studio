@@ -1,10 +1,6 @@
 package api
 
 import (
-	"bytes"
-	"encoding/json"
-	"io"
-	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -316,26 +312,4 @@ func buildNodes(connectionID, fallbackHost string, fallbackPort int, input []nod
 		result = append(result, domain.ConnectionNode{ID: nodeID, ConnectionID: connectionID, Name: item.Name, Host: item.Host, Port: item.Port, DetectedRole: "unknown", Health: "unknown", ReadOnly: true, CreatedAt: now})
 	}
 	return result, ""
-}
-
-// decodeConnectionInput decodes a connection request body, leaving the fields
-// that save hooks claim to those hooks, and returns the raw body.
-func (s *Server) decodeConnectionInput(w http.ResponseWriter, r *http.Request, input *connectionInput) ([]byte, bool) {
-	body, err := io.ReadAll(r.Body)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "BAD_REQUEST", "invalid JSON request")
-		return nil, false
-	}
-	strict := body
-	if len(s.connectionFields) > 0 {
-		var fields map[string]json.RawMessage
-		if json.Unmarshal(body, &fields) == nil {
-			for name := range s.connectionFields {
-				delete(fields, name)
-			}
-			strict, _ = json.Marshal(fields)
-		}
-	}
-	r.Body = io.NopCloser(bytes.NewReader(strict))
-	return body, decodeJSON(w, r, input)
 }

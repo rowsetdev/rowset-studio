@@ -7,10 +7,9 @@ import (
 )
 
 // AccessRole is what a user may do in general: Name "admin" manages the
-// workspace and uses every connection; ReadOnly allows reads only. ID lets
-// hooks scope their own rules by role.
+// workspace and uses every connection; ReadOnly allows reads only.
 type AccessRole struct {
-	ID, Name string
+	Name     string
 	ReadOnly bool
 }
 
@@ -30,9 +29,6 @@ type Access interface {
 	// their organization; ok is false when they may not use it.
 	Connection(ctx context.Context, identity domain.Identity, role AccessRole, connectionID string) (grant ConnectionGrant, ok bool, err error)
 }
-
-// SetAccess installs the access rules; call before Handler.
-func (s *Server) SetAccess(access Access) { s.access = access }
 
 type ownerAccess struct{}
 

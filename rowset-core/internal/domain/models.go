@@ -167,15 +167,15 @@ type QueryHistory struct {
 }
 
 type AuditLog struct {
-	ID, UserID, OrgID, Role, ConnectionID                           string
-	SQL, NormalizedSQL, QueryHash                                   string
-	ClientType, ClientIP, UserAgent                                 string
-	StartedAt                                                       string
-	DurationMS, RowsReturned, RowsAffected                          int64
-	RowsReturnedSet, RowsAffectedSet                                bool
-	PolicyDecision, PolicyReason, PolicyID, Reference, ErrorMessage string
-	CreatedAt, PreviousHash, EntryHash                              string
-	HashVersion                                                     int64
+	ID, UserID, OrgID, Role, ConnectionID                string
+	SQL, NormalizedSQL, QueryHash                        string
+	ClientType, ClientIP, UserAgent                      string
+	StartedAt                                            string
+	DurationMS, RowsReturned, RowsAffected               int64
+	RowsReturnedSet, RowsAffectedSet                     bool
+	PolicyDecision, PolicyReason, PolicyID, ErrorMessage string
+	CreatedAt, PreviousHash, EntryHash                   string
+	HashVersion                                          int64
 }
 
 func equalFoldASCII(a, b string) bool {

@@ -318,7 +318,7 @@ func TestLiveMultiRunOnEveryEngine(t *testing.T) {
 	}
 }
 
-// A panic in a driver or an extension hook runs on a worker goroutine where
+// A panic in a driver runs on a worker goroutine where
 // net/http does not recover it; it must fail that connection, not Core.
 func TestMultiRunTurnsAPanicIntoThatConnectionsError(t *testing.T) {
 	s, identity := personalServer(t)

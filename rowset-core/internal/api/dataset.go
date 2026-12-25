@@ -1,7 +1,6 @@
 package api
 
 import (
-	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -79,10 +78,5 @@ func (s *Server) createDataset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	input := connectionInput{Name: name, Engine: "duckdb", Database: &database, Environment: "dev"}
-	body, err := json.Marshal(input)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "INTERNAL", "could not prepare dataset connection")
-		return
-	}
-	saved = s.saveNewConnection(w, r, input, body, nil)
+	saved = s.saveNewConnection(w, r, input, nil)
 }

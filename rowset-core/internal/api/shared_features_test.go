@@ -23,7 +23,7 @@ type memberAccess struct{}
 
 func (memberAccess) Role(_ context.Context, userID string) (AccessRole, error) {
 	if userID == "member" {
-		return AccessRole{ID: "member-role", Name: "analyst"}, nil
+		return AccessRole{Name: "analyst"}, nil
 	}
 	return AccessRole{Name: "admin"}, nil
 }
@@ -54,7 +54,7 @@ func sharedServer(t *testing.T) (*Server, domain.Identity, domain.Identity) {
 	}
 	cfg := config.Config{Shared: true, DBPath: filepath.Join(directory, "control.db"), RequestBodyLimitBytes: 1 << 20, EncryptionKey: bytes.Repeat([]byte{9}, 32)}
 	s := New(cfg, data, auth.NewIssuer(strings.Repeat("s", 32), ""), nil)
-	s.SetAccess(memberAccess{})
+	s.access = memberAccess{}
 	t.Cleanup(func() { s.Close() })
 	return s, owner, domain.Identity{OrgID: "org", UserID: "member", Role: "analyst", Email: "member@example.com"}
 }

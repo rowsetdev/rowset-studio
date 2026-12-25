@@ -33,7 +33,7 @@ func streamColumnTypes(stream queryRowStream) []string {
 	return []string{}
 }
 
-func (s *Server) streamNDJSON(w http.ResponseWriter, r *http.Request, connection domain.Connection, sql, normalized, hash, reference string, stream queryRowStream, transforms ResultTransforms, annotations Annotations, limited bool, limit int) {
+func (s *Server) streamNDJSON(w http.ResponseWriter, r *http.Request, connection domain.Connection, sql, normalized, hash string, stream queryRowStream, annotations Annotations, limited bool, limit int) {
 	w.Header().Set("Content-Type", "application/x-ndjson")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Accel-Buffering", "no")
@@ -81,7 +81,6 @@ func (s *Server) streamNDJSON(w http.ResponseWriter, r *http.Request, connection
 				truncated = true
 				break
 			}
-			transforms.apply(row)
 			batch = append(batch, browserRow(row, types))
 			batchBytes += rowBytes(row)
 			count++
@@ -145,7 +144,7 @@ func (s *Server) streamNDJSON(w http.ResponseWriter, r *http.Request, connection
 	if writeErr != nil {
 		status, message = "error", writeErr.Error()
 	}
-	s.recordActivity(r, connection.ID, sql, status, total, stream.DurationMS(), normalized, hash, auditMeta{decision: "allow", reference: reference, errorMessage: message})
+	s.recordActivity(r, connection.ID, sql, status, total, stream.DurationMS(), normalized, hash, auditMeta{decision: "allow", errorMessage: message})
 }
 
 // limitNotice says why a result stopped early: the editor showed the rows it

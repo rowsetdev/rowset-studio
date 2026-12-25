@@ -88,54 +88,23 @@ func (s *Server) executeQuery(w http.ResponseWriter, r *http.Request, connection
 		return
 	}
 	normalized, queryHash := sqlguard.Normalize(info)
-	exactHash := sqlguard.ExactHash(input.SQL)
-	cleared, reference := false, ""
-	if s.escalation != nil {
-		reference, cleared = s.escalation.Cleared(r.Context(), identity, connection.ID, exactHash)
-	}
-
 	rules, err := s.statementRules(r, identity, role, connection)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "INTERNAL", "governance rules unavailable")
 		return
 	}
 	policyTimeout := rules.timeout
-	decision, rowLimit, err := rules.decide(info, cleared)
+	decision, rowLimit, err := rules.decide(info)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "INTERNAL", "governance rules unavailable")
 		return
 	}
-	if decision.Effect == policy.Deny || decision.Effect != policy.Allow && s.escalation == nil {
-		var details map[string]any
-		if s.escalation != nil {
-			details = s.escalation.DenialDetails(identity, info)
-		}
-		s.recordActivity(r, connection.ID, input.SQL, "blocked", 0, 0, normalized, queryHash, auditMeta{decision: "deny", reason: decision.Reason, policyID: decision.PolicyID})
-		writePolicyError(w, http.StatusForbidden, "POLICY_DENIED", decision, details)
-		return
-	}
 	if decision.Effect != policy.Allow {
-		var response map[string]any
-		reference, response, err = s.escalation.Request(r.Context(), identity, connection, input.SQL, queryHash, exactHash, decision)
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "INTERNAL", "the statement could not be held for review")
-			return
-		}
-		s.recordActivity(r, connection.ID, input.SQL, "blocked", 0, 0, normalized, queryHash, auditMeta{decision: string(decision.Effect), reason: decision.Reason, policyID: decision.PolicyID, reference: reference})
-		writeJSON(w, http.StatusAccepted, response)
+		s.recordActivity(r, connection.ID, input.SQL, "blocked", 0, 0, normalized, queryHash, auditMeta{decision: "deny", reason: decision.Reason, policyID: decision.PolicyID})
+		writePolicyError(w, http.StatusForbidden, "POLICY_DENIED", decision)
 		return
 	}
-	if cleared {
-		s.escalation.Consume(r.Context(), reference)
-	}
-
-	prepared, annotations, err := s.prepareStatement(r.Context(), StatementRequest{Identity: identity, RoleID: role.ID, Connection: connection, Statement: info})
-	if err != nil {
-		s.recordActivity(r, connection.ID, input.SQL, "rewrite_error", 0, 0, normalized, queryHash, auditMeta{decision: "deny", reason: err.Error(), policyID: "statement_hook", errorMessage: err.Error()})
-		writeError(w, http.StatusBadRequest, "STATEMENT_REJECTED", err.Error())
-		return
-	}
-	info = prepared
+	annotations := Annotations{}
 	// Rowset ran this without recognising its shape. Studio says so and
 	// offers to report it, so the parser can learn the statement instead of
 	// the person having to work around it.
@@ -194,7 +163,7 @@ func (s *Server) executeQuery(w http.ResponseWriter, r *http.Request, connection
 	}
 	// The rows a simple UPDATE or DELETE changes can be backed up first. On a
 	// shared server only administrators read a backup's script, since it
-	// holds values as stored, before result hooks.
+	// holds values as stored.
 	// Outside a transaction the backup's read and the write would be two
 	// statements, and rows could change between them; inside one of Rowset's
 	// own they see the same rows, and the counts are compared before it
@@ -252,22 +221,16 @@ func (s *Server) executeQuery(w http.ResponseWriter, r *http.Request, connection
 			// OUTPUT - took a backup above, and it changed nothing, so the
 			// saved rows describe a write that never happened.
 			s.discardRowBackup(identity, annotations)
-			s.recordActivity(r, connection.ID, input.SQL, "error", 0, elapsedMilliseconds(executionStarted), normalized, queryHash, auditMeta{decision: "allow", reference: reference, errorMessage: err.Error()})
+			s.recordActivity(r, connection.ID, input.SQL, "error", 0, elapsedMilliseconds(executionStarted), normalized, queryHash, auditMeta{decision: "allow", errorMessage: err.Error()})
 			writeStatementError(w, err, effectiveSQL, transaction)
 			return
 		}
 		defer stream.Close()
-		transforms, resultNotes, resultErr := s.prepareResult(r.Context(), ResultRequest{Identity: identity, Connection: connection, Statement: info, Columns: stream.Columns(), Origins: stream.ColumnOrigins()})
-		if resultErr != nil {
-			s.recordActivity(r, connection.ID, input.SQL, "error", 0, stream.DurationMS(), normalized, queryHash, auditMeta{decision: "deny", reference: reference, errorMessage: resultErr.Error()})
-			writeError(w, http.StatusInternalServerError, "INTERNAL", "failed to prepare the result")
-			return
-		}
 		// Forgotten before the response as well as after it: a client reloads
 		// the schema the moment the last row arrives, which can be before
 		// this handler gets past the response.
 		s.forgetSchemaAfter(info.Kind, connection.ID)
-		s.streamQueryResponse(w, r, connection, input.SQL, normalized, queryHash, reference, stream, transforms, annotations.merge(resultNotes), policyCap, rowLimit)
+		s.streamQueryResponse(w, r, connection, input.SQL, normalized, queryHash, stream, annotations, policyCap, rowLimit)
 		s.forgetSchemaAfter(info.Kind, connection.ID)
 		// Ending a capped read leaves the database still producing rows;
 		// cancelling first lets the driver abort instead of draining them.
@@ -290,7 +253,7 @@ func (s *Server) executeQuery(w http.ResponseWriter, r *http.Request, connection
 			duration = elapsedMilliseconds(executionStarted)
 		}
 		s.discardRowBackup(identity, annotations)
-		s.recordActivity(r, connection.ID, input.SQL, "error", 0, duration, normalized, queryHash, auditMeta{decision: "allow", reference: reference, errorMessage: err.Error()})
+		s.recordActivity(r, connection.ID, input.SQL, "error", 0, duration, normalized, queryHash, auditMeta{decision: "allow", errorMessage: err.Error()})
 		writeStatementError(w, err, effectiveSQL, transaction)
 		return
 	}
@@ -317,7 +280,7 @@ func (s *Server) executeQuery(w http.ResponseWriter, r *http.Request, connection
 	}
 	s.forgetSchemaAfter(info.Kind, connection.ID)
 	rowCount := result.RowsAffected
-	s.recordActivity(r, connection.ID, input.SQL, "success", rowCount, result.DurationMS, normalized, queryHash, auditMeta{decision: "allow", reference: reference, command: true})
+	s.recordActivity(r, connection.ID, input.SQL, "success", rowCount, result.DurationMS, normalized, queryHash, auditMeta{decision: "allow", command: true})
 	response := map[string]any{"columns": []string{}, "rows": [][]any{}, "rowCount": rowCount, "rowsAffected": result.RowsAffected, "durationMs": result.DurationMS, "truncated": false}
 	writeJSON(w, http.StatusOK, annotations.addTo(response))
 }
@@ -348,9 +311,9 @@ type queryRowStream interface {
 	Next() ([]any, bool, error)
 }
 
-func (s *Server) streamQueryResponse(w http.ResponseWriter, r *http.Request, connection domain.Connection, sql, normalized, hash, reference string, stream queryRowStream, transforms ResultTransforms, annotations Annotations, policyCap bool, rowLimit int) {
+func (s *Server) streamQueryResponse(w http.ResponseWriter, r *http.Request, connection domain.Connection, sql, normalized, hash string, stream queryRowStream, annotations Annotations, policyCap bool, rowLimit int) {
 	if strings.Contains(r.Header.Get("Accept"), "application/x-ndjson") {
-		s.streamNDJSON(w, r, connection, sql, normalized, hash, reference, stream, transforms, annotations, policyCap, rowLimit)
+		s.streamNDJSON(w, r, connection, sql, normalized, hash, stream, annotations, policyCap, rowLimit)
 		return
 	}
 	columnsJSON, _ := json.Marshal(stream.Columns())
@@ -374,7 +337,6 @@ func (s *Server) streamQueryResponse(w http.ResponseWriter, r *http.Request, con
 			truncated = true
 			break
 		}
-		transforms.apply(row)
 		encoded, err := json.Marshal(browserRow(row, types))
 		if err != nil {
 			streamErr = err
@@ -434,19 +396,19 @@ func (s *Server) streamQueryResponse(w http.ResponseWriter, r *http.Request, con
 			errorMessage = writeErr.Error()
 		}
 	}
-	s.recordActivity(r, connection.ID, sql, status, rowCount, stream.DurationMS(), normalized, hash, auditMeta{decision: "allow", reference: reference, errorMessage: errorMessage})
+	s.recordActivity(r, connection.ID, sql, status, rowCount, stream.DurationMS(), normalized, hash, auditMeta{decision: "allow", errorMessage: errorMessage})
 }
 
 type auditMeta struct {
-	decision, reason, policyID, reference, errorMessage string
-	command                                             bool
+	decision, reason, policyID, errorMessage string
+	command                                  bool
 }
 
 func (s *Server) recordActivity(r *http.Request, connectionID, sql, status string, rows, duration int64, normalized, hash string, meta auditMeta) {
 	identity := identityFromContext(r.Context())
 	_ = s.activity.CreateQueryHistory(r.Context(), domain.QueryHistory{ID: id.New(), UserID: identity.UserID, ConnectionID: connectionID, SQL: sql, NormalizedSQL: normalized, QueryHash: hash, Status: status, RowsReturned: rows, DurationMS: duration, CreatedAt: store.NowString()})
 	now := time.Now().UTC().Format(time.RFC3339Nano)
-	entry := domain.AuditLog{ID: id.New(), UserID: identity.UserID, OrgID: identity.OrgID, Role: identity.Role, ConnectionID: connectionID, SQL: sql, NormalizedSQL: normalized, QueryHash: hash, ClientType: "web", ClientIP: r.RemoteAddr, UserAgent: r.UserAgent(), StartedAt: now, DurationMS: duration, PolicyDecision: meta.decision, PolicyReason: meta.reason, PolicyID: meta.policyID, Reference: meta.reference, ErrorMessage: meta.errorMessage, CreatedAt: now}
+	entry := domain.AuditLog{ID: id.New(), UserID: identity.UserID, OrgID: identity.OrgID, Role: identity.Role, ConnectionID: connectionID, SQL: sql, NormalizedSQL: normalized, QueryHash: hash, ClientType: "web", ClientIP: r.RemoteAddr, UserAgent: r.UserAgent(), StartedAt: now, DurationMS: duration, PolicyDecision: meta.decision, PolicyReason: meta.reason, PolicyID: meta.policyID, ErrorMessage: meta.errorMessage, CreatedAt: now}
 	if meta.command {
 		entry.RowsAffected = rows
 		entry.RowsAffectedSet = true

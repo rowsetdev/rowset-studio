@@ -229,7 +229,7 @@ func (s *Server) listRowBackups(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) rowBackupRestore(w http.ResponseWriter, r *http.Request) {
-	// The script holds values as stored, before any result hook; on a shared
+	// The script holds values as stored; on a shared
 	// server only administrators may read it. Everyone can still restore.
 	if identity := identityFromContext(r.Context()); s.config.Shared && !identity.IsAdmin() {
 		writeError(w, http.StatusForbidden, "POLICY_DENIED", "only administrators can open a backup's script; use Restore instead")

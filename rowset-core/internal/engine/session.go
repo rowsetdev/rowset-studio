@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/stdlib"
-	"github.com/rowsetdev/rowset-studio/rowset-core/internal/domain"
 )
 
 type Transaction struct {
@@ -24,17 +23,14 @@ type Transaction struct {
 	started time.Time
 }
 
-// Session pins one physical database connection for a native wire-protocol
-// client. Unlike an HTTP request, database clients expect SET state, temporary
-// objects, prepared/session state, and transactions to survive across commands.
+// Session pins one physical database connection for a statement that leaves
+// state behind (SET, DECLARE, a temporary table); Close discards the
+// connection so nobody else inherits that state.
 type Session struct {
-	conn     *sql.Conn
-	manager  *Manager
-	config   Connection
-	tx       *sql.Tx
-	lifetime context.Context
-	cancel   context.CancelFunc
-	closed   bool
+	conn    *sql.Conn
+	manager *Manager
+	config  Connection
+	closed  bool
 }
 
 func (m *Manager) OpenSession(ctx context.Context, connection Connection) (*Session, error) {
@@ -46,29 +42,8 @@ func (m *Manager) OpenSession(ctx context.Context, connection Connection) (*Sess
 	if err != nil {
 		return nil, err
 	}
-	lifetime, cancel := context.WithCancel(context.Background())
-	return &Session{conn: conn, manager: m, config: connection, lifetime: lifetime, cancel: cancel}, nil
+	return &Session{conn: conn, manager: m, config: connection}, nil
 }
-
-func (s *Session) Begin(options TransactionOptions) error {
-	if s.config.Engine == "clickhouse" || s.config.Engine == "mongodb" {
-		return errors.New("interactive transactions are not supported for this engine")
-	}
-	if s.closed {
-		return errors.New("database session is closed")
-	}
-	if s.tx != nil {
-		return errors.New("transaction is already active")
-	}
-	txOptions, err := sqlTransactionOptions(options)
-	if err != nil {
-		return err
-	}
-	s.tx, err = s.conn.BeginTx(s.lifetime, txOptions)
-	return err
-}
-
-func (s *Session) InTransaction() bool { return s != nil && s.tx != nil }
 
 func (s *Session) Execute(ctx context.Context, query string, maxRows int) (Result, error) {
 	if s == nil || s.closed {
@@ -76,13 +51,7 @@ func (s *Session) Execute(ctx context.Context, query string, maxRows int) (Resul
 	}
 	started := time.Now()
 	if returnsRows(query) {
-		var rows *sql.Rows
-		var err error
-		if s.tx != nil {
-			rows, err = s.tx.QueryContext(ctx, query)
-		} else {
-			rows, err = s.conn.QueryContext(ctx, query)
-		}
+		rows, err := s.conn.QueryContext(ctx, query)
 		if err != nil {
 			return Result{}, err
 		}
@@ -91,13 +60,7 @@ func (s *Session) Execute(ctx context.Context, query string, maxRows int) (Resul
 		result.DurationMS = time.Since(started).Milliseconds()
 		return result, err
 	}
-	var execution sql.Result
-	var err error
-	if s.tx != nil {
-		execution, err = s.tx.ExecContext(ctx, query)
-	} else {
-		execution, err = s.conn.ExecContext(ctx, query)
-	}
+	execution, err := s.conn.ExecContext(ctx, query)
 	if err != nil {
 		return Result{}, err
 	}
@@ -110,15 +73,8 @@ func (s *Session) Query(ctx context.Context, query string) (*RowStream, error) {
 		return nil, errors.New("database session is closed")
 	}
 	started := time.Now()
-	var rows *sql.Rows
-	var err error
-	var origins []domain.ColumnOrigin
-	if s.tx != nil {
-		rows, err = s.tx.QueryContext(ctx, query)
-	} else {
-		origins = s.manager.columnOrigins(ctx, s.config, s.conn, query)
-		rows, err = s.conn.QueryContext(ctx, query)
-	}
+	origins := s.manager.columnOrigins(ctx, s.config, s.conn, query)
+	rows, err := s.conn.QueryContext(ctx, query)
 	if err != nil {
 		return nil, err
 	}
@@ -128,24 +84,6 @@ func (s *Session) Query(ctx context.Context, query string) (*RowStream, error) {
 		return nil, err
 	}
 	return newRowStream(rows, columns, origins, started, nil), nil
-}
-
-func (s *Session) Commit() error {
-	if s == nil || s.tx == nil {
-		return nil
-	}
-	err := s.tx.Commit()
-	s.tx = nil
-	return err
-}
-
-func (s *Session) Rollback() error {
-	if s == nil || s.tx == nil {
-		return nil
-	}
-	err := s.tx.Rollback()
-	s.tx = nil
-	return err
 }
 
 // discardConn gives a pinned connection back without returning it to the
@@ -169,13 +107,7 @@ func (s *Session) Close() error {
 		return nil
 	}
 	s.closed = true
-	var result error
-	if s.tx != nil {
-		result = s.tx.Rollback()
-		s.tx = nil
-	}
-	s.cancel()
-	return errors.Join(result, discardConn(s.conn))
+	return discardConn(s.conn)
 }
 
 func (m *Manager) Begin(ctx context.Context, connection Connection) (*Transaction, error) {
