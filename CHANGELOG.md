@@ -5,6 +5,32 @@ and `scripts/package-macos.sh` stamp it into Studio (sidebar), the `rowset`
 executable and the macOS app. Every change set bumps the patch version and adds
 an entry here; after x.y.99 the next version is x.(y+1).0.
 
+## 0.1.22 — unreleased
+
+- Results grid: a column header is one line, with the data type small and muted
+  after the name, and the column is wide enough for all of it. In Compact and
+  Roomy a short name such as `name` was cut to `na…`.
+- Results grid: a line closes the table under its last row and at its right
+  edge, lines separate the row numbers, and every other row is a shade darker.
+- Studio: text no longer wraps anywhere. Help texts are one short line, and a
+  line that does not fit ends in an ellipsis with the full text on hover. SQL,
+  errors, notes and assistant answers keep their own line breaks and scroll
+  sideways.
+- Diagram: a long table, column or type name ends in an ellipsis instead of
+  running over its box.
+- Explorer: the **Connections** section of 0.1.21 is gone; the tree lists the
+  connections. **+** in the header adds one, and a connection's ⋯ menu edits,
+  duplicates and now also deletes it.
+- Results grid: a column is measured with the font and padding of its cells,
+  over every row up to 20,000 and the rows on screen, so a value such as
+  `7590 kB` is no longer a few pixels short.
+- Results grid: one **View** button replaces the density and **10 000**
+  buttons. It sets the row density (Compact, Default, Roomy) and the thousand
+  separator. Both are stored in Rowset's local database, not only in the
+  browser. The levels keep their sizes under new names (Dense is now Compact,
+  Compact is now Default); Default is used until a density is chosen, and an
+  earlier choice is kept.
+
 ## 0.1.21 — 2026-12-26
 
 - Studio: every dropdown is the same in-app list. The grid filter, chart

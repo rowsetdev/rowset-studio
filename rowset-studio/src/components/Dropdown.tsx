@@ -179,7 +179,7 @@ export function Dropdown({
                 }`}
               >
                 <span className="flex min-w-0 items-center gap-2">
-                  <span className="min-w-0 whitespace-normal break-words" title={o.label}>{o.label}</span>
+                  <span className="min-w-0 truncate" title={o.label}>{o.label}</span>
                   {o.hint && <span className="shrink-0 text-[11px] text-slate-400">{o.hint}</span>}
                 </span>
                 {active && <Icon name="check" size={13} className="shrink-0 text-cyan-600 dark:text-cyan-300" />}

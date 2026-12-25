@@ -142,7 +142,7 @@ export default function CsvImportDialog({ connectionId, database, schemaName, ta
     <Modal title="Import file" onClose={() => !busy && onClose()} size="xl" closeOnBackdrop={false}>
       <div className="space-y-4 text-[13px]">
         <p className="-mt-2 text-[12px] text-slate-500">
-          Into <code className="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-700 dark:bg-slate-800 dark:text-slate-200">{target}</code>. {engine === "cassandra" ? "Rows are written in logged batches of up to 50; completed batches are not rolled back if a later batch fails." : "Rows are added in one transaction: all of them or none."}
+          Into <code className="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-700 dark:bg-slate-800 dark:text-slate-200">{target}</code>. {engine === "cassandra" ? "Rows are written in batches of 50; a failure keeps the finished batches." : "Rows are added in one transaction: all of them or none."}
         </p>
 
         {!file ? (

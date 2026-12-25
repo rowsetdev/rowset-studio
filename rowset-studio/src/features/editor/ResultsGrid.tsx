@@ -4,7 +4,7 @@ import { useActiveExtensions } from "../../app/extensions";
 import { KeyBadge, Modal, Select } from "../../components/ui";
 import type { QueryResult, SchemaInfo } from "./api";
 import { cellPreview, cellText, isShortened } from "./cellText";
-import { dateHint, digitGroups, documentPreview, isDocument, isRightAligned, shownText } from "./cellFormat";
+import { dateHint, documentPreview, isDocument, isRightAligned } from "./cellFormat";
 import CellValue from "./CellValue";
 import CellInspector from "./CellInspector";
 import { deleteStatements, editTarget, insertStatements, updateStatements, type EditTarget } from "./rowEdits";
@@ -15,8 +15,9 @@ import { createPortal } from "react-dom";
 import { dismissesMenu } from "../../components/menuDismiss";
 import { useMenuPortalStyle } from "../../components/menuPortal";
 import { filteredIndexes, filterIsSet, type ResultFilter, type FilterOperator } from "./resultFilter";
-import { autoColumnWidths, densities, densityOrder, gridWindow, gutterWidth, isXmlColumn, type GridDensity } from "./gridLayout";
-import { gridDensity, gridDigitGroups, setGridDensity, setGridDigitGroups } from "../../lib/preferences";
+import { autoColumnWidths, cellWidth, densities, gridWindow, gutterWidth, isXmlColumn, type GridDensity, typeFontSize, widestCells } from "./gridLayout";
+import { useGridSettings } from "../../stores/gridSettings";
+import GridSettingsMenu from "./GridSettingsMenu";
 import { sortRowIndexes } from "./resultSort";
 import { resultColumns, type ColumnReference, type ResultColumn } from "./resultSchema";
 import type { ChartSource } from "../chart/ChartView";
@@ -62,11 +63,8 @@ function ResultsGrid({ result, editing, engine, schema, sql, onFollow, onFiltere
   const [filters, setFilters] = useState<ResultFilter[]>([]);
   const filtersChanged = JSON.stringify(draftFilters.filter(filterIsSet)) !== JSON.stringify(filters);
   const columns = useMemo(() => resultColumns(result, schema, sql), [result, schema, sql]);
-  // How tightly the grid packs its rows and columns, remembered per browser.
-  const [density, setDensity] = useState<GridDensity>(() => gridDensity());
-  const chooseDensity = (next: GridDensity) => { setDensity(next); setGridDensity(next); };
-  const [grouped, setGrouped] = useState(gridDigitGroups);
-  const hasNumbers = useMemo(() => result.rows.slice(0, 100).some(row => row.some(digitGroups)), [result.rows, result.rowCount]);
+  const density = useGridSettings(state => state.density);
+  const grouped = useGridSettings(state => state.digitGroups);
   const [filterPanelOpen, setFilterPanelOpen] = useState(false);
   const indexes = useMemo(() => filteredIndexes(result.rows, filters, result.columnTypes), [result.rows, result.rowCount, result.columnTypes, filters]);
   const visibleResult = useMemo(() => ({ ...result, rows: indexes.map(index => result.rows[index]), rowCount: indexes.length }), [result, indexes]);
@@ -202,28 +200,7 @@ function ResultsGrid({ result, editing, engine, schema, sql, onFollow, onFiltere
           Filter{filters.length ? ` (${filters.length})` : ""}
         </button>
         <div className="ml-auto flex items-center gap-1">
-          <button
-            type="button"
-            onClick={() => chooseDensity(densityOrder[(densityOrder.indexOf(density) + 1) % densityOrder.length])}
-            title={densities[density].title}
-            aria-label={`Row density: ${densities[density].label}`}
-            className="flex h-6 items-center gap-1 rounded border border-slate-200 bg-white px-2 font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
-          >
-            <Icon name={density === "comfortable" ? "text" : "grid"} size={12} />
-            {densities[density].label}
-          </button>
-          {(grouped || hasNumbers) && (
-            <button
-              type="button"
-              aria-pressed={grouped}
-              onClick={() => { setGrouped(!grouped); setGridDigitGroups(!grouped); }}
-              title="Show large numbers with their digits in groups of three. Copies and exports keep the plain number."
-              className={`flex h-6 items-center rounded border px-2 font-medium tabular-nums ${grouped ? "border-sky-200 bg-sky-100 text-sky-800 dark:border-sky-500/30 dark:bg-sky-500/15 dark:text-sky-300" : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"}`}
-            >
-              <span aria-hidden="true">10<span className="ml-[0.28em]">000</span></span>
-              <span className="sr-only">Group digits</span>
-            </button>
-          )}
+          <GridSettingsMenu />
           <CopyMenu result={visibleResult} engine={engine} />
           <ExportButton result={visibleResult} kind="csv" />
           <ExportButton result={visibleResult} kind="json" />
@@ -290,7 +267,7 @@ function ResultsGrid({ result, editing, engine, schema, sql, onFollow, onFiltere
         <Modal title="Apply changes" onClose={() => setReviewing(false)} size="lg">
           <div className="space-y-3">
             <p className="text-[13px] text-slate-600 dark:text-slate-300">
-              These statements run in the editor like any query, so policies apply and, in manual commit mode, nothing is saved until you press Commit. The result reloads afterwards.
+              Policies apply. In manual commit, nothing is saved until you press Commit.
             </p>
             <SqlCode sql={statements.map((statement) => statement + ";").join("\n")} className="max-h-72 rounded-md border border-slate-200 bg-slate-50 p-3 dark:border-slate-800 dark:bg-slate-900" />
             <div className="flex justify-end gap-2">
@@ -317,19 +294,11 @@ function GridView({ result, columns, onFollow, indexes, filterKey, density, grou
   // database client shows on the same screen.
   // Keys are names more than amounts, so their digits stay together.
   const groups = (index: number) => grouped && !columns[index].primaryKey && !columns[index].references;
-  const autoWidths = useMemo(
-    () => autoColumnWidths(result.columns, result.rows, columns.map(column => column.type), density, columns.map(column => Number(column.primaryKey) + Number(Boolean(column.references))),
-      (value, index) => shownText(value, result.columnTypes?.[index]).length + (groups(index) ? (digitGroups(value)?.groups.length ?? 0) * 0.5 : 0)),
-    // rowCount as well as the array: the rows array is reused while a result
-    // streams in, so without it the columns stay as wide as the first chunk
-    // made them.
-    [result.columns, result.rows, result.rowCount, result.columnTypes, columns, density, grouped],
-  );
-  // A cell being edited needs room for its input, however narrow its column.
-  const columnWidth = (index: number) => Math.max(widths[index] ?? autoWidths[index] ?? 120, editingCell?.column === index ? 180 : 0);
   const gutter = gutterWidth(result.rows.length, density);
-  const tableWidth = result.columns.reduce((total, _, index) => total + columnWidth(index), gutter);
-  const gutterCell = `sticky left-0 whitespace-nowrap border-r border-slate-300 bg-slate-100 text-right tabular-nums text-slate-400 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-500 ${metrics.cellPadding}`;
+  const gutterCell = `sticky left-0 whitespace-nowrap border-r border-slate-300 text-right tabular-nums text-slate-500 dark:border-slate-700 dark:text-slate-400 ${metrics.cellPadding}`;
+  // Every other row is a shade darker, its number included. The numbers stay
+  // in view when scrolling sideways, so their background is never see-through.
+  const gutterShade = (odd: boolean) => odd ? "bg-slate-200 dark:bg-slate-700" : "bg-slate-100 dark:bg-slate-800";
   const [sort, setSort] = useState<{ col: number; dir: "asc" | "desc" } | null>(null);
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const [scrollTop, setScrollTop] = useState(0);
@@ -366,20 +335,37 @@ function GridView({ result, columns, onFollow, indexes, filterKey, density, grou
   const { start, end, paddingTop, paddingBottom } = gridWindow(totalRows, rowHeight, viewportHeight, scrollTop, overscan);
   const visibleRows = order.slice(start, end);
 
+  // Rows are measured as they arrive (the array is reused while a result
+  // streams in), and those on screen again, with their edits.
+  const measured = useRef<{ rows: unknown[][]; layout: string; count: number; widest: number[] } | null>(null);
+  const layout = JSON.stringify([density, grouped, columns, result.columnTypes]);
+  if (measured.current?.rows !== result.rows || measured.current.layout !== layout || measured.current.count > result.rows.length) {
+    measured.current = { rows: result.rows, layout, count: 0, widest: result.columns.map(() => 0) };
+  }
+  const cell = (value: unknown, index: number) => cellWidth(value, result.columnTypes?.[index], density, groups(index));
+  const { widest } = measured.current;
+  widestCells(result.rows, widest, cell, measured.current.count);
+  measured.current.count = result.rows.length;
+  widestCells(visibleRows.map(row => edits?.has(row) ? result.rows[row].map((value, index) => edits.get(row)!.has(index) ? edits.get(row)!.get(index) : value) : result.rows[row]), widest, cell);
+  const autoWidths = autoColumnWidths(result.columns, widest, columns.map(column => column.type), density, columns.map(column => Number(column.primaryKey) + Number(Boolean(column.references))));
+  // A cell being edited needs room for its input, however narrow its column.
+  const columnWidth = (index: number) => Math.max(widths[index] ?? autoWidths[index] ?? 120, editingCell?.column === index ? 180 : 0);
+  const tableWidth = result.columns.reduce((total, _, index) => total + columnWidth(index), gutter);
+
   return (
     <>
     <div ref={scrollerRef} className="h-full overflow-auto" onScroll={(e) => setScrollTop((e.currentTarget as HTMLDivElement).scrollTop)}>
-      <table onCopy={event => copyCells(event, (row, column) => edits?.get(row)?.has(column) ? edits.get(row)!.get(column) : result.rows[row]?.[column])} style={{ width: tableWidth }} className={`table-fixed text-left ${metrics.fontClass}`}>
+      <table onCopy={event => copyCells(event, (row, column) => edits?.get(row)?.has(column) ? edits.get(row)!.get(column) : result.rows[row]?.[column])} style={{ width: tableWidth }} className={`table-fixed border-b border-slate-300 text-left dark:border-slate-700 ${metrics.fontClass}`}>
         <thead className="sticky top-0 z-10 bg-[#f3f4f6] text-slate-500 dark:bg-slate-900 dark:text-slate-400">
           <tr>
-            <th aria-label="Row number" style={{ width: gutter }} className={`z-10 border-b ${gutterCell}`} />
+            <th aria-label="Row number" style={{ width: gutter }} className={`z-10 border-b ${gutterCell} ${gutterShade(false)}`} />
             {result.columns.map((c, ci) => {
               const active = sort?.col === ci;
               return (
                 <th
                   key={`${ci}:${c}`}
                   onClick={() => toggleSort(ci)}
-                  className={`group cursor-pointer select-none overflow-hidden whitespace-nowrap border-b border-r border-slate-200 ${metrics.cellPadding} font-medium hover:bg-slate-200/50 dark:border-slate-800 dark:hover:bg-slate-800/50`}
+                  className={`group cursor-pointer select-none overflow-hidden whitespace-nowrap border-b border-r border-slate-200 last:border-r-slate-300 dark:last:border-r-slate-700 ${metrics.cellPadding} font-medium hover:bg-slate-200/50 dark:border-slate-800 dark:hover:bg-slate-800/50`}
                   title={`${c}${columns[ci].type ? ` (${columns[ci].type})` : ""}${columns[ci].references ? ` → ${Object.values(columns[ci].references).join(".")}` : ""} — sort by this column`}
                   style={{ width: columnWidth(ci) }}
                 >
@@ -387,15 +373,15 @@ function GridView({ result, columns, onFollow, indexes, filterKey, density, grou
                     {Mark && <Mark result={result} column={c} />}
                     {columns[ci].primaryKey && <KeyBadge kind="PK" />}
                     {columns[ci].references && <KeyBadge kind="FK" />}
-                    <span className="overflow-hidden text-ellipsis text-slate-700 dark:text-slate-200">
-                      {c}
-                    </span>
+                    {/* Too narrow for both, the type gives way before the name does. */}
+                    <span data-testid="column-name" className="min-w-0 truncate text-slate-700 dark:text-slate-200">{c}</span>
+                    {columns[ci].type && <span data-testid="column-type" style={{ fontSize: typeFontSize }} className="min-w-0 shrink-[1000] truncate font-normal text-slate-400">{columns[ci].type}</span>}
                     <Icon
                       name={active ? "chevron-down" : "sort"}
                       size={11}
-                      className={`absolute right-1 top-1/2 -mt-[5.5px] bg-[#f3f4f6] transition dark:bg-slate-900 ${active ? "text-brand-500" : "text-slate-400 opacity-0 group-hover:opacity-100 dark:text-slate-500"} ${active && sort?.dir === "asc" ? "rotate-180" : ""}`}
+                      className={`ml-auto shrink-0 transition ${active ? "text-brand-500" : "text-slate-400 opacity-0 group-hover:opacity-100 dark:text-slate-500"} ${active && sort?.dir === "asc" ? "rotate-180" : ""}`}
                     />
-                    <span role="separator" aria-label={`Resize ${c}`} className="-mr-2 ml-auto h-5 w-2 shrink-0 cursor-col-resize border-r-2 border-transparent hover:border-slate-400 dark:hover:border-slate-500" onClick={event => event.stopPropagation()} onPointerDown={event => {
+                    <span role="separator" aria-label={`Resize ${c}`} className="absolute inset-y-0 -right-2 w-2 cursor-col-resize border-r-2 border-transparent hover:border-slate-400 dark:hover:border-slate-500" onClick={event => event.stopPropagation()} onPointerDown={event => {
                       event.preventDefault(); event.stopPropagation();
                       const start = event.clientX, width = event.currentTarget.closest("th")?.getBoundingClientRect().width ?? 120;
                       const move = (ev: PointerEvent) => setWidths(current => ({ ...current, [ci]: Math.max(40, Math.min(1200, width + ev.clientX - start)) }));
@@ -403,13 +389,12 @@ function GridView({ result, columns, onFollow, indexes, filterKey, density, grou
                       window.addEventListener("pointermove", move); window.addEventListener("pointerup", up); window.addEventListener("pointercancel", up);
                     }} />
                   </div>
-                  {columns.some(column => column.type) && <div data-testid="column-type" className="h-3 truncate text-[9.5px] font-normal leading-3 text-slate-400">{columns[ci].type}</div>}
                 </th>
               );
             })}
           </tr>
         </thead>
-        <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+        <tbody className="divide-y divide-slate-200 dark:divide-slate-700">
           {paddingTop > 0 && (
             <tr aria-hidden="true">
               <td colSpan={result.columns.length + 1} style={{ height: `${paddingTop}px`, border: 0, padding: 0 }} />
@@ -418,9 +403,11 @@ function GridView({ result, columns, onFollow, indexes, filterKey, density, grou
           {visibleRows.map((rowIndex, i) => {
             const row = result.rows[rowIndex];
             const rowEdits = edits?.get(rowIndex);
+            const odd = (start + i) % 2 === 1;
+            const deleted = deletions?.has(rowIndex);
             return (
-              <tr key={rowIndex} style={{ height: rowHeight }} className={`hover:bg-slate-50 dark:hover:bg-slate-900 ${deletions?.has(rowIndex) ? "bg-rose-50 line-through decoration-rose-400 dark:bg-rose-500/10" : ""}`}>
-                <td className={gutterCell}>
+              <tr key={rowIndex} style={{ height: rowHeight }} className={`hover:bg-sky-100 dark:hover:bg-sky-500/20 ${deleted ? "bg-rose-50 line-through decoration-rose-400 dark:bg-rose-500/10" : odd ? "bg-slate-100/70 dark:bg-slate-800/50" : ""}`}>
+                <td className={`${gutterCell} ${gutterShade(odd)}`}>
                   {editable && onToggleDelete ? (
                     <button
                       type="button"
@@ -452,7 +439,7 @@ function GridView({ result, columns, onFollow, indexes, filterKey, density, grou
                         if (canEdit) { setEditingCell({ row: rowIndex, column: j, text: cellText(shown) }); return; }
                         inspect();
                       }}
-                      className={`overflow-hidden text-ellipsis whitespace-nowrap border-r border-slate-100 ${metrics.cellPadding} text-slate-700 dark:border-slate-800 dark:text-slate-200 ${isRightAligned(type, shown) ? "text-right tabular-nums" : ""} ${changed ? "bg-amber-50 dark:bg-amber-500/10" : ""}`}
+                      className={`overflow-hidden text-ellipsis whitespace-nowrap border-r border-slate-100 last:border-r-slate-300 dark:last:border-r-slate-700 ${metrics.cellPadding} text-slate-700 dark:border-slate-800 dark:text-slate-200 ${isRightAligned(type, shown) ? "text-right tabular-nums" : ""} ${changed ? "bg-amber-50 dark:bg-amber-500/10" : ""}`}
                     >
                       {inEdit ? (
                         <span className="flex items-center gap-1">
@@ -500,7 +487,7 @@ function GridView({ result, columns, onFollow, indexes, filterKey, density, grou
             const key = -1 - draftIndex;
             return (
               <tr key={key} style={{ height: rowHeight }} className="bg-emerald-50/60 dark:bg-emerald-500/10">
-                <td className={gutterCell}><span className="text-[9px] font-medium uppercase text-emerald-700 dark:text-emerald-300">new</span></td>
+                <td className={`${gutterCell} ${gutterShade(false)}`}><span className="text-[9px] font-medium uppercase text-emerald-700 dark:text-emerald-300">new</span></td>
                 {result.columns.map((_, j) => {
                   const canEdit = Boolean(editable && editable.columns[j]);
                   const value = draft.get(j);
@@ -511,7 +498,7 @@ function GridView({ result, columns, onFollow, indexes, filterKey, density, grou
                       key={j}
                       title={canEdit ? "Double-click to type a value; columns left empty keep their default" : "This column cannot be written"}
                       onDoubleClick={() => canEdit && setEditingCell({ row: key, column: j, text: value ?? "" })}
-                      className={`overflow-hidden text-ellipsis whitespace-nowrap border-r border-slate-100 ${metrics.cellPadding} text-slate-700 dark:border-slate-800 dark:text-slate-200`}
+                      className={`overflow-hidden text-ellipsis whitespace-nowrap border-r border-slate-100 last:border-r-slate-300 dark:last:border-r-slate-700 ${metrics.cellPadding} text-slate-700 dark:border-slate-800 dark:text-slate-200`}
                     >
                       {inEdit ? (
                         <span className="flex items-center gap-1">

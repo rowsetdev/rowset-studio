@@ -13,7 +13,7 @@ import { useEngineCapabilities } from "../../lib/instance";
 import { useAuth } from "../../lib/auth";
 import ConnectionForm from "../connections/ConnectionForm";
 import { useConnections } from "../connections/useConnections";
-import ExplorerConnections, { connectionMenu, type ConnectionActions } from "./ExplorerConnections";
+import DeleteConnection from "../connections/DeleteConnection";
 import { forgetSchema, listDatabases, type SchemaInfo } from "./api";
 import { useSchema } from "./useEditor";
 import { foldSchemaSearch, schemaMatchesSearch } from "./schemaSearch";
@@ -24,6 +24,14 @@ type TreeProps = {
   treeState: Record<string, boolean>;
   onTreeStateChange: Dispatch<SetStateAction<Record<string, boolean>>>;
 };
+
+/** What someone who may change connections can do from the Explorer. */
+interface ConnectionActions {
+  add: () => void;
+  edit: (id: string) => void;
+  duplicate: (id: string) => void;
+  remove: (connection: { id: string; name: string }) => void;
+}
 
 const treeGuide = "ml-[13px] border-l border-slate-200/80 pl-1 dark:border-slate-800";
 const shortcutLabel = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘K" : "Ctrl K";
@@ -60,9 +68,10 @@ export default function ExplorerPanel({
   const isAdmin = useAuth(state => state.user?.role === "admin");
   // The connection form that is open: a new one, or one that starts from a connection.
   const [form, setForm] = useState<{ id?: string; duplicate?: boolean } | null>(null);
+  const [deleting, setDeleting] = useState<{ id: string; name: string } | null>(null);
   const formConnection = form?.id ? stored?.find(item => item.id === form.id) : undefined;
   const actions: ConnectionActions | null = isAdmin
-    ? { add: () => setForm({}), edit: id => setForm({ id }), duplicate: id => setForm({ id, duplicate: true }) }
+    ? { add: () => setForm({}), edit: id => setForm({ id }), duplicate: id => setForm({ id, duplicate: true }), remove: setDeleting }
     : null;
   // Tree expansion belongs to the explorer, so expanding a database does not
   // re-render the SQL editor or change an in-flight query's closures.
@@ -106,21 +115,19 @@ export default function ExplorerPanel({
         <Icon name="database" size={15} className="text-slate-400" />
         <span className="truncate text-[13px] font-semibold text-slate-800 dark:text-slate-100">Database Explorer</span>
         <span className="ml-auto flex items-center gap-1">
+          {actions && (
+            <button type="button" onClick={actions.add} title="Add a connection" aria-label="Add a connection" className="grid h-6 w-6 place-items-center rounded-md border border-slate-200 text-slate-500 hover:bg-slate-50 hover:text-slate-800 dark:border-slate-800 dark:hover:bg-slate-900 dark:hover:text-slate-100">
+              <Icon name="plus" size={14} />
+            </button>
+          )}
           <button type="button" onClick={onCollapse} title="Collapse explorer" aria-label="Collapse explorer" className="grid h-6 w-6 place-items-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-800 dark:hover:bg-slate-900 dark:hover:text-slate-100">
             <Icon name="chevron-left" size={14} />
           </button>
         </span>
       </div>
-      <ExplorerConnections
-        connections={connections}
-        activeConnectionId={activeConnectionId}
-        open={treeValue(treeState, "connections", true)}
-        onToggle={() => onTreeStateChange(current => ({ ...current, connections: !treeValue(current, "connections", true) }))}
-        onSelect={onSelectConnection}
-        actions={actions}
-      />
       {form && (!form.id || formConnection) && <ConnectionForm connection={formConnection} duplicate={form.duplicate} onClose={() => setForm(null)} />}
-      <div className="shrink-0 px-2 py-2">
+      {deleting && <DeleteConnection connection={deleting} onClose={() => setDeleting(null)} />}
+      <div className="shrink-0 px-2 pb-2">
         <div className="relative">
           <Icon name="search" size={13} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
           <input
@@ -128,7 +135,7 @@ export default function ExplorerPanel({
             value={search}
             onChange={(event) => setSearch(event.target.value)}
             onKeyDown={(event) => { if (event.key === "Escape") setSearch(""); }}
-            placeholder="Search databases, objects, and columns…"
+            placeholder="Search the explorer…"
             aria-label="Search databases, tables and columns"
             className="h-7 w-full rounded-md border border-slate-200 bg-white pl-8 pr-12 text-[12px] text-slate-700 outline-none placeholder:text-slate-400 focus:border-slate-400 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-200"
           />
@@ -141,7 +148,7 @@ export default function ExplorerPanel({
           )}
         </div>
       </div>
-      {needle && <p className="px-3 pb-2 text-[10px] text-slate-400">To include more objects, clear search and open their databases.</p>}
+      {needle && <p className="px-3 pb-2 text-[10px] text-slate-400">Open a database to search its objects too.</p>}
 
       {/* macOS draws its scrollbar over the content while scrolling; the
           right padding keeps it off the column types aligned to that edge. */}
@@ -163,6 +170,7 @@ export default function ExplorerPanel({
             />
           ))}
         </div>
+        {connections.length === 0 && <p className="px-2 py-3 text-xs text-slate-500">{actions ? "No connections yet. Add one with +." : "No connections yet."}</p>}
         {connections.length > 0 && visible.length === 0 && <div className="px-2 py-3 text-xs text-slate-500">No matching connections or loaded objects for “{search.trim()}”.</div>}
       </div>
     </Panel>
@@ -285,7 +293,11 @@ function ConnectionBranch({
                 void forgetSchema(conn.id).finally(() => queryClient.invalidateQueries({ queryKey: ["schema", conn.id] }));
               },
             },
-            ...connectionMenu(conn.id, actions),
+            ...(actions ? [
+              { label: "Edit connection", onSelect: () => actions.edit(conn.id) },
+              { label: "Duplicate connection", onSelect: () => actions.duplicate(conn.id) },
+              { label: "Delete connection", onSelect: () => actions.remove(conn) },
+            ] : []),
           ]}
         />
       </div>
@@ -439,7 +451,7 @@ function SystemDatabaseBranch({
   );
 }
 
-export type ExplorerConnection = { id: string; name: string; engine: string; environment: string; database: string; readOnly?: boolean };
+type ExplorerConnection = { id: string; name: string; engine: string; environment: string; database: string };
 
 function groupConnections(connections: ExplorerConnection[]) {
   return connections.reduce<Record<string, ExplorerConnection[]>>((acc, conn) => {

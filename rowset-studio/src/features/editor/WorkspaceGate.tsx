@@ -89,7 +89,7 @@ export default function WorkspaceGate({ children }: { children: (snapshot: Works
           {keyMismatch && (
             <LinkButton
               onClick={() => {
-                if (!confirm("Start with an empty workspace? Your saved drafts stay in the database, but the first draft saved from here replaces them.")) return;
+                if (!confirm("Start with an empty workspace? Your next draft replaces the saved ones.")) return;
                 setSnapshot({ revision: 0, document: null });
                 setInitial(legacyWorkspace());
                 setError("");
@@ -122,7 +122,7 @@ export default function WorkspaceGate({ children }: { children: (snapshot: Works
     };
     return (
       <GateCard title="Unsaved tabs found">
-        <p>Some tabs were not saved to your workspace before Rowset Studio closed. This browser kept a copy.</p>
+        <p>This browser kept a copy of tabs that were not saved.</p>
         <ul className="mt-4 divide-y divide-slate-100 rounded-md border border-slate-200 dark:divide-slate-800 dark:border-slate-800">
           {recoveries.map(item => {
             const tabs = missingTabs(draft, item.document);
@@ -140,7 +140,7 @@ export default function WorkspaceGate({ children }: { children: (snapshot: Works
           })}
         </ul>
         <div className="mt-4 flex items-center justify-between gap-3">
-          <p className="text-[12px] text-slate-500">Restored tabs are added next to your saved ones; nothing is replaced.</p>
+          <p className="text-[12px] text-slate-500">Restored tabs are added to your saved ones.</p>
           <LinkButton onClick={() => setInitial(draft)}>Decide later</LinkButton>
         </div>
       </GateCard>

@@ -164,7 +164,7 @@ export default function NoSqlWriteDialog({ connectionId, engine, database, txnId
         )}
 
         {(engine === "redis" || engine === "valkey") && mode === "bulk" && <div className="flex min-h-0 flex-1 flex-col gap-2">
-          <label className="text-[11px] text-slate-500">Writes (JSON array, up to 10,000) — no row backup is taken for a bulk write</label>
+          <label className="text-[11px] text-slate-500">Writes (JSON array, up to 10,000), without a row backup</label>
           <textarea className={areaClass} spellCheck={false} value={bulkWrites} onChange={(e) => setBulkWrites(e.target.value)} />
         </div>}
 

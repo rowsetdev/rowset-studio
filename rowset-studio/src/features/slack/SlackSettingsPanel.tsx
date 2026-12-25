@@ -58,11 +58,10 @@ export default function SlackSettingsPanel() {
     <Panel className="p-4">
       <h2 className="text-[14px] font-semibold text-slate-900 dark:text-slate-100">Slack notifications</h2>
       <p className="mt-1 text-[12px] text-slate-500 dark:text-slate-400">
-        Create an incoming webhook in Slack for the channel you want, then paste its address here. Rowset posts what ran, how long it took and
-        where the file was written — never the rows themselves.
+        Posts what ran and how long it took, never the rows.
       </p>
       <form onSubmit={submit} className="mt-4 grid gap-3">
-        <Field label={current?.configured ? "Webhook address (saved; paste again to replace, empty to turn off)" : "Webhook address"}>
+        <Field label={current?.configured ? "Webhook address (saved; empty turns it off)" : "Webhook address"}>
           <Input value={webhookUrl} onChange={(event) => { setTouched(true); setWebhookUrl(event.target.value); }} placeholder="https://hooks.slack.com/services/…" autoComplete="off" />
         </Field>
         <Field label="Scheduled queries">
@@ -72,7 +71,7 @@ export default function SlackSettingsPanel() {
             <option value="off">Do not post runs</option>
           </Select>
         </Field>
-        <Field label="Also post a statement that took longer than (minutes, 0 for never)">
+        <Field label="Also post statements longer than (minutes, 0 for never)">
           <Input type="number" min={0} max={1440} value={chosenMinutes} onChange={(event) => { setTouched(true); setMinutes(event.target.value); }} />
         </Field>
         {failure instanceof Error && <ErrorText>{failure.message}</ErrorText>}

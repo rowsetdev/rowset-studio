@@ -8,7 +8,7 @@ export interface RowMenuItem {
   disabled?: boolean;
 }
 
-const MENU_WIDTH = 200;
+const MENU_WIDTH = 220;
 
 // The ⋯ button of a tree row. The menu is portaled so scrolling panels
 // never clip it.

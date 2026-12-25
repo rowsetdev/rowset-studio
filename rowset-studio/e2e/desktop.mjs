@@ -69,26 +69,26 @@ try {
   console.log("connection duplicated");
   await page.getByRole("row", { name: /Browser fixture/ }).getByRole("button", { name: "Open" }).click();
   await page.getByTitle("New query tab").waitFor();
-  // Connections are added, edited and duplicated without leaving the editor.
-  const section = page.getByRole("region", { name: "Connections" });
-  await section.getByRole("button", { name: "Add a connection" }).click();
+  // Connections are added, edited, duplicated and deleted without leaving the editor.
+  assert.equal(await page.getByRole("region", { name: "Connections" }).count(), 0, "the tree is the only list of connections");
+  await page.getByRole("button", { name: "Add a connection" }).click();
   await page.getByRole("dialog", { name: "New connection" }).getByRole("button", { name: "Cancel" }).click();
   const menu = async (name, item) => {
-    await section.getByRole("button", { name: `${name} connection actions` }).click();
+    await page.getByRole("button", { name: `${name} actions`, exact: true }).click();
     await page.getByRole("menuitem", { name: item, exact: true }).click();
   };
   await menu("Browser fixture", "Duplicate connection");
   await page.getByRole("dialog", { name: "Duplicate connection" }).getByRole("button", { name: "Create" }).click();
-  await section.getByText("Browser fixture copy", { exact: true }).waitFor();
   await menu("Browser fixture copy", "Edit connection");
   const editor = page.getByRole("dialog", { name: "Edit connection" });
   await editor.getByLabel("Name", { exact: true }).fill("Renamed copy");
   await editor.getByRole("button", { name: "Save" }).click();
-  await section.getByText("Renamed copy", { exact: true }).waitFor();
-  assert.ok(page.url().includes("/editor"), "the connection form opens over the editor");
+  await editor.waitFor({ state: "hidden" });
+  await menu("Renamed copy", "Delete connection");
   if (process.env.EXPLORER_SHOT) await page.screenshot({ path: process.env.EXPLORER_SHOT });
-  await section.getByRole("button", { name: /^Connections/ }).click();
-  await section.getByText("Renamed copy", { exact: true }).waitFor({ state: "hidden" });
+  await page.getByRole("dialog", { name: "Delete connection" }).getByRole("button", { name: "Delete connection" }).click();
+  await page.getByRole("button", { name: "Renamed copy actions", exact: true }).waitFor({ state: "hidden" });
+  assert.ok(page.url().includes("/editor"), "the connection form opens over the editor");
   async function setSQL(sql) {
     await page.locator(".monaco-editor .view-lines").first().click();
     await page.keyboard.press("ControlOrMeta+A");

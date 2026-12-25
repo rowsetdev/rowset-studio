@@ -57,9 +57,8 @@ export default function AssistantPanel({
     return (
       <div className="p-4 text-[13px] text-slate-500 dark:text-slate-400">
         <p className="font-medium text-slate-700 dark:text-slate-200">No assistant set up</p>
-        <p className="mt-1 max-w-xl">
-          Choose your own Anthropic or OpenAI key, or a <code>claude</code> / <code>codex</code> command already signed in on this computer, in{" "}
-          <Link to="/account" className="underline">Account</Link>.
+        <p className="mt-1" title="An Anthropic or OpenAI key, or the claude or codex command on this computer">
+          Set one up in{" "}<Link to="/account" className="underline">Account</Link>.
         </p>
       </div>
     );
@@ -105,7 +104,7 @@ export default function AssistantPanel({
       {failure && <p role="alert" className="text-[12px] text-rose-600 dark:text-rose-400">{failure}</p>}
       {answer && (
         <div className="space-y-2">
-          <p className="whitespace-pre-wrap text-[13px] leading-5 text-slate-700 dark:text-slate-200">{withoutSqlBlocks(answer.text)}</p>
+          <p className="overflow-x-auto whitespace-pre text-[13px] leading-5 text-slate-700 dark:text-slate-200">{withoutSqlBlocks(answer.text)}</p>
           {answer.sql && (
             <div className="space-y-2">
               <SqlCode sql={answer.sql} className="rounded-md border border-slate-200 bg-slate-50 p-3 dark:border-slate-800 dark:bg-slate-900" />
@@ -116,7 +115,7 @@ export default function AssistantPanel({
             </div>
           )}
           <p className="text-[11px] text-slate-400">
-            {answer.sharedSchema ? "Answered with your table and column names as context; no table contents were sent." : "Answered without your schema."}
+            {answer.sharedSchema ? "Table and column names were sent, no table contents." : "Answered without your schema."}
             {" "}Check a statement before running it.
           </p>
         </div>

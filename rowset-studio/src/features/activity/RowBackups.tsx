@@ -98,7 +98,7 @@ export default function RowBackups({ connections, search }: { connections: Conne
       ) : rows.length === 0 ? (
         <div className="p-6 text-sm text-slate-500">
           <p className="font-medium text-slate-700 dark:text-slate-200">{backups.data?.length ? "No backups match this search." : "No row backups yet"}</p>
-          {!backups.data?.length && <p className="mt-1 max-w-xl">Before an UPDATE or DELETE on one table with a WHERE clause (SQL or CQL), or a MongoDB document update/delete, Rowset saves what it is about to change (up to 10,000 rows or documents). Open a backup's restore script here to put them back.</p>}
+          {!backups.data?.length && <p className="mt-1">Rowset saves the rows an UPDATE or DELETE changes, so you can restore them here.</p>}
         </div>
       ) : (
         <div className="overflow-x-auto">
@@ -154,25 +154,25 @@ export default function RowBackups({ connections, search }: { connections: Conne
         </div>
       )}
       {restoring && (
-      <Modal onClose={() => setRestoring(null)} title={restoring.restoredAt ? "Restore these rows again?" : "Restore these rows?"}>
+      <Modal onClose={() => setRestoring(null)} title={restoring.restoredAt ? "Restore these rows again?" : "Restore these rows?"} size="lg">
         {restoring.restoredAt && (
           <p className="mb-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[13px] text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
-            This backup was already restored on {new Date(restoring.restoredAt).toLocaleString()}.{restoring.kind === "delete" ? " Restoring it again inserts the rows a second time wherever no key stops it." : ""}
+            Already restored on {new Date(restoring.restoredAt).toLocaleString()}.{restoring.kind === "delete" ? " Restoring again can insert the rows twice." : ""}
           </p>
         )}
         <p className="text-[13px] text-slate-600 dark:text-slate-300">
           {restoring.kind === "delete"
-            ? `The ${restoring.rows} deleted row(s) are inserted back into ${restoring.table}.`
-            : `The ${restoring.rows} row(s) of ${restoring.table} get the values they had before the UPDATE; changes made to them since then are overwritten.`}
+            ? `${restoring.rows} deleted row(s) go back into ${restoring.table}.`
+            : `${restoring.rows} row(s) of ${restoring.table} get their old values back; later changes are overwritten.`}
         </p>
         <p className="mt-2 text-[13px] text-slate-600 dark:text-slate-300">
           {(() => {
             const engine = byId.get(restoring.connectionId)?.engine;
-            if (engine === "mongodb") return "Documents are restored one at a time, not in a single transaction (MongoDB transactions need a replica set). A failure partway through leaves the ones already restored in place. Policies apply as in the editor.";
-            if (engine === "cassandra") return "Rows are restored in CQL batches of up to 50 (each batch atomic; a failure partway through leaves earlier batches applied). Policies apply as in the editor.";
-            if (engine === "redis" || engine === "valkey") return "The key is put back exactly as it was (or removed, if it did not exist before) in one operation. Policies apply as in the editor.";
-            if (engine === "elasticsearch") return "The document is re-indexed exactly as it was, in one operation. Policies apply as in the editor.";
-            return "It runs in one transaction: if any statement fails, nothing changes. Policies apply as in the editor.";
+            if (engine === "mongodb") return "Documents are restored one by one; a failure keeps the ones already restored.";
+            if (engine === "cassandra") return "Rows are restored in batches of 50; a failure keeps the batches already applied.";
+            if (engine === "redis" || engine === "valkey") return "The key is put back in one operation, or removed if it did not exist.";
+            if (engine === "elasticsearch") return "The document is put back in one operation.";
+            return "Runs in one transaction: if a statement fails, nothing changes.";
           })()}
         </p>
         <div className="mt-4 flex justify-end gap-2">
@@ -182,8 +182,8 @@ export default function RowBackups({ connections, search }: { connections: Conne
       </Modal>
       )}
       {removing && (
-      <Modal onClose={() => setRemoving(null)} title="Delete row backup?">
-        <p className="text-[13px] text-slate-600 dark:text-slate-300">The saved copy of {removing.rows} row(s) from {removing.table} is removed. The table itself does not change.</p>
+      <Modal onClose={() => setRemoving(null)} title="Delete row backup?" size="lg">
+        <p className="text-[13px] text-slate-600 dark:text-slate-300">Deletes the saved copy of {removing.rows} row(s) from {removing.table}. The table does not change.</p>
         <div className="mt-4 flex justify-end gap-2">
           <button type="button" onClick={() => setRemoving(null)} className="h-8 rounded-md px-3 text-[13px] text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800">Cancel</button>
           <Button disabled={remove.isPending} onClick={() => remove.mutate(removing.id)}>Delete backup</Button>

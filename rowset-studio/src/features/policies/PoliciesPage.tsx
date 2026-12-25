@@ -658,7 +658,7 @@ function PolicyRow({
       </span>
       <div className="min-w-0 flex-1 py-0.5">
         <div className="flex items-center gap-2">
-          <span className="text-[13px] font-medium text-slate-900 dark:text-slate-100">{policy.description}</span>
+          <span className="truncate text-[13px] font-medium text-slate-900 dark:text-slate-100">{policy.description}</span>
           <RiskTag risk={policy.risk} />
         </div>
         {policy.detail && (
@@ -708,7 +708,7 @@ function PolicyRow({
 function ScopeChip({ label, enabled, icon }: { label: string; enabled: boolean; icon: IconName }) {
   return (
     <span
-      className={`inline-flex h-[18px] items-center gap-1 rounded border px-1.5 text-[10px] font-medium ${
+      className={`inline-flex h-[18px] max-w-full items-center gap-1 rounded border px-1.5 text-[10px] font-medium ${
         enabled
           ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-400/20 dark:bg-emerald-500/10 dark:text-emerald-300"
           : "border-rose-200 bg-rose-50 text-rose-700 line-through dark:border-rose-400/20 dark:bg-rose-500/10 dark:text-rose-300"
@@ -716,7 +716,7 @@ function ScopeChip({ label, enabled, icon }: { label: string; enabled: boolean; 
       title={enabled ? "Enabled for this scope" : "Disabled for this scope"}
     >
       <Icon name={icon} size={10} />
-      {label}
+      <span className="truncate">{label}</span>
     </span>
   );
 }

@@ -19,7 +19,7 @@ export default function PolicyBanner({ error, context }: { error: unknown; conte
     <div className="m-3 flex gap-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2.5 dark:border-rose-500/30 dark:bg-rose-500/10">
       <Icon name="alert" size={16} className="mt-0.5 text-rose-500 dark:text-rose-400" />
       <div className="min-w-0 flex-1">
-        <div className="text-[13px] font-medium text-rose-700 dark:text-rose-300">{message}</div>
+        <div className="overflow-x-auto whitespace-pre text-[13px] font-medium text-rose-700 dark:text-rose-300">{message}</div>
         {diagnostic && <div className="mt-1 text-xs text-rose-700 dark:text-rose-300">
           {diagnostic.sqlstate && `SQLSTATE ${diagnostic.sqlstate} `}
           {diagnostic.number && `Error ${diagnostic.number} `}

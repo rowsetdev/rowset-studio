@@ -5,6 +5,7 @@ import { RouterProvider } from "react-router";
 import { createRouter } from "./app/router";
 import { registerExtensions, type StudioExtension } from "./app/extensions";
 import { initAuth } from "./lib/auth";
+import { installTruncatedTitles } from "./lib/truncatedTitle";
 import { ApiError, setApiTransport, type ApiTransport } from "./lib/api";
 
 export interface StudioOptions {
@@ -22,6 +23,7 @@ export function mountStudio(root: HTMLElement, options: StudioOptions = {}) {
   setApiTransport(options.transport);
   // Restore any persisted JWT into the api layer before the first request.
   initAuth();
+  installTruncatedTitles();
   const queryClient = new QueryClient({
     defaultOptions: {
       queries: {

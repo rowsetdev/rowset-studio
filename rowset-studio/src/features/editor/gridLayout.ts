@@ -1,13 +1,16 @@
+import { digitGroups, documentPreview, isDocument, shownText } from "./cellFormat.ts";
+import { cellPreview } from "./cellText.ts";
+
 // How wide a result column should be, and how tall its rows are. A grid that
 // gives every column the same generous width shows a third of the columns a
 // database client shows on the same screen, so widths are measured from what
 // the column actually holds and the extra space a comfortable row leaves is
 // made optional.
 
-export type GridDensity = "dense" | "compact" | "comfortable";
+export type GridDensity = "compact" | "default" | "roomy";
 
-/** The levels in the order the grid's own control cycles through them. */
-export const densityOrder: GridDensity[] = ["dense", "compact", "comfortable"];
+/** The levels as the View settings list them. */
+export const densityOrder: GridDensity[] = ["compact", "default", "roomy"];
 
 export interface DensityMetrics {
   /** Row height in pixels, which the virtualiser also uses to place rows. */
@@ -16,88 +19,131 @@ export interface DensityMetrics {
   cellPadding: string;
   /** Tailwind class for the text size of the grid. */
   fontClass: string;
-  /** Average character width at that text size, for the column widths. */
-  charWidth: number;
-  /** What the control calls this level, and what it says it does. */
+  /** That text size in pixels, for measuring. */
+  fontSize: number;
+  /** The left and right padding in cellPadding together, in pixels. */
+  padding: number;
+  /** What the View settings call this level. */
   label: string;
-  title: string;
 }
 
 export const densities: Record<GridDensity, DensityMetrics> = {
-  // Dense is the default: it matches what a desktop database client fits on
-  // the same screen, about a fifth more rows than Compact, at a text size
-  // that is still the one those clients use by default.
-  dense: { rowHeight: 20, cellPadding: "px-1.5 py-0", fontClass: "text-[11px]", charWidth: 6.0, label: "Dense", title: "Dense rows: the most rows and columns on screen. Click for compact rows." },
-  compact: { rowHeight: 24, cellPadding: "px-2 py-0.5", fontClass: "text-xs", charWidth: 6.6, label: "Compact", title: "Compact rows. Click for roomier rows." },
-  comfortable: { rowHeight: 32, cellPadding: "px-2 py-1.5", fontClass: "text-xs", charWidth: 6.6, label: "Roomy", title: "Roomier rows. Click for the densest rows." },
+  // Compact fits what a desktop database client fits on the same screen.
+  compact: { rowHeight: 20, cellPadding: "px-1.5 py-0", fontClass: "text-[11px]", fontSize: 11, padding: 12, label: "Compact" },
+  default: { rowHeight: 24, cellPadding: "px-2 py-0.5", fontClass: "text-xs", fontSize: 12, padding: 16, label: "Default" },
+  roomy: { rowHeight: 32, cellPadding: "px-2 py-1.5", fontClass: "text-xs", fontSize: 12, padding: 16, label: "Roomy" },
 };
 
-// Character widths at the grid's text size. The grid is not monospaced, so
-// these are the averages that keep a column from cutting its own values off
-// without measuring every string in the DOM.
-const headerCharWidth = 6.9;
-/** The type under the name is set smaller. */
-const typeCharWidth = 5.4;
-/** A key or foreign-key mark before the name. */
+/** The type after the name is set smaller. */
+export const typeFontSize = 9.5;
+/** The space between the parts of a header, and the room its sort arrow needs. */
+const headerGap = 6;
+const sortIconWidth = 11;
+/** A key or foreign-key mark before the name, with the gap after it. */
 const markWidth = 27;
-/** Border and padding; the header adds its resize handle. */
-const cellChrome = 18;
-const headerChrome = 26;
+/** The line between columns, and room for what rounding takes. */
+const cellBorder = 1;
+const safety = 4;
+/** Padding and border of the NULL and empty marks. */
+const badgeChrome = 10;
+
+/** The width of a piece of text in pixels. */
+export type TextMeasure = (text: string, fontSize: number, weight?: number) => number;
+
+const fonts = new Map<string, (character: string) => number>();
+
+function characterWidths(fontSize: number, weight: number): (character: string) => number {
+  const key = `${weight} ${fontSize}`;
+  const known = fonts.get(key);
+  if (known) return known;
+  const canvas = typeof document === "undefined" ? null : document.createElement("canvas").getContext("2d");
+  // Without a canvas the estimate is on the wide side.
+  let width = (_: string) => fontSize * 0.65;
+  if (canvas) {
+    canvas.font = `${weight} ${fontSize}px ${getComputedStyle(document.body).fontFamily}`;
+    // Numbers are set with digits of one width, that of the widest.
+    const digit = Math.max(...[..."0123456789"].map(character => canvas.measureText(character).width));
+    const widths = new Map<string, number>([..."0123456789"].map(character => [character, digit]));
+    width = character => {
+      let known = widths.get(character);
+      if (known === undefined) widths.set(character, known = canvas.measureText(character).width);
+      return known;
+    };
+  }
+  fonts.set(key, width);
+  return width;
+}
+
+/**
+ * Measures text in the font the grid is drawn with. An average per character
+ * cut off a value of wide ones. Adding up the characters, each measured once,
+ * is fast enough for every value of a result.
+ */
+export const measureText: TextMeasure = (text, fontSize, weight = 400) => {
+  const width = characterWidths(fontSize, weight);
+  let total = 0;
+  for (const character of text) total += width(character);
+  return total;
+};
 
 /** A column never narrows past this, so a one-character name stays readable. */
 export const minColumnWidth = 54;
 /** Nor past this, so one long value cannot push every other column off-screen. */
 export const maxColumnWidth = 320;
-/** A result of one column has nothing to push away: a plan, a definition. */
+/**
+ * A result of one column has nothing to push away: a plan, a definition. A
+ * header may take this much too, since its name is never cut to fit the data.
+ */
 export const maxOnlyColumnWidth = 1000;
 
 /** Width of the row-number gutter for a result of this many rows. */
 export function gutterWidth(rows: number, density: GridDensity): number {
-  return Math.max(30, String(rows).length * densities[density].charWidth + 16);
+  return Math.max(30, measureText(String(rows), densities[density].fontSize) + densities[density].padding + cellBorder + safety);
 }
 
-// A sample decides the width. A result of 10,000 rows would otherwise measure
-// 10,000 strings on every render. Half of it is the first rows, the ones seen
-// first; the rest is spread over the result, because an ascending number is
-// longest at the end.
-const sampleRows = 120;
-
-function sampledRows(rows: unknown[][]): unknown[][] {
-  if (rows.length <= sampleRows * 2) return rows;
-  const step = (rows.length - 1 - sampleRows) / (sampleRows - 1);
-  return [...rows.slice(0, sampleRows), ...Array.from({ length: sampleRows }, (_, index) => rows[sampleRows + Math.round(index * step)])];
+/** The room a value needs in its cell, measured as the grid shows it. */
+export function cellWidth(value: unknown, type: string | undefined, density: GridDensity, grouped = false, measure: TextMeasure = measureText): number {
+  const { fontSize, padding } = densities[density];
+  const chrome = padding + cellBorder + safety;
+  if (value == null || value === "") return measure(shownText(value), fontSize) + badgeChrome + chrome;
+  const gaps = grouped ? (digitGroups(value)?.groups.length ?? 1) - 1 : 0;
+  const text = isDocument(value, type) ? documentPreview(value) : cellPreview(shownText(value, type));
+  return measure(text, fontSize) + gaps * 0.28 * fontSize + chrome;
 }
 
-export function measureText(value: unknown): number {
-  if (value == null) return 4; // "NULL"
-  if (typeof value === "object") return JSON.stringify(value).length;
-  return String(value).length;
+// Every row is measured up to this many at once. Of a longer result this many
+// rows are, spread over all of it, and the rest as they come into view.
+const measuredRows = 20_000;
+
+/**
+ * The widest cell of each column. Rows from `from` on are added to what
+ * `widest` already holds, so a result that streams in is measured once.
+ * A column that reached maxOnlyColumnWidth needs no more measuring.
+ */
+export function widestCells(rows: unknown[][], widest: number[], width: (value: unknown, column: number) => number, from = 0): number[] {
+  const step = Math.max(1, (rows.length - from) / measuredRows);
+  for (let position = from; position < rows.length; position += step) {
+    const row = rows[Math.floor(position)];
+    for (let column = 0; column < widest.length; column++) {
+      if (widest[column] < maxOnlyColumnWidth) widest[column] = Math.max(widest[column], width(row?.[column], column));
+    }
+  }
+  return widest;
 }
 
 /**
- * The width each column gets when the user has not resized it, measured from
- * the header (name, type and the number of key marks) and a sample of the rows.
- * measure gives the length of a value as the grid shows it.
+ * The width each column gets when the user has not resized it: that of its
+ * whole header (name, type and the number of key marks) or of its widest cell,
+ * whichever is more. Only long values are capped.
  */
-export function autoColumnWidths(columns: string[], rows: unknown[][], types?: string[], density: GridDensity = "dense", marks: number[] = [], measure: (value: unknown, column: number) => number = measureText): number[] {
-  const sample = sampledRows(rows);
-  const charWidth = densities[density].charWidth;
-  const widest = columns.length === 1 ? maxOnlyColumnWidth : maxColumnWidth;
+export function autoColumnWidths(columns: string[], widest: number[], types: string[] = [], density: GridDensity = "default", marks: number[] = [], measure: TextMeasure = measureText): number[] {
+  const { fontSize, padding } = densities[density];
+  const cap = columns.length === 1 ? maxOnlyColumnWidth : maxColumnWidth;
   return columns.map((name, index) => {
-    let longest = 0;
-    for (const row of sample) {
-      const length = measure(row?.[index], index);
-      if (length > longest) longest = length;
-      // Nothing is gained by measuring further once a column is already at
-      // its widest.
-      if (longest * charWidth + cellChrome >= widest) break;
-    }
-    const header = Math.max(
-      name.length * headerCharWidth + headerChrome + (marks[index] ?? 0) * markWidth,
-      (types?.[index]?.length ?? 0) * typeCharWidth + cellChrome,
-    );
-    const content = longest * charWidth + cellChrome;
-    return Math.round(Math.min(widest, Math.max(minColumnWidth, header, content)));
+    const type = types[index];
+    const header = padding + cellBorder + safety + (marks[index] ?? 0) * markWidth + measure(name, fontSize, 500)
+      + (type ? headerGap + measure(type, typeFontSize) : 0) + headerGap + sortIconWidth;
+    return Math.ceil(Math.max(minColumnWidth, Math.min(maxOnlyColumnWidth, header), Math.min(cap, widest[index] ?? 0)));
   });
 }
 

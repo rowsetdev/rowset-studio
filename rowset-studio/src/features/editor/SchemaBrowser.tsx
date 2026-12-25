@@ -207,8 +207,8 @@ export default function SchemaBrowser({
               )}
             </div>
             {(data.warnings?.length ?? 0) > 0 && (
-              <div className="mb-2 rounded border border-amber-200 bg-amber-50 px-2 py-1.5 text-[11px] leading-4 text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300" title={data.warnings?.join("\n")}>
-                Tables and columns loaded. Some optional object metadata is unavailable.
+              <div className="mb-2 truncate rounded border border-amber-200 bg-amber-50 px-2 py-1.5 text-[11px] leading-4 text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300" title={data.warnings?.join("\n")}>
+                Some object details are unavailable.
               </div>
             )}
             <ObjectGroup label={engine === "mongodb" ? "Collections" : "Tables"} count={filteredTables.length === tables.length ? `${tables.length}` : `${filteredTables.length} of ${tables.length}`} forceOpen={Boolean(needle)}>

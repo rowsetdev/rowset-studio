@@ -205,7 +205,7 @@ export default function ConnectionForm({
           {error ? <ErrorText>{error}</ErrorText>
             : tested?.pending ? <span className="text-slate-500">Connecting…</span>
             : tested?.result?.ok ? <span className="text-emerald-600 dark:text-emerald-400">Connected in {tested.result.latencyMs} ms</span>
-            : tested?.result ? <span className="block max-h-20 overflow-y-auto break-words text-rose-600 dark:text-rose-400">{tested.result.error || "Could not connect."}</span>
+            : tested?.result ? <span className="block truncate text-rose-600 dark:text-rose-400">{tested.result.error || "Could not connect."}</span>
             : null}
         </div>
         <SecondaryButton onClick={() => void onTest()} disabled={tested?.pending || pending}>Test connection</SecondaryButton>
@@ -311,7 +311,7 @@ export default function ConnectionForm({
                     </div>;
                   })}
                   <button type="button" className="text-xs text-orange-600" onClick={() => set("nodes", [...form.nodes, { name: `node-${form.nodes.length + 1}`, host: "", port: DEFAULT_PORT[form.engine] }])}>+ Add node</button>
-                  <p className="text-[11px] text-slate-500">Primary/secondary role is detected from the database and refreshed periodically; it is not manually trusted.</p>
+                  <p className="text-[11px] text-slate-500">The primary or secondary role is detected from the database.</p>
                 </div>
               </Field>
             );
@@ -341,7 +341,7 @@ export default function ConnectionForm({
           </Field>
           {!fileEngine && (form.tlsMode === "require" || form.tlsMode === "disable") && (
             <p className="text-[11px] text-amber-600 md:col-span-2 md:-mt-1">
-              {form.tlsMode === "disable" ? "Credentials and data travel unencrypted." : "Encrypted, but the server identity is not checked: anyone on the network path can impersonate the database."}
+              {form.tlsMode === "disable" ? "Credentials and data travel unencrypted." : "Encrypted, but the server is not verified: another host can pose as it."}
             </p>
           )}
           <Field label="Query timeout (minutes)">
@@ -373,12 +373,12 @@ export default function ConnectionForm({
             <summary className="cursor-pointer text-xs text-slate-600 dark:text-slate-300">TLS certificates (optional)</summary>
             <div className="mt-2 grid gap-3 md:grid-cols-2">
               <Field label="CA certificate (PEM)">
-                <Textarea rows={4} spellCheck={false} value={form.tlsCaPem} onChange={(e) => set("tlsCaPem", e.target.value)} placeholder="-----BEGIN CERTIFICATE----- (empty: operating system trust store)" />
+                <Textarea rows={4} spellCheck={false} value={form.tlsCaPem} onChange={(e) => set("tlsCaPem", e.target.value)} placeholder="Empty: the certificates this computer trusts" />
               </Field>
               <Field label="Server name override">
                 <div className="space-y-1">
                   <Input value={form.tlsServerName} onChange={(e) => set("tlsServerName", e.target.value)} placeholder="db.internal.example.com" />
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">Name expected in the server certificate when it differs from the node host.</p>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">When the certificate names another host.</p>
                 </div>
               </Field>
               <Field label="Client certificate (PEM)">
@@ -440,12 +440,12 @@ export default function ConnectionForm({
                     </button>
                   </div>
                   {form.sshKnownHost ? (
-                    <p className="mt-1 break-all text-[11px] text-emerald-600 dark:text-emerald-400">
-                      Trusted{hostKeyState.fingerprint ? `: ${hostKeyState.fingerprint}` : ""}. The tunnel is refused if the server's key ever changes.
+                    <p className="mt-1 text-[11px] text-emerald-600 dark:text-emerald-400">
+                      Trusted{hostKeyState.fingerprint ? `: ${hostKeyState.fingerprint}` : ""}. A changed key is refused.
                     </p>
                   ) : (
                     <p className="mt-1 text-[11px] text-amber-600 dark:text-amber-400">
-                      The host key is not trusted yet. Fetch it and check the fingerprint before saving; a connection cannot open without it.
+                      Not trusted yet. Fetch the host key and check its fingerprint before saving.
                     </p>
                   )}
                   {hostKeyState.status === "error" && <p className="mt-1 text-[11px] text-rose-600 dark:text-rose-400">{hostKeyState.message}</p>}
@@ -454,13 +454,13 @@ export default function ConnectionForm({
             )}
           </div>
         </details>}
-        {fileEngine && <p className="text-[12px] text-slate-500">Open an existing file on this computer. SQLite and DuckDB do not use network credentials. DuckDB requires a build with DuckDB support.</p>}
-        {form.engine === "mongodb" && <p className="text-[12px] text-slate-500">Browse collections, find documents and run read-only aggregation pipelines using Extended JSON, with single-document insert/update/delete. Manual-commit transactions need a replica set or mongos — a standalone server rejects them with a clear error. For Atlas, the host is mongodb+srv:// and the cluster name; a new connection also takes the whole URL. Leave the username blank for an unauthenticated local server.</p>}
-        {form.engine === "cockroachdb" && <p className="text-[12px] text-slate-500">CockroachDB is queried through its PostgreSQL wire protocol; SQL, schema browsing and HA nodes all work the same way they do for PostgreSQL.</p>}
-        {form.engine === "redis" && <p className="text-[12px] text-slate-500">Browse keys by pattern (string, hash, list, set, zset, stream). The Database field is a numeric index (0-15). String/hash key writes and delete are supported. Leave the username blank for an unauthenticated server.</p>}
-        {form.engine === "valkey" && <p className="text-[12px] text-slate-500">Valkey speaks the same protocol as Redis, so it works the same way here: browse keys by pattern, the Database field is a numeric index (0-15), string/hash key writes and delete are supported. Leave the username blank for an unauthenticated server.</p>}
-        {form.engine === "cassandra" && <p className="text-[12px] text-slate-500">Runs policy-governed CQL reads, writes, DDL and batches. Add contact points with HA nodes; SSH, TLS, consistency and paging are supported.</p>}
-        {form.engine === "elasticsearch" && <p className="text-[12px] text-slate-500">Searches one index at a time with a JSON query body and supports single-document index/update/delete. Aggregations across indices are not supported yet.</p>}
+        {fileEngine && <p className="text-[12px] text-slate-500">Opens an existing file on this computer.</p>}
+        {form.engine === "mongodb" && <p className="text-[12px] text-slate-500">For Atlas, use mongodb+srv:// and the cluster name as the host. Manual commit needs a replica set.</p>}
+        {form.engine === "cockroachdb" && <p className="text-[12px] text-slate-500">Works like PostgreSQL: SQL, schema browsing and nodes.</p>}
+        {form.engine === "redis" && <p className="text-[12px] text-slate-500">The database is a number from 0 to 15. Leave the username blank if there is no sign-in.</p>}
+        {form.engine === "valkey" && <p className="text-[12px] text-slate-500">The database is a number from 0 to 15. Leave the username blank if there is no sign-in.</p>}
+        {form.engine === "cassandra" && <p className="text-[12px] text-slate-500">Add contact points as nodes. Policies apply to every CQL statement.</p>}
+        {form.engine === "elasticsearch" && <p className="text-[12px] text-slate-500">Searches one index at a time with a JSON body.</p>}
       </form>
     </Modal>
   );

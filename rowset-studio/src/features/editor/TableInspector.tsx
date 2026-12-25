@@ -145,8 +145,8 @@ export default function TableInspector({ engine, schemaName, table, connectionId
         <td className={`${cell} font-mono text-slate-900 dark:text-slate-100`}><span className="inline-flex flex-wrap items-center gap-1.5">{column.name}{column.pk && <Badge tone="warn">PK</Badge>}{column.references && <span title={`References ${column.references}`}><Badge tone="info">FK</Badge></span>}</span></td>
         <td className={`${cell} font-mono`}>{column.dataType}</td>
         <td className={cell}>{column.nullable ? "Yes" : <span className={quiet}>No</span>}</td>
-        <td className={`${cell} max-w-72 whitespace-pre-wrap break-words font-mono`}>{[column.default, column.generated].filter(Boolean).join(" · ") || <span className={quiet}>—</span>}</td>
-        <td className={`${cell} max-w-72 break-words`}>{column.comment || <span className={quiet}>—</span>}</td>
+        <td className={`${cell} max-w-72 truncate font-mono`}>{[column.default, column.generated].filter(Boolean).join(" · ") || <span className={quiet}>—</span>}</td>
+        <td className={`${cell} max-w-72 truncate`}>{column.comment || <span className={quiet}>—</span>}</td>
         {canEdit && <td className={`${cell} whitespace-nowrap text-right`}><RowButton icon="pencil" label={`Rename ${column.name}…`} onClick={() => setEditing({ operation: "rename-column", column: column.name })} /><RowButton icon="close" label={`Drop ${column.name}…`} onClick={() => setEditing({ operation: "drop-column", column: column.name })} /></td>}
       </tr>)}
     </Grid>}
@@ -173,22 +173,22 @@ export default function TableInspector({ engine, schemaName, table, connectionId
       {loading && <p className="text-xs text-slate-500">Loading indexes…</p>}
       {!mongo && !!table.indexes?.length && !creating && <Grid label="Indexes" columns={["Index", "Columns", "Kind", ...(showMethod ? ["Type"] : []), "Details", ...(canManage ? [""] : [])]}>
         {table.indexes.filter(index => `${index.name} ${index.columns?.join(" ") ?? ""} ${index.includedColumns?.join(" ") ?? ""} ${index.filter ?? ""} ${index.method ?? ""}`.toLowerCase().includes(search)).map(index => <tr key={index.name}>
-          <td className={cell}><h3 className="break-all font-mono text-slate-900 dark:text-slate-100">{index.name}</h3></td>
+          <td className={cell}><h3 className="font-mono text-slate-900 dark:text-slate-100">{index.name}</h3></td>
           <td className={`${cell} font-mono`}>({index.columns?.join(", ") || "Key columns not reported"})</td>
           <td className={cell}>{index.primary ? <Badge tone="warn">Primary key</Badge> : index.unique ? <Badge tone="info">Unique</Badge> : <Badge>Index</Badge>}</td>
           {showMethod && <td className={`${cell} font-mono`}>{index.method || <span className={quiet}>—</span>}</td>}
-          <td className={`${cell} max-w-80 break-words font-mono`}>{!!index.includedColumns?.length && <p>INCLUDE ({index.includedColumns.join(", ")})</p>}{index.filter && <p className="whitespace-pre-wrap">WHERE {index.filter}</p>}{!index.includedColumns?.length && !index.filter && <span className={quiet}>—</span>}</td>
+          <td className={`${cell} max-w-80 font-mono`}>{!!index.includedColumns?.length && <p>INCLUDE ({index.includedColumns.join(", ")})</p>}{index.filter && <p>WHERE {index.filter}</p>}{!index.includedColumns?.length && !index.filter && <span className={quiet}>—</span>}</td>
           {canManage && <td className={`${cell} whitespace-nowrap text-right`}>{!index.primary && (engine !== "sqlite" || !index.name.startsWith("sqlite_autoindex_")) && <RowButton icon="close" label="Preview DROP INDEX SQL…" onClick={() => { setCreating(false); setPreview(dropIndexSQL(engine, schemaName, table.name, index.name)); }} />}</td>}
         </tr>)}
       </Grid>}
-      {mongo && mongoIndexStats.statsError && mongoIndexes.length > 0 && <p className="text-xs text-slate-500" title={mongoIndexStats.statsError}>Usage and sizes are not shown: the server refused $indexStats for this user (it needs the indexStats privilege).</p>}
+      {mongo && mongoIndexStats.statsError && mongoIndexes.length > 0 && <p className="text-xs text-slate-500" title={mongoIndexStats.statsError}>Usage and sizes need the indexStats privilege.</p>}
       {mongo && mongoIndexes.filter(index => `${index.name} ${JSON.stringify(index.key)}`.toLowerCase().includes(search)).map(index => <div key={index.name} className={box}>
         <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-mono text-[13px] font-medium">{index.name}</h3><span className="text-xs text-slate-500">{[index.name === "_id_" ? "PRIMARY" : index.unique && "UNIQUE", index.sparse && "SPARSE", index.hidden && "HIDDEN"].filter(Boolean).join(" · ")}</span></div>
         {mongoIndexStats.stats?.[index.name] && <p className="mt-1 text-xs text-slate-500">{indexUsage(mongoIndexStats.stats[index.name])}</p>}
-        <p className="mt-2 whitespace-pre-wrap font-mono text-xs">({Object.entries(index.key).map(([name, value]) => `${JSON.stringify(name)}: ${bsonScalar(value)}`).join(", ")})</p>
+        <p className="mt-2 font-mono text-xs">({Object.entries(index.key).map(([name, value]) => `${JSON.stringify(name)}: ${bsonScalar(value)}`).join(", ")})</p>
         {index.expireAfterSeconds !== undefined && <p className="mt-2 text-xs">TTL: {bsonScalar(index.expireAfterSeconds)} seconds</p>}
-        {index.partialFilterExpression !== undefined && <div className="mt-2 text-xs"><span className="font-medium">Partial filter</span><pre className="mt-1 overflow-x-auto whitespace-pre-wrap break-all">{JSON.stringify(index.partialFilterExpression, null, 2)}</pre></div>}
-        <details className="mt-3 text-xs text-slate-500"><summary className="cursor-pointer">Full index definition</summary><pre className="mt-2 overflow-x-auto whitespace-pre-wrap break-all">{JSON.stringify(index, null, 2)}</pre></details>
+        {index.partialFilterExpression !== undefined && <div className="mt-2 text-xs"><span className="font-medium">Partial filter</span><pre className="mt-1 overflow-x-auto whitespace-pre">{JSON.stringify(index.partialFilterExpression, null, 2)}</pre></div>}
+        <details className="mt-3 text-xs text-slate-500"><summary className="cursor-pointer">Full index definition</summary><pre className="mt-2 overflow-x-auto whitespace-pre">{JSON.stringify(index, null, 2)}</pre></details>
       </div>)}
       {!loading && !error && (mongo ? mongoIndexes.length === 0 : !table.indexes?.length) && !creating && <Empty>No indexes reported. Refresh metadata after changing the table.</Empty>}
       {creating && <div className={`${box} space-y-3`}>

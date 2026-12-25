@@ -4,6 +4,7 @@ import { Icon } from "../../components/Icon";
 import { Input, PageHeader, Panel, Select } from "../../components/ui";
 import EngineLogo from "../../components/EngineLogo";
 import { useConnections } from "../connections/useConnections";
+import { measureText } from "../editor/gridLayout";
 import { useSchema } from "../editor/useEditor";
 import { listDatabases } from "../editor/api";
 import { useQuery } from "@tanstack/react-query";
@@ -37,6 +38,18 @@ const BOX_WIDTH = 230;
 const SHOWN_COLUMNS = 12;
 const GAP_X = 90;
 const GAP_Y = 60;
+
+// SVG text has no ellipsis of its own.
+function fit(text: string, room: number, fontSize: number, weight = 400): string {
+  if (measureText(text, fontSize, weight) <= room) return text;
+  let end = text.length;
+  while (end > 1 && measureText(`${text.slice(0, end)}…`, fontSize, weight) > room) end--;
+  return `${text.slice(0, end)}…`;
+}
+
+const columnName = (column: DiagramColumn) => `${column.pk ? "PK " : column.fk ? "FK " : ""}${column.name}`;
+// The type may take 40% of the line; the name has the rest.
+const typeText = (column: DiagramColumn) => fit(column.type, BOX_WIDTH * 0.4, 10);
 
 // Lays the tables out in columns, most connected first, so related tables sit
 // near each other without a layout library.
@@ -121,7 +134,7 @@ export default function ErDiagramPage() {
       <PageHeader
         icon="table"
         title="Diagram"
-        subtitle="Tables of one database and the foreign keys between them. Drag to move, scroll to zoom."
+        subtitle="Tables and their foreign keys. Drag to move, scroll to zoom."
         actions={
           <button type="button" onClick={() => void refetch()} disabled={isFetching} title="Reload the schema" aria-label="Reload the schema" className="grid h-8 w-8 place-items-center rounded-md border border-slate-200 bg-white text-slate-500 hover:bg-slate-50 disabled:cursor-wait dark:border-slate-800 dark:bg-slate-900">
             <Icon name="refresh" size={14} className={isFetching ? "animate-spin" : ""} />
@@ -191,13 +204,14 @@ export default function ErDiagramPage() {
                   <g key={table.key} transform={`translate(${table.x} ${table.y})`} onClick={() => setSelected((current) => (current === table.key ? "" : table.key))} className="cursor-pointer">
                     <rect width={table.width} height={table.height} rx={6} className={`${related(table.key) ? "fill-white dark:fill-slate-900" : "fill-white/40 dark:fill-slate-900/40"} ${selected === table.key ? "stroke-brand-500" : "stroke-slate-200 dark:stroke-slate-700"}`} strokeWidth={selected === table.key ? 2 : 1} />
                     <rect width={table.width} height={HEADER_HEIGHT} rx={6} className="fill-slate-100 dark:fill-slate-800" />
-                    <text x={10} y={HEADER_HEIGHT - 9} className="fill-slate-800 text-[12px] font-medium dark:fill-slate-100">{table.label}</text>
+                    <text x={10} y={HEADER_HEIGHT - 9} className="fill-slate-800 text-[12px] font-medium dark:fill-slate-100"><title>{table.label}</title>{fit(table.label, table.width - 20, 12, 500)}</text>
                     {table.columns.slice(0, SHOWN_COLUMNS).map((column, index) => (
                       <g key={column.name} transform={`translate(0 ${HEADER_HEIGHT + index * COLUMN_HEIGHT})`}>
                         <text x={10} y={13} className={`text-[11px] ${column.pk ? "fill-amber-600 dark:fill-amber-400" : column.fk ? "fill-sky-600 dark:fill-sky-400" : "fill-slate-600 dark:fill-slate-300"}`}>
-                          {column.pk ? "PK " : column.fk ? "FK " : ""}{column.name}
+                          <title>{columnName(column)}</title>
+                          {fit(columnName(column), table.width - 28 - measureText(typeText(column), 10), 11)}
                         </text>
-                        <text x={table.width - 10} y={13} textAnchor="end" className="fill-slate-400 text-[10px]">{column.type}</text>
+                        <text x={table.width - 10} y={13} textAnchor="end" className="fill-slate-400 text-[10px]"><title>{column.type}</title>{typeText(column)}</text>
                       </g>
                     ))}
                     {table.columns.length > SHOWN_COLUMNS && (

@@ -1,7 +1,7 @@
 import { dateText, digitGroups } from "./cellFormat";
 import { cellPreview } from "./cellText";
 
-const mark = "rounded-sm bg-slate-100 px-1 text-[0.85em] italic text-slate-400 dark:bg-slate-800 dark:text-slate-500";
+const mark = "rounded-sm border border-slate-300/70 bg-white px-1 text-[0.85em] italic text-slate-400 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-400";
 
 /** One value of a result, as the grid shows it. */
 export default function CellValue({ value, type, grouped = false }: { value: unknown; type?: string; grouped?: boolean }) {

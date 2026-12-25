@@ -110,7 +110,7 @@ export default function MultiRunPanel({ state, onStop }: { state: MultiRunState;
           <ResultsGrid result={merged} />
         ) : shown && (shown.status === "error" || shown.status === "cancelled") && shown.error ? (
           <div className="space-y-2 p-3 text-[12.5px]">
-            <p className={`whitespace-pre-wrap ${shown.status === "error" ? "text-rose-700 dark:text-rose-300" : "text-amber-700 dark:text-amber-300"}`}>
+            <p className={`overflow-x-auto whitespace-pre ${shown.status === "error" ? "text-rose-700 dark:text-rose-300" : "text-amber-700 dark:text-amber-300"}`}>
               {shown.target.name}{shown.target.database ? ` (${shown.target.database})` : ""}: {shown.error}
             </p>
             {shown.failedStatement && <SqlCode sql={shown.failedStatement} className="rounded-md border border-slate-200 bg-slate-50 p-2.5 dark:border-slate-800 dark:bg-slate-900" />}

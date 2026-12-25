@@ -96,7 +96,7 @@ export default function ChartView({ result: raw, engine, source, filtered, onSpl
   const [config, setConfig] = useState<ChartConfig>(() => (stored && reconcileConfig(stored.config, result)) || suggestChart(result));
   const dialect = chartDialect(engine);
   const canAggregate = !!(source?.sql && source.run && dialect);
-  const eligibility = useMemo(() => (filtered ? { reason: "The grid filters apply to the loaded rows only; clear them to chart the full result." } : canAggregate ? aggregateQuery(source!.sql!, engine, config, config.x ? kinds[result.columns.indexOf(config.x)] : null, "none") : { reason: "This result has no statement to aggregate in the database." }), [filtered, canAggregate, source, engine, config, kinds, result.columns]);
+  const eligibility = useMemo(() => (filtered ? { reason: "Clear the grid filters to chart the full result." } : canAggregate ? aggregateQuery(source!.sql!, engine, config, config.x ? kinds[result.columns.indexOf(config.x)] : null, "none") : { reason: "This result has no statement to aggregate in the database." }), [filtered, canAggregate, source, engine, config, kinds, result.columns]);
   const eligible = !("reason" in eligibility);
   // A result the row limit cut short charts wrong on its loaded rows alone,
   // so it charts the full result when it can, unless the user chose otherwise.

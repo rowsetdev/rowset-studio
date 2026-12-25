@@ -294,6 +294,8 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/scheduled-queries/{id}/run", s.authenticated(http.HandlerFunc(s.runScheduledNow)))
 	mux.Handle("GET /api/scheduled-queries/{id}/runs", s.authenticated(http.HandlerFunc(s.listScheduledRuns)))
 	mux.Handle("GET /api/scheduled-queries/{id}/runs/{run_id}/file", s.authenticated(http.HandlerFunc(s.scheduledRunFile)))
+	mux.Handle("GET /api/grid-settings", s.authenticated(http.HandlerFunc(s.gridSettings)))
+	mux.Handle("PUT /api/grid-settings", s.authenticated(http.HandlerFunc(s.saveGridSettings)))
 	mux.Handle("GET /api/slack/settings", s.authenticated(http.HandlerFunc(s.slackSettings)))
 	mux.Handle("PUT /api/slack/settings", s.authenticated(http.HandlerFunc(s.saveSlackSettings)))
 	mux.Handle("POST /api/slack/test", s.authenticated(http.HandlerFunc(s.testSlack)))

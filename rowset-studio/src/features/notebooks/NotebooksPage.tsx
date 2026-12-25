@@ -40,7 +40,7 @@ export default function NotebooksPage() {
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-3">
-      <PageHeader icon="notebook" title="Notebooks" subtitle="Notes and SQL kept together. SQL cells open in the editor as a new tab; they never run from here." actions={
+      <PageHeader icon="notebook" title="Notebooks" subtitle="Notes and SQL together. SQL cells open in the editor." actions={
         <button type="button" onClick={() => void create()} disabled={creating} className="inline-flex h-8 items-center gap-1.5 rounded-md bg-brand-600 px-3 text-[12px] font-medium text-white hover:bg-brand-500 disabled:opacity-50">
           <Icon name="plus" size={13} />New notebook
         </button>
@@ -54,7 +54,7 @@ export default function NotebooksPage() {
           <ul className="min-h-0 flex-1 overflow-y-auto p-1">
             {list.isLoading && <li className="p-3 text-[12px] text-slate-500">Loading…</li>}
             {list.isError && <li className="p-3 text-[12px] text-rose-600">Notebooks unavailable. <button className="underline" onClick={() => void list.refetch()}>Retry</button></li>}
-            {!list.isLoading && !notebooks.length && <li className="p-3 text-[12px] text-slate-500">No notebooks yet. Create one, or use Save in the editor.</li>}
+            {!list.isLoading && !notebooks.length && <li className="p-3 text-[12px] text-slate-500">No notebooks yet.</li>}
             {visible.map((item) => (
               <li key={item.id}>
                 <button type="button" onClick={() => setParams({ id: item.id })} className={`block w-full rounded px-2.5 py-2 text-left ${item.id === activeId ? "bg-slate-100 dark:bg-slate-800" : "hover:bg-slate-50 dark:hover:bg-slate-900"}`}>

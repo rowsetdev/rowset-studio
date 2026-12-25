@@ -68,8 +68,8 @@ export default function SchemaEditor({ connectionId, database, schemaName = "", 
       </fieldset>)}
       {create && <button className="text-xs text-brand-600 underline" disabled={columns.length >= 100} onClick={() => setColumns(current => [...current, freshColumn()])}>Add another column</button>}
     </div>}
-    {destructive && <p className="mt-4 text-xs text-amber-700 dark:text-amber-400">This script removes {operation === "drop-table" ? "the table and its data" : "the column and its values"}. Existing database policies apply when you run it.</p>}
-    {(adding || destructive) && <p className="mt-3 text-xs text-slate-500">Existing rows, constraints and dependent objects may require additional changes. Review the script before running.</p>}
+    {destructive && <p className="mt-4 text-xs text-amber-700 dark:text-amber-400">This script removes {operation === "drop-table" ? "the table and its data" : "the column and its values"}. Policies apply.</p>}
+    {(adding || destructive) && <p className="mt-3 text-xs text-slate-500">Existing rows and dependent objects may need more changes. Review before running.</p>}
     {error && <p role="alert" className="mt-3 text-xs text-rose-600">{error}</p>}
     {ready && <SqlCode sql={sql} className="mt-4 max-h-64 overflow-auto rounded-md bg-slate-50 p-3 dark:bg-slate-900" />}
     <div className="mt-4 flex justify-end gap-2"><Button disabled={!ready} onClick={() => { action({ connectionId, database, sql }); onClose(); onOpened?.(); }}>{loading ? "Preparing…" : "Open script in editor"}</Button></div>

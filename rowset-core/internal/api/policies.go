@@ -19,15 +19,15 @@ type policyDefinition struct {
 }
 
 var policyCatalog = []policyDefinition{
-	{"deny_select_without_where", "Block table SELECT statements without a WHERE clause", "medium", "Blocks unbounded reads from physical tables. Constant queries such as SELECT 1 remain available.", false, false},
+	{"deny_select_without_where", "Block table SELECT statements without a WHERE clause", "medium", "Queries without a table, such as SELECT 1, still run.", false, false},
 	{"deny_delete_without_where", "Block DELETE statements without a WHERE clause", "critical", "Blocks DELETEs with no effective WHERE clause.", false, true},
 	{"deny_update_without_where", "Block UPDATE statements without a WHERE clause", "critical", "Blocks UPDATEs with no effective WHERE clause.", false, true},
 	{"deny_drop", "Block DROP statements", "critical", "Blocks DROP on any object.", false, true},
 	{"deny_truncate", "Block TRUNCATE statements", "high", "Blocks full-table TRUNCATE operations.", false, true},
-	{"limit_rows", "Limit how many rows a result returns", "low", "Rowset stops reading after this many rows and cancels the rest; your statement is never changed. New workspaces cap results at 10,000 rows.", true, true},
-	{"query_timeout_seconds", "Stop queries after a fixed number of seconds", "medium", "Applies the shortest of this policy, the saved connection timeout and the server stream timeout.", true, false},
-	{"deny_multi_statement", "Block running several SQL statements at once", "high", "Blocks a script of several statements. With it off, a script is read as one statement carrying the riskiest thing in it, so a DROP or a DELETE without a WHERE buried in a script is still refused by the rules above. A shared installation starts with this on; a personal workspace starts with it off so maintenance scripts run.", false, false},
-	{"deny_unclassified", "Block SQL statements the parser cannot classify", "high", "Fails closed on syntax Rowset has not learned yet. A shared installation starts with this on; a personal workspace starts with it off and marks such statements in the result instead, so they can be reported and recognised in a later release.", false, false},
+	{"limit_rows", "Limit how many rows a result returns", "low", "Stops reading after this many rows; your statement is not changed.", true, true},
+	{"query_timeout_seconds", "Stop queries after a fixed number of seconds", "medium", "The shortest of this, the connection and the server timeout applies.", true, false},
+	{"deny_multi_statement", "Block running several SQL statements at once", "high", "When off, the rules above still apply to every statement of a script.", false, false},
+	{"deny_unclassified", "Block SQL statements the parser cannot classify", "high", "When off, such a statement runs and its result says so.", false, false},
 }
 
 func policyKnown(key string) (policyDefinition, bool) {

@@ -39,6 +39,24 @@
     box-sizing: border-box;
   }
 
+  /* Text never wraps: one line, and an ellipsis with the full text on hover
+     (lib/truncatedTitle.ts) where it does not fit. Text that has line breaks
+     of its own (SQL, errors, notes) keeps them and scrolls sideways. */
+  html {
+    white-space: nowrap;
+  }
+
+  textarea {
+    white-space: pre;
+    overflow-x: auto;
+  }
+
+  :where(p, h1, h2, h3, h4, dt, dd, legend, summary) {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
   ::selection {
     background: rgb(188 88 54 / 0.22);
   }

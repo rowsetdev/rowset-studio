@@ -20,6 +20,7 @@ try {
       let json;
       if (path === "/api/auth/refresh") json = { accessToken: "fixture", user: { user_id: "test", org_id: "test", role: "admin" } };
       else if (path === "/api/meta/instance") json = { mode: "personal", desktop: false, engineCapabilities: {} };
+      else if (path === "/api/grid-settings") json = { saved: false, density: "default", digitGroups: false };
       else if (path === "/api/connections") json = { connections: [{ id: "sqlserver", name: "SQL Server fixture", engine: "sqlserver", host: "127.0.0.1", port: 1433, database: "fixture", environment: "dev", nodes: [] }] };
       else if (path === "/api/workspace") json = route.request().method() === "PUT" ? { revision: route.request().postDataJSON().revision + 1 } : { revision: 1, document };
       else if (path.endsWith("/databases")) json = { databases: ["fixture"] };

@@ -24,6 +24,7 @@ try {
       let json;
       if (path === "/api/auth/refresh") json = { accessToken: "fixture", user: { user_id: "test", org_id: "test", role: "admin" } };
       else if (path === "/api/meta/instance") json = { mode: "personal", desktop: false, engineCapabilities: {} };
+      else if (path === "/api/grid-settings") json = { saved: false, density: "default", digitGroups: false };
       else if (path === "/api/connections") json = { connections: ["source", "target"].map(id => ({ id, name: id, engine: "sqlite", database: "fixture", environment: "dev", nodes: [] })) };
       else if (path.endsWith("/databases")) json = { databases: ["fixture"] };
       else if (path.endsWith("/schema")) json = { schemas: [{ name: "main", tables: ["alpha", "beta"].map(name => ({ name, columns })) }] };

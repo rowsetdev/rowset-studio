@@ -43,7 +43,7 @@ export default function ActivityPage() {
       <PageHeader
         icon="activity"
         title="Activity"
-        subtitle={view === "backups" ? "Rows saved before your UPDATE and DELETE statements (latest 100). Only you can see them." : "Statements you ran from Rowset Studio, newest first (latest 200). Only you can see your activity."}
+        subtitle={view === "backups" ? "Rows saved before your UPDATE and DELETE statements (latest 100)." : "Statements you ran, newest first (latest 200). Only you see them."}
         actions={
           <button type="button" onClick={() => void history.refetch()} disabled={history.isFetching} title="Refresh" aria-label="Refresh activity" className="grid h-8 w-8 place-items-center rounded-md border border-slate-200 bg-white text-slate-500 hover:bg-slate-50 hover:text-slate-800 disabled:cursor-wait dark:border-slate-800 dark:bg-slate-900 dark:hover:bg-slate-800">
             <Icon name="refresh" size={14} className={history.isFetching ? "animate-spin" : ""} />
@@ -90,7 +90,7 @@ export default function ActivityPage() {
         ) : history.isError ? (
           <p className="p-6 text-sm text-rose-600">Activity is unavailable. <button className="underline" onClick={() => void history.refetch()}>Retry</button></p>
         ) : rows.length === 0 ? (
-          <p className="p-6 text-sm text-slate-500">{history.data?.length ? "No statements match these filters." : "No activity in this period yet. Statements you run in the SQL editor appear here."}</p>
+          <p className="p-6 text-sm text-slate-500">{history.data?.length ? "No statements match these filters." : "No statements in this period yet."}</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="min-w-full text-left text-[13px]">

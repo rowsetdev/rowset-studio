@@ -140,7 +140,7 @@ export default function DataComparePage() {
     : "", [draft, result]);
 
   return <div className="flex h-full min-h-0 flex-col gap-3">
-    <PageHeader icon="table" title="Data comparison" subtitle="Compare the rows of two tables. Source is what the data should be; differences describe what the target holds instead." actions={<><Button onClick={() => void refresh()} disabled={left.isFetching || right.isFetching || !source.connection && !target.connection}>Refresh</Button><Button onClick={() => void compare()} disabled={!ready || running}>{running ? "Reading…" : "Compare"}</Button></>} />
+    <PageHeader icon="table" title="Data comparison" subtitle="Compare two tables. Source is how the data should be." actions={<><Button onClick={() => void refresh()} disabled={left.isFetching || right.isFetching || !source.connection && !target.connection}>Refresh</Button><Button onClick={() => void compare()} disabled={!ready || running}>{running ? "Reading…" : "Compare"}</Button></>} />
     <div className="grid gap-3 lg:grid-cols-2">
       <EndpointPicker label="Source" value={source} onChange={(v) => changeEndpoint("source", v)} schemas={left.data?.schemas ?? []} />
       <EndpointPicker label="Target" value={target} onChange={(v) => changeEndpoint("target", v)} schemas={right.data?.schemas ?? []} />
@@ -163,8 +163,8 @@ export default function DataComparePage() {
         <span className="text-[12px] text-slate-500">{shared.length} column{shared.length === 1 ? "" : "s"} in both tables</span>
         <button className="ml-auto text-[12px] text-slate-500 hover:text-brand-600" onClick={() => { resetComparison(); setSource(target); setTarget(source); setKeyNames([]); }}>Swap source and target</button>
       </Panel>
-      {!key.length && <p className="text-[12px] text-amber-600">These tables have no primary key in common. Choose a column to match rows on; rows cannot be compared by position.</p>}
-      {sourceEngine !== targetEngine && !!targetEngine && <p className="text-[12px] text-amber-600">Different engines: values are compared as each one reports them, so a number or a date formatted differently reads as a change.</p>}
+      {!key.length && <p className="text-[12px] text-amber-600">No shared primary key. Choose a column to match rows on.</p>}
+      {sourceEngine !== targetEngine && !!targetEngine && <p className="text-[12px] text-amber-600">Different engines: a number or date written differently shows as a change.</p>}
 
       {result && <>
         <Panel className="flex flex-wrap items-center gap-3 p-2.5">
@@ -173,12 +173,12 @@ export default function DataComparePage() {
           <Input className="max-w-xs" aria-label="Filter differences" placeholder="Filter by key…" value={filter} onChange={(event) => setFilter(event.target.value)} />
           <Button className="ml-auto" disabled={!result.differences.length} onClick={() => setDraft(!draft)}>{draft ? "Show differences" : "Sync draft"}</Button>
         </Panel>
-        {result.truncated && <p className="text-[12px] text-amber-600">This comparison is partial: the {result.limit.toLocaleString()}-row limit or a stricter policy stopped a read. A row reported as missing may simply be past the limit.</p>}
-        {result.duplicateKeys > 0 && <p className="text-[12px] text-amber-600">{result.duplicateKeys} row{result.duplicateKeys === 1 ? "" : "s"} repeated the key being matched on, and only the first of each was compared. Choose a key that is unique to compare the rest.</p>}
+        {result.truncated && <p className="text-[12px] text-amber-600">This comparison is partial: the {result.limit.toLocaleString()}-row limit or a policy stopped a read.</p>}
+        {result.duplicateKeys > 0 && <p className="text-[12px] text-amber-600">{result.duplicateKeys} row{result.duplicateKeys === 1 ? "" : "s"} repeated the key; only the first of each was compared.</p>}
 
         {draft ? <Panel className="flex min-h-0 flex-1 flex-col">
           <div className="flex items-center gap-3 border-b border-slate-200 p-3 dark:border-slate-800">
-            <span className="flex-1 text-[12px] text-slate-500">Inserts and updates are written out; deletes are left commented, because a row missing from the source is as often one it has not received yet.</span>
+            <span className="flex-1 text-[12px] text-slate-500">Inserts and updates are written out; deletes are commented out.</span>
             <Button onClick={() => navigate("/editor", { state: { openSql: sql, connectionId: result.target.connection, database: result.target.database, title: "Data sync" } })}>Open in editor</Button>
             <button className="text-[12px] text-slate-500" onClick={() => { void navigator.clipboard.writeText(sql).then(() => setNotice("Copied sync draft."), () => setNotice("Clipboard unavailable. Open the draft in the editor to copy it.")); }}>Copy</button>
           </div>
@@ -192,7 +192,7 @@ export default function DataComparePage() {
                 {d.status === "change" && <span className="text-[11px] text-slate-400">{d.columns.length} column{d.columns.length === 1 ? "" : "s"}</span>}
               </button>
             </li>)}</ul>
-            {visible.length > 2000 && <p className="p-4 text-[12px] text-slate-500">Showing the first 2,000 of {visible.length.toLocaleString()}. Filter by key to reach the rest, or take the sync draft, which covers all of them.</p>}
+            {visible.length > 2000 && <p className="p-4 text-[12px] text-slate-500">Showing the first 2,000 of {visible.length.toLocaleString()}. Filter to reach the rest.</p>}
             {!visible.length && <p className="p-4 text-[12px] text-slate-500">No matching differences.</p>}
           </Panel>
           {current && <RowDetail difference={current} columns={result.columns} />}
@@ -211,13 +211,13 @@ function EndpointPicker({ label, value, onChange, schemas }: { label: string; va
     <div className="grid gap-2 sm:grid-cols-4">
       <Field label="Connection">
         <Select value={value.connection} onChange={(event) => onChange({ connection: event.target.value, database: connections.find((c) => c.id === event.target.value)?.database ?? "", schema: "", table: "" })}>
-          <option value="">Choose connection</option>
+          <option value="">Choose…</option>
           {connections.filter((c) => !unsupportedEngines.has(c.engine as string)).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
         </Select>
       </Field>
       <Field label="Database">
         <Select disabled={!value.connection} value={value.database} onChange={(event) => onChange({ ...value, database: event.target.value, schema: "", table: "" })}>
-          {[...new Set([value.database, ...databases])].map((d) => <option key={d} value={d}>{d || "Default database"}</option>)}
+          {[...new Set([value.database, ...databases])].map((d) => <option key={d} value={d}>{d || "Default"}</option>)}
         </Select>
       </Field>
       <Field label="Schema">
@@ -227,7 +227,7 @@ function EndpointPicker({ label, value, onChange, schemas }: { label: string; va
       </Field>
       <Field label="Table">
         <Select disabled={!schema?.tables.length} value={value.table} onChange={(event) => onChange({ ...value, table: event.target.value })}>
-          <option value="">Choose table</option>
+          <option value="">Choose…</option>
           {(schema?.tables ?? []).map((t) => <option key={t.name} value={t.name}>{t.name}</option>)}
         </Select>
       </Field>
@@ -257,8 +257,8 @@ function RowDetail({ difference: d, columns }: { difference: RowDifference; colu
             const changed = d.columns.includes(index);
             return <tr key={name} className={changed ? "bg-amber-50/70 dark:bg-amber-500/10" : ""}>
               <td className="px-3 py-1.5 font-medium text-slate-600 dark:text-slate-300">{name}</td>
-              <td className="px-3 py-1.5 font-mono break-all">{d.source ? cellDisplay(d.source[index]) : <span className="text-slate-400">—</span>}</td>
-              <td className="px-3 py-1.5 font-mono break-all">{d.target ? cellDisplay(d.target[index]) : <span className="text-slate-400">—</span>}</td>
+              <td className="max-w-80 truncate px-3 py-1.5 font-mono">{d.source ? cellDisplay(d.source[index]) : <span className="text-slate-400">—</span>}</td>
+              <td className="max-w-80 truncate px-3 py-1.5 font-mono">{d.target ? cellDisplay(d.target[index]) : <span className="text-slate-400">—</span>}</td>
             </tr>;
           })}
         </tbody>

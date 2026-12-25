@@ -8,12 +8,12 @@ const vendor = import.meta.env.VITE_ROWSET_VENDOR ?? "";
 const personalCopy: SignInCopy = {
   subtitle: "Sign in with your Rowset account.",
   headline: "Your databases. Your workspace.",
-  body: "Connect to your databases, save useful queries and work with policies you control.",
+  body: "Connect, save queries and set your own policies.",
   footnote: "Encrypted credentials · Local history · Personal policies",
   capabilities: [
-    { icon: "sql", label: "Your SQL workspace", note: "Browse schemas, run queries and manage transactions." },
-    { icon: "shield", label: "Your policies", note: "Use default protections and create your own rules." },
-    { icon: "lock", label: "Local storage", note: "Encrypted credentials and query history on your computer." },
+    { icon: "sql", label: "Your SQL workspace", note: "Schemas, queries and transactions." },
+    { icon: "shield", label: "Your policies", note: "Default protections and your own rules." },
+    { icon: "lock", label: "Local storage", note: "Encrypted, on your computer." },
   ],
 };
 function useSignIn() {
@@ -31,9 +31,9 @@ export default function Login() {
   // The desktop app signs in through its launcher, never with a password.
   if (desktop || !SignInForm) {
     return (
-      <AuthShell title="Open Rowset Studio" subtitle="This session ended. Open Rowset Studio again to continue where you left off.">
+      <AuthShell title="Open Rowset Studio" subtitle="This session ended. Open Rowset Studio again.">
         <ul className="space-y-2 text-[13px] leading-5 text-slate-600 dark:text-slate-300">
-          <li>macOS: click <b>Rowset</b> in the menu bar, then <b>Open Rowset</b>, or open Rowset Studio from Applications.</li>
+          <li>macOS: menu bar <b>Rowset</b>, then <b>Open Rowset</b>.</li>
           <li>Windows: open <b>Rowset Studio</b> from the Start menu.</li>
           <li>From a terminal, run <code>rowset open</code>.</li>
         </ul>

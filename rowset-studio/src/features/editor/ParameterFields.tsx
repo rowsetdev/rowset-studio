@@ -4,7 +4,7 @@ export default function QueryParameters({ names, values, onChange }: { names: st
   if (!names.length) return null;
   const field = "h-7 rounded border border-slate-200 bg-white px-2 text-xs dark:border-slate-700 dark:bg-slate-900";
   return <div className="max-h-40 shrink-0 space-y-1 overflow-auto border-b border-slate-200 px-3 py-2 dark:border-slate-800">
-    <p className="text-[11px] text-slate-500">Parameters · {"{{name}}"} inserts a typed value · values stay in this session; executed queries appear in history</p>
+    <p className="text-[11px] text-slate-500">Parameters · {"{{name}}"} inserts a typed value, kept for this session</p>
     {names.map(name => {
       const parameter = Object.hasOwn(values, name) ? values[name] : undefined;
       const update = (patch: Partial<QueryParameter>) => onChange({ ...values, [name]: { ...(parameter ?? { type: "text", value: "" }), ...patch } });

@@ -4,6 +4,7 @@
 import type { ReactNode, SVGProps } from "react";
 
 export type IconName =
+  | "gear"
   | "chevron-right"
   | "chevron-down"
   | "chevron-left"
@@ -232,6 +233,12 @@ const paths: Record<IconName, ReactNode> = {
   ),
   text: <path d="M3 4h10M3 8h10M3 12h6" />,
   braces: <path d="M6 2.5c-1.5 0-2 .8-2 2v2c0 .8-.4 1.5-1.5 1.5.9 0 1.5.7 1.5 1.5v2c0 1.2.5 2 2 2M10 2.5c1.5 0 2 .8 2 2v2c0 .8.4 1.5 1.5 1.5-.9 0-1.5.7-1.5 1.5v2c0 1.2-.5 2-2 2" />,
+  gear: (
+    <>
+      <circle cx="8" cy="8" r="2" />
+      <path d="M6.9 1.8h2.2l.4 1.8 1.2.7 1.8-.6 1.1 1.9-1.4 1.3v1.4l1.4 1.3-1.1 1.9-1.8-.6-1.2.7-.4 1.8H6.9l-.4-1.8-1.2-.7-1.8.6-1.1-1.9 1.4-1.3V6.9L2.4 5.6l1.1-1.9 1.8.6 1.2-.7z" />
+    </>
+  ),
   filter: <path d="M2.5 3.5h11l-4.2 5V13l-2.6-1.3V8.5z" />,
   check: <path d="M3 8.5l3 3 7-7" />,
   pencil: <path d="M11.5 2.5l2 2L5 13l-2.5.5L3 11z" />,

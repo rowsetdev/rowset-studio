@@ -7,6 +7,7 @@ import QuitButton from "./QuitButton";
 import { useAuth } from "../lib/auth";
 import { InstanceBoundary, useInstance, useShared } from "../lib/instance";
 import { extensions, type NavGroup } from "../app/extensions";
+import { loadGridSettings } from "../stores/gridSettings";
 import CommandPalette from "./CommandPalette";
 
 // Below this width the navigation starts collapsed: pages need the room.
@@ -32,6 +33,8 @@ export default function ProtectedLayout() {
     media.addEventListener("change", change);
     return () => media.removeEventListener("change", change);
   }, []);
+  const signedIn = Boolean(token);
+  useEffect(() => { if (signedIn) void loadGridSettings(); }, [signedIn]);
   useEffect(() => setSidebarOverride(null), [editing, narrow]);
   const sidebarCollapsed = sidebarOverride ?? (editing || narrow || sidebarSaved);
 

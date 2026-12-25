@@ -483,14 +483,16 @@ or `--format csv`.
 
 The result grid shows NULL as a badge and an empty text as *empty*, puts numbers
 on the right, shows booleans as ✓ and ✗, and gives dates one form. Hover a date
-for its time zone and how long ago it was. The **10 000** button sets the digits
-of numbers with five or more digits in groups of three, except in key columns.
+for its time zone and how long ago it was. **View** in the
+result toolbar holds the grid settings: the row density (Compact, Default or
+Roomy) and the thousand separator, which sets numbers of five or more digits in
+groups of three, except in key columns. Rowset stores them in its local database
+per user, so another browser shows the same grid.
 Click a JSON value to open it as a tree. Only the display changes: copying cells,
 the Copy menu and exports use the stored value.
 
-The Explorer starts with a **Connections** section. Click a connection to use it
-in the current tab; **+** and the ⋯ menu add, edit and duplicate connections
-over the editor. **Manage** opens the full Connections page.
+In the Explorer, **+** adds a connection, and the ⋯ menu of a connection edits,
+duplicates or deletes it, over the editor. The Connections page lists them all.
 
 The result grid's Copy menu copies the rows shown (with its filters and
 sort) as TSV, which pastes into Excel, Numbers or Google Sheets as cells, as

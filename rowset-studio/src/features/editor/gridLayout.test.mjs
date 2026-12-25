@@ -1,57 +1,69 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { autoColumnWidths, densities, formatXml, gridWindow, gutterWidth, isXmlColumn, maxColumnWidth, maxOnlyColumnWidth, maxScrollHeight, minColumnWidth, measureText } from './gridLayout.ts';
+import { autoColumnWidths, cellWidth, densities, formatXml, gridWindow, gutterWidth, isXmlColumn, maxColumnWidth, maxOnlyColumnWidth, maxScrollHeight, minColumnWidth, widestCells } from './gridLayout.ts';
+
+// Characters of different widths, as in a real font.
+const font = (text, size, weight = 400) => [...text].reduce((total, character) => total + size * (/[WM]/.test(character) ? 1 : /[0-9kB]/.test(character) ? 0.65 : 0.5) * (weight === 500 ? 1.05 : 1), 0);
+const layout = (columns, rows, types = [], density = 'compact', marks = []) =>
+  autoColumnWidths(columns, widestCells(rows, columns.map(() => 0), (value, index) => cellWidth(value, types[index], density, false, font)), types, density, marks, font);
 
 test('a column is only as wide as what it holds', () => {
-  const columns = ['id', 'session_id', 'login_name'];
-  const rows = [[1, 220, 'NT AUTHORITY\\NETWORK SERVICE'], [2, 1096, 'app_event']];
-  const widths = autoColumnWidths(columns, rows, ['INT', 'SMALLINT', 'NVARCHAR']);
-  // Narrow data gets a narrow column; the old grid gave every one of these 120px.
-  assert.ok(widths[0] < 80, `id column ${widths[0]}`);
-  assert.ok(widths[1] < 100, `session_id column ${widths[1]}`);
-  assert.ok(widths[2] > widths[1], 'a long value gets more room than a short one');
-  for (const width of widths) {
-    assert.ok(width >= minColumnWidth && width <= maxColumnWidth, `width ${width} out of range`);
+  const [id, session, login] = layout(['id', 'session_id', 'login_name'], [[1, 220, 'NT AUTHORITY\\NETWORK SERVICE'], [2, 1096, 'app_event']]);
+  assert.ok(id < 80, `id column ${id}`);
+  assert.ok(session < 100, `session_id column ${session}`);
+  assert.ok(login > session, 'a long value gets more room than a short one');
+  for (const width of [id, session, login]) assert.ok(width >= minColumnWidth && width <= maxColumnWidth, `width ${width} out of range`);
+});
+
+test('no value that fits is cut, whatever its characters or its row', () => {
+  // "Database sizes": 7590 kB was cut while 7633 kB was not.
+  const sizes = ['7633 kB', '7862 kB', '7590 kB', '7670 kB'];
+  const wide = Array.from({ length: 9000 }, (_, index) => [index === 7311 ? 'WWMMWWMMWW' : 'iiiiiiiiii', 1]);
+  for (const density of ['compact', 'default', 'roomy']) {
+    const { fontSize, padding } = densities[density];
+    const [size] = layout(['s', 'x'], sizes.map(value => [value, 1]), [], density);
+    for (const value of sizes) assert.ok(size >= font(value, fontSize) + padding + 1, `${density} ${value}: ${size}`);
+    assert.ok(layout(['s', 'x'], wide, [], density)[0] >= font('WWMMWWMMWW', fontSize) + padding + 1, `${density}: one wide value in row 7,312`);
   }
 });
 
 test('one very long value cannot push the other columns off screen', () => {
-  const [width] = autoColumnWidths(['x', 'id'], [['y'.repeat(100000), 1]]);
-  assert.equal(width, maxColumnWidth);
+  assert.equal(layout(['x', 'id'], [['y'.repeat(100000), 1]])[0], maxColumnWidth);
   // Alone, it has no other column to push away.
-  assert.equal(autoColumnWidths(['x'], [['y'.repeat(100000)]])[0], maxOnlyColumnWidth);
+  assert.equal(layout(['x'], [['y'.repeat(100000)]])[0], maxOnlyColumnWidth);
 });
 
-test('a value that only grows at the end still fits', () => {
-  const rows = Array.from({ length: 10000 }, (_, index) => ['p' + 10 ** Math.floor(index / 1000), 1]);
-  const [width] = autoColumnWidths(['n', 'id'], rows);
-  assert.ok(width > 'p1000000000'.length * 6, `width ${width}`);
+test('rows that stream in are measured once and never narrow a column', () => {
+  const rows = [['a long first value'], ['b']];
+  let calls = 0;
+  const width = value => { calls++; return value.length; };
+  const widest = widestCells(rows, [0], width);
+  rows.push(['c'], ['an even longer value here']);
+  assert.deepEqual(widestCells(rows, widest, width, 2), ['an even longer value here'.length]);
+  assert.equal(calls, 4);
 });
 
-test('a column with no rows is still wide enough for its name', () => {
-  const [short, long] = autoColumnWidths(['id', 'a_rather_long_column_name'], []);
-  assert.ok(long > short);
-  assert.ok(short >= minColumnWidth);
-});
-
-test('the header leaves room for the type and the key marks', () => {
-  const [plain, typed] = autoColumnWidths(['id', 'id'], [[1, 1]], ['', 'timestamp with time zone']);
-  assert.ok(typed > plain);
-  const [, marked] = autoColumnWidths(['a', 'customer_id'], [[1, 1]], ['', ''], 'dense', [0, 2]);
-  assert.ok(marked > autoColumnWidths(['a', 'customer_id'], [[1, 1]])[1]);
-  assert.ok(densities.compact.rowHeight < densities.comfortable.rowHeight);
+test('every density gives the whole header line its room', () => {
+  for (const density of ['compact', 'default', 'roomy']) {
+    const [name, key] = layout(['name', 'id'], [['Ada', 1]], ['text', 'integer'], density, [0, 1]);
+    const { fontSize, padding } = densities[density];
+    assert.ok(name >= font('name', fontSize, 500) + font('text', 9.5) + padding + 1 + 12 + 11, `${density} name ${name}`);
+    assert.ok(key >= font('id', fontSize, 500) + font('integer', 9.5) + 27 + padding + 1 + 12 + 11, `${density} id ${key}`);
+  }
+  // A long name is not cut at the width long values are.
+  assert.ok(layout(['n'.repeat(60), 'id'], [])[0] > maxColumnWidth);
 });
 
 test('the row-number gutter grows with the number of rows', () => {
-  assert.ok(gutterWidth(9, 'dense') < 40);
-  assert.ok(gutterWidth(1_000_000, 'dense') > gutterWidth(1000, 'dense'));
+  assert.ok(gutterWidth(9, 'compact') < 40);
+  assert.ok(gutterWidth(1_000_000, 'compact') > gutterWidth(1000, 'compact'));
 });
 
-test('NULL and objects are measured, not crashed on', () => {
-  assert.equal(measureText(null), 4);
-  assert.equal(measureText(undefined), 4);
-  assert.equal(measureText({ a: 1 }), '{"a":1}'.length);
-  assert.doesNotThrow(() => autoColumnWidths(['a', 'b'], [[null, { x: 1 }]]));
+test('NULL, empty text and objects are measured as they are shown', () => {
+  assert.ok(cellWidth(null, undefined, 'compact', false, font) > font('NULL', 11));
+  assert.ok(cellWidth('', undefined, 'compact', false, font) > font('empty', 11));
+  assert.ok(cellWidth({ a: 1 }, undefined, 'compact', false, font) > font('{"a":1}', 11));
+  assert.ok(cellWidth(1234567, 'INT', 'compact', true, font) > cellWidth(1234567, 'INT', 'compact', false, font));
 });
 
 test('XML is recognised by its column type or by its text', () => {

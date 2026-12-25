@@ -1,7 +1,7 @@
 {
   "name": "rowset-studio",
   "private": true,
-  "version": "0.1.21",
+  "version": "0.1.22",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -11,6 +11,7 @@
     "test:e2e:data-compare": "node e2e/data-compare.mjs",
     "test:e2e:script-results": "node e2e/script-results.mjs",
     "test:e2e:plan-sqlserver": "node e2e/plan-sqlserver.mjs",
+    "test:e2e:no-wrap": "node e2e/no-wrap.mjs",
     "test:e2e:idle": "node e2e/idle.mjs",
     "test:e2e:charts": "node e2e/charts.mjs",
     "test:e2e:postgres": "node e2e/postgres.mjs",

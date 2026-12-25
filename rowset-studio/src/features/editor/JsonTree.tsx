@@ -15,7 +15,7 @@ function JsonNode({ name, value, depth }: { name?: string; value: unknown; depth
   const [shown, setShown] = useState(childStep);
   const label = name !== undefined && <span className="mr-1.5 text-sky-700 dark:text-sky-300">{name}<span className="text-slate-400">:</span></span>;
   if (value === null || typeof value !== "object" || value instanceof ExactNumber) {
-    return <div role="treeitem" className="whitespace-pre-wrap break-words pl-4">{label}<JsonScalar value={value} /></div>;
+    return <div role="treeitem" className="whitespace-pre pl-4">{label}<JsonScalar value={value} /></div>;
   }
   const list = Array.isArray(value);
   const keys = list ? null : Object.keys(value);

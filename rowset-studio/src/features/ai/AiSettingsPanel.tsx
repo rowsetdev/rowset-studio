@@ -50,8 +50,7 @@ export default function AiSettingsPanel() {
     <Panel className="p-4">
       <h2 className="text-[14px] font-semibold text-slate-900 dark:text-slate-100">SQL assistant</h2>
       <p className="mt-1 text-[12px] text-slate-500 dark:text-slate-400">
-        Writes a statement from your schema, explains or rewrites the one in the editor, suggests an index, and explains a statement that failed.
-        Table and column names, their types and indexes are sent as context; the contents of your tables never are.
+        Writes, explains and fixes SQL. It never sees the rows of your tables.
       </p>
       <form onSubmit={submit} className="mt-4 grid gap-3">
         <Field label="Assistant">
@@ -82,12 +81,9 @@ export default function AiSettingsPanel() {
           </>
         )}
         {chosen !== "none" && (
-          <label className="flex items-start gap-2 text-[12px] text-slate-600 dark:text-slate-300">
-            <input type="checkbox" checked={sharing} onChange={(event) => { setTouched(true); setShareSchema(event.target.checked); }} className="mt-0.5" />
-            <span>
-              Send the open database's table names, column types and indexes with each question. Without this the assistant only sees what you type,
-              so it cannot know your tables.
-            </span>
+          <label className="flex items-center gap-2 text-[12px] text-slate-600 dark:text-slate-300">
+            <input type="checkbox" checked={sharing} onChange={(event) => { setTouched(true); setShareSchema(event.target.checked); }} />
+            <span className="truncate" title="Without this the assistant only sees what you type, so it cannot know your tables.">Send table names, column types and indexes with each question</span>
           </label>
         )}
         {save.isError && <ErrorText>{save.error instanceof Error ? save.error.message : "The assistant could not be saved."}</ErrorText>}

@@ -21,7 +21,7 @@ export default function MarkdownView({ source }: { source: string }) {
   const blocks = parseMarkdown(source);
   if (!blocks.length) return <p className="text-[13px] text-slate-400">Empty note</p>;
   return (
-    <div className="space-y-2 text-[13px] leading-6 text-slate-700 dark:text-slate-200">
+    <div className="space-y-2 overflow-x-auto text-[13px] leading-6 [&_p]:overflow-visible text-slate-700 dark:text-slate-200">
       {blocks.map((block, index) => {
         switch (block.type) {
           case "heading": {

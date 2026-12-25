@@ -9,11 +9,12 @@ import { useInstance } from "../../lib/instance";
 import { useActiveExtensions } from "../../app/extensions";
 import { Connection } from "./api";
 import ConnectionForm from "./ConnectionForm";
+import DeleteConnection from "./DeleteConnection";
 import { connectionAddress } from "./connectionURL";
 import { mongoQuery } from "../editor/mongoQuery";
 import { redisQuery } from "../editor/RedisQueryBar";
 import { elasticsearchQuery } from "../editor/ElasticsearchQueryBar";
-import { useConnections, useCreateDataset, useDeleteConnection, useTestConnection } from "./useConnections";
+import { useConnections, useCreateDataset, useTestConnection } from "./useConnections";
 
 function defaultOpenSql(engine: string): string {
   if (engine === "mongodb") return mongoQuery();
@@ -93,7 +94,7 @@ export default function ConnectionsPage() {
         )}
 
         {rows.length > 0 && (
-          <table className="w-full text-left text-[13px]">
+          <table className="w-full min-w-[720px] text-left text-[13px]">
             <thead className="border-b border-slate-200 bg-slate-50 text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-900/50">
               <tr>
                 <th className="px-3 py-2.5 font-medium">Name</th>
@@ -147,8 +148,7 @@ function DatasetDialog({ onClose, onOpen }: { onClose: () => void; onOpen: (conn
         if (file && name.trim() && !create.isPending) create.mutate({ file, name: name.trim() }, { onSuccess: onOpen });
       }}>
         <p className="text-[13px] leading-5 text-slate-600 dark:text-slate-400">
-          Query a file with SQL, without a database server. Rowset copies it into a local DuckDB table named <code className="font-mono text-slate-900 dark:text-slate-100">data</code> and
-          adds it to your connections. The file itself is not changed and nothing leaves this computer.
+          Copied into a local DuckDB table named <code className="font-mono text-slate-900 dark:text-slate-100">data</code>. Nothing leaves this computer.
         </p>
         <label
           onDragOver={(event) => { event.preventDefault(); setOver(true); }}
@@ -157,7 +157,7 @@ function DatasetDialog({ onClose, onOpen }: { onClose: () => void; onOpen: (conn
           className={`flex min-h-32 cursor-pointer flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed p-4 text-center transition focus-within:border-brand-500 focus-within:ring-2 focus-within:ring-brand-500/20 ${over ? "border-brand-500 bg-brand-500/5" : "border-slate-300 hover:border-slate-400 hover:bg-slate-50 dark:border-slate-700 dark:hover:border-slate-600 dark:hover:bg-slate-900"}`}
         >
           <Icon name={file ? "table" : "upload"} size={20} className="text-slate-400" />
-          <span className="max-w-full break-all text-[13px] font-medium text-slate-800 dark:text-slate-100">{file ? file.name : "Drop a file here, or click to choose one"}</span>
+          <span className="max-w-full truncate text-[13px] font-medium text-slate-800 dark:text-slate-100">{file ? file.name : "Drop a file here, or click to choose one"}</span>
           <span className="text-[12px] text-slate-500 dark:text-slate-400">{file ? `${fileSize(file.size)} · click to choose another` : "CSV, JSON, NDJSON or Parquet, up to 256 MB"}</span>
           <input type="file" aria-label="File to analyze" accept=".csv,.json,.jsonl,.ndjson,.parquet" className="sr-only" disabled={create.isPending} onChange={(event) => choose(event.target.files?.[0])} />
         </label>
@@ -190,7 +190,6 @@ function ConnectionRow({
 }) {
   const navigate = useNavigate();
   const test = useTestConnection();
-  const del = useDeleteConnection();
   const [editing, setEditing] = useState(false);
   const [duplicating, setDuplicating] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -202,16 +201,16 @@ function ConnectionRow({
 
   return (
     <tr className="text-slate-700 hover:bg-slate-50 dark:text-slate-300 dark:hover:bg-slate-900/70">
-      <td className="px-3 py-2.5">
+      <td className="w-1/2 max-w-0 px-3 py-2.5">
         <div className="flex items-center gap-1.5">
-          <span className="font-medium text-slate-900 dark:text-slate-100">{conn.name}</span>
+          <span className="truncate font-medium text-slate-900 dark:text-slate-100">{conn.name}</span>
           {conn.readOnly && (
             <span title="Read-only: writes are blocked" className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded bg-slate-100 px-1 py-0.5 text-[10px] font-medium text-slate-500 dark:bg-slate-800 dark:text-slate-400">
               <Icon name="lock" size={10} /> Read-only
             </span>
           )}
         </div>
-        <div className="font-mono text-[11px] text-slate-400">{conn.alias || conn.name}</div>
+        <div className="truncate font-mono text-[11px] text-slate-400">{conn.alias || conn.name}</div>
       </td>
       <td className="px-3 py-2.5">
         <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-slate-600 dark:text-slate-400">
@@ -219,7 +218,7 @@ function ConnectionRow({
           {engineLabel(conn.engine)}
         </span>
       </td>
-      <td className="min-w-40 break-all px-3 py-2.5 font-mono text-[12px] text-slate-500 dark:text-slate-400">
+      <td className="w-1/2 max-w-0 truncate px-3 py-2.5 font-mono text-[12px] text-slate-500 dark:text-slate-400">
         {Address ? <Address connection={conn} isAdmin={isAdmin} /> : <span>{connectionAddress(conn)}</span>}
       </td>
       <td className="px-3 py-2.5">
@@ -235,21 +234,13 @@ function ConnectionRow({
               <RowAction icon="check" label="Test" onClick={() => test.mutate(conn.id)} disabled={test.isPending} />
               <RowAction icon="pencil" label="Edit" onClick={() => setEditing(true)} />
               <RowAction icon="copy" label="Duplicate" onClick={() => setDuplicating(true)} />
-              <RowAction icon="close" label="Delete" danger onClick={() => setDeleting(true)} disabled={del.isPending} />
+              <RowAction icon="close" label="Delete" danger onClick={() => setDeleting(true)} />
             </>
           )}
         </div>
         {editing && <ConnectionForm connection={conn} onClose={() => setEditing(false)} />}
         {duplicating && <ConnectionForm connection={conn} duplicate onClose={() => setDuplicating(false)} />}
-        {deleting && <Modal title="Delete connection" onClose={() => setDeleting(false)} footer={<>
-          <SecondaryButton onClick={() => setDeleting(false)}>Cancel</SecondaryButton>
-          <Button className="!bg-rose-600 hover:!bg-rose-700" disabled={del.isPending} onClick={() => del.mutate(conn.id, { onSuccess: () => setDeleting(false) })}>{del.isPending ? "Deleting…" : "Delete connection"}</Button>
-        </>}>
-          <p className="text-[13px] leading-5 text-slate-600 dark:text-slate-300">
-            Remove <strong className="break-all text-slate-900 dark:text-slate-100">{conn.name}</strong> and its saved credentials from Rowset? The database itself is not touched.
-          </p>
-          {del.error && <p role="alert" className="mt-2 text-[13px] text-rose-600 dark:text-rose-400">{del.error.message}</p>}
-        </Modal>}
+        {deleting && <DeleteConnection connection={conn} onClose={() => setDeleting(false)} />}
       </td>
     </tr>
   );

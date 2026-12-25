@@ -1,4 +1,4 @@
-/* global process, setTimeout, console, fetch, document, navigator, getComputedStyle, getSelection, DataTransfer, ClipboardEvent */
+/* global process, setTimeout, console, fetch, document, navigator, getComputedStyle, getSelection, localStorage, DataTransfer, ClipboardEvent */
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -96,6 +96,43 @@ try {
   await headers.filter({ hasText: "customer_id" }).getByText("FK", { exact: true }).waitFor();
   assert.equal((await headers.nth(1).innerText()).replace(/\s+/g, " ").trim(), "PK id bigint");
   assert.equal(await headers.nth(2).getByTestId("column-type").innerText(), "integer");
+  // One line, never cut, and a closed table in every density.
+  const settings = page.getByRole("dialog", { name: "Grid settings" });
+  const setView = async change => {
+    await page.getByRole("button", { name: "View", exact: true }).click();
+    const stored = page.waitForResponse(response => response.url().endsWith("/api/grid-settings") && response.request().method() === "PUT");
+    await change(settings);
+    assert.ok((await stored).ok());
+    await page.keyboard.press("Escape");
+    await settings.waitFor({ state: "hidden" });
+  };
+  const setDensity = label => setView(panel => panel.getByRole("button", { name: label, exact: true }).click());
+  const setSeparator = on => setView(panel => panel.getByLabel("Thousand separator").setChecked(on));
+  await run("SELECT id, name, 'Istanbul'::text AS city, name AS \"WWWWMMMM_wide\" FROM grid_customer ORDER BY id;");
+  await page.locator("thead").getByText("city", { exact: true }).waitFor();
+  for (const label of ["Compact", "Default", "Roomy"]) {
+    await setDensity(label);
+    const cut = await page.locator('thead [data-testid="column-name"], thead [data-testid="column-type"]').evaluateAll(items => items.filter(item => item.scrollWidth > item.clientWidth).map(item => item.textContent));
+    assert.deepEqual(cut, [], `${label}: headers are cut`);
+    const lines = await headers.nth(2).evaluate(th => new Set([...th.querySelectorAll("[data-testid]")].map(item => Math.round((item.getBoundingClientRect().top + item.getBoundingClientRect().bottom) / 4))).size);
+    assert.equal(lines, 1, `${label}: the header is one line`);
+    assert.equal(await page.locator("table").first().evaluate(table => getComputedStyle(table).borderBottomWidth), "1px");
+    if (process.env.HEADER_SHOT) await page.screenshot({ path: process.env.HEADER_SHOT.replace(".png", `-${label}.png`) });
+  }
+  // No value that fits is cut: "7590 kB" was, a few pixels short.
+  const cutCells = () => page.locator("tbody td[data-cell]").evaluateAll(cells => cells.filter(cell => {
+    const text = document.createRange(), style = getComputedStyle(cell), edge = cell.getBoundingClientRect();
+    text.selectNodeContents(cell);
+    return text.getBoundingClientRect().right > edge.right - parseFloat(style.paddingRight) + 0.5;
+  }).map(cell => cell.textContent));
+  await run("SELECT pg_size_pretty(b) AS s, c, d, n, e, t FROM (VALUES (7816192::bigint, 'WWWWMMMM', date '2026-12-26', 88888888, NULL::text, now()), (8050688, 'iiiiiiii', NULL, 11111111, '', now()), (7772160, 'QQQQGGGG', NULL, 40404040, 'x', now()), (7854080, 'Çağrı Öztürk 🚀', NULL, 1, '@@@@%%%%', now())) v(b, c, d, n, e, t);");
+  await page.getByText("7590 kB", { exact: true }).waitFor();
+  for (const label of ["Compact", "Default", "Roomy"]) {
+    await setDensity(label);
+    assert.deepEqual(await cutCells(), [], `${label}: values are cut`);
+  }
+  await run("SELECT * FROM grid_order ORDER BY id;");
+  await headers.filter({ hasText: "customer_id" }).waitFor();
   const box = await page.locator("table").first().boundingBox();
   assert.ok(box.width < 700, `the columns stretched to ${box.width}px`);
   const gutterColor = await page.locator("tbody td").first().evaluate(cell => getComputedStyle(cell).backgroundColor);
@@ -121,7 +158,14 @@ try {
   assert.ok((await longCell.innerText()).length < 400, "a long cell lays out only its start");
   await page.mouse.wheel(0, -5000);
   await page.locator("tbody tr").first().getByText("note 1", { exact: true }).waitFor();
-  if (process.env.GRID_SHOT) await page.screenshot({ path: process.env.GRID_SHOT });
+  if (process.env.GRID_SHOT) {
+    await page.locator("tbody tr").nth(3).hover();
+    await page.screenshot({ path: process.env.GRID_SHOT });
+    await page.evaluate(() => document.documentElement.classList.add("dark"));
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: process.env.GRID_SHOT.replace(".png", "-dark.png") });
+    await page.evaluate(() => document.documentElement.classList.remove("dark"));
+  }
   await page.locator("tbody tr").first().getByRole("button", { name: "8", exact: true }).click();
   await page.locator(".monaco-editor .view-lines").filter({ hasText: "grid_customer" }).waitFor();
   await page.getByText("Grace", { exact: true }).waitFor();
@@ -138,7 +182,7 @@ try {
   await cell(5).getByRole("img", { name: "false" }).waitFor();
   assert.match(await cell(6).innerText(), /^2020-01-0\d \d\d:\d\d:05[+-]\d\d:\d\d$/);
   assert.match(await cell(6).getAttribute("title"), /Time zone UTC.*years ago/);
-  await page.getByRole("button", { name: "Group digits" }).click();
+  await setSeparator(true);
   await cell(3).getByTestId("grouped-number").waitFor();
   assert.equal(await cell(3).innerText(), "1234567.50", "the gaps are not characters");
   const copied = (first, last) => page.evaluate(([first, last]) => {
@@ -164,7 +208,25 @@ try {
   assert.match(await cellDialog.getByLabel("Value").inputValue(), /12345678901234567890/);
   await page.keyboard.press("Escape");
   await cellDialog.waitFor({ state: "hidden" });
-  await page.getByRole("button", { name: "Group digits" }).click();
+  await setSeparator(false);
+
+  // The View settings live in Rowset's store: a browser that forgot
+  // everything shows them again.
+  await setDensity("Compact");
+  await setSeparator(true);
+  await page.evaluate(() => { for (const key of Object.keys(localStorage)) if (key.startsWith("rowset.editor.grid")) localStorage.removeItem(key); });
+  await page.reload();
+  await page.getByTitle("New query tab").waitFor();
+  await run("SELECT 1234567 AS stored_view;");
+  await cell(1).getByTestId("grouped-number").waitFor();
+  await page.getByRole("button", { name: "View", exact: true }).click();
+  assert.equal(await settings.getByRole("button", { name: "Compact" }).getAttribute("aria-pressed"), "true");
+  assert.ok(await settings.getByLabel("Thousand separator").isChecked());
+  for (const scheme of process.env.VIEW_SHOT ? ["light", "dark"] : []) {
+    await page.evaluate(dark => document.documentElement.classList.toggle("dark", dark), scheme === "dark");
+    await page.screenshot({ path: process.env.VIEW_SHOT.replace(".png", `-${scheme}.png`) });
+  }
+  await page.keyboard.press("Escape");
 
   await run("SELECT pg_sleep(10);");
   await page.getByRole("button", { name: "Stop", exact: true }).click({ force: true });

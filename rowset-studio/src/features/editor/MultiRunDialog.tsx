@@ -84,8 +84,7 @@ export default function MultiRunDialog({
       <div className="space-y-3 text-[13px]">
         <p className="text-slate-600 dark:text-slate-300">
           {statements.length === 1 ? "One statement" : `${statements.length} statements`} from {source === "selection" ? "the selection" : "the editor"}
-          {changes ? `, ${changing} of them changing data or schema.` : ", reading only."} Each connection runs them in order in auto-commit and stops at its
-          first error; policies, row backups and history apply to each one as usual. Rowset runs them, so this page stays usable meanwhile.
+          {changes ? `, ${changing} of them changing data or schema.` : ", reading only."} Each connection stops at its first error.
         </p>
 
         <div className="flex items-center gap-2">

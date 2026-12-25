@@ -37,7 +37,7 @@ export default function PlanPanel({ plan }: { plan?: PlanState }) {
     return (
       <div className="p-6 text-center text-[13px] text-slate-500 dark:text-slate-400">
         <p className="font-medium text-slate-700 dark:text-slate-200">No plan yet</p>
-        <p className="mt-1">Explain shows how the database will run the statement under the cursor, without running it.</p>
+        <p className="mt-1">Explain shows how the database would run a statement.</p>
       </div>
     );
   }

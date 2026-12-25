@@ -458,7 +458,7 @@ function EditorWorkspace({ snapshot, initial }: { snapshot: WorkspaceSnapshot; i
 
   async function closeTab(id: string) {
     if (tabs.length === 1 || transactionOperations.current.has(id) || closingTabs.current.has(id)) return;
-    if ((transactions.current[id] || controllers.current[id] || multiControllers.current[id] || scripts.current[id]) && !window.confirm("This tab has an active query or transaction. Cancel and roll back before closing?")) return;
+    if ((transactions.current[id] || controllers.current[id] || multiControllers.current[id] || scripts.current[id]) && !window.confirm("Stop the query and roll back before closing this tab?")) return;
     closingTabs.current.add(id);
     scripts.current[id] = false;
     controllers.current[id]?.abort();
@@ -1002,7 +1002,7 @@ function EditorWorkspace({ snapshot, initial }: { snapshot: WorkspaceSnapshot; i
         {(persistence.error || persistence.storageError) && (
           <div role="alert" className="flex flex-wrap items-center gap-3 bg-amber-50 px-3 py-1 text-xs text-amber-800 dark:bg-amber-950 dark:text-amber-200">
             {persistence.error && <span>{persistence.error}</span>}
-            {persistence.storageError && <span>Local recovery storage unavailable. Export drafts before closing.</span>}
+            {persistence.storageError && <span>Drafts cannot be kept here. Export them before closing.</span>}
             {persistence.error && <button className="underline" onClick={persistence.retry}>Retry save</button>}
             <button className="underline" onClick={() => exportWorkspace(workspace)}>Export workspace</button>
           </div>
@@ -1024,10 +1024,10 @@ function EditorWorkspace({ snapshot, initial }: { snapshot: WorkspaceSnapshot; i
         />
 
         {leaveBlocker.state === "blocked" && (
-          <Modal title="Leave the SQL editor?" onClose={() => leaveBlocker.reset?.()}>
-            {runningTabs > 0 && <p className="text-[13px] text-slate-600 dark:text-slate-300">{runningTabs === 1 ? "A query is" : `${runningTabs} queries are`} still running. Leaving stops {runningTabs === 1 ? "it" : "them"}; a write that already reached the database may still be applied.</p>}
-            {openTransactions > 0 && <p className="mt-2 text-[13px] text-slate-600 dark:text-slate-300">{openTransactions === 1 ? "A tab has" : `${openTransactions} tabs have`} an open transaction. Leaving rolls back changes that were not committed.</p>}
-            {runningTabs === 0 && openTransactions === 0 && <p className="text-[13px] text-slate-600 dark:text-slate-300">Go back to the previous page? Your tabs are saved and will be here when you return.</p>}
+          <Modal title="Leave the SQL editor?" size="lg" onClose={() => leaveBlocker.reset?.()}>
+            {runningTabs > 0 && <p className="text-[13px] text-slate-600 dark:text-slate-300">{runningTabs === 1 ? "A query is" : `${runningTabs} queries are`} still running. Leaving stops {runningTabs === 1 ? "it" : "them"}.</p>}
+            {openTransactions > 0 && <p className="mt-2 text-[13px] text-slate-600 dark:text-slate-300">{openTransactions === 1 ? "A tab has" : `${openTransactions} tabs have`} an open transaction. Leaving rolls it back.</p>}
+            {runningTabs === 0 && openTransactions === 0 && <p className="text-[13px] text-slate-600 dark:text-slate-300">Your tabs are saved and will be here when you return.</p>}
             <div className="mt-4 flex justify-end gap-2">
               <button type="button" onClick={() => leaveBlocker.proceed?.()} className="h-8 rounded-md px-3 text-[13px] text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800">{leaveByBack.current ? "Go back" : "Leave"}</button>
               <Button onClick={() => leaveBlocker.reset?.()}>Stay in the editor</Button>
@@ -1035,9 +1035,9 @@ function EditorWorkspace({ snapshot, initial }: { snapshot: WorkspaceSnapshot; i
           </Modal>
         )}
         {backupPrompt && backupPrompt.tabId === activeTabId && (
-          <Modal title="Run without a backup?" onClose={() => setBackupPrompt(null)}>
+          <Modal title="Run without a backup?" size="lg" onClose={() => setBackupPrompt(null)}>
             <p className="text-[13px] text-slate-600 dark:text-slate-300">{backupPrompt.reason} The statement has not run.</p>
-            <p className="mt-2 text-[13px] text-slate-600 dark:text-slate-300">If you run it anyway, the rows it changes cannot be restored from Row backups.</p>
+            <p className="mt-2 text-[13px] text-slate-600 dark:text-slate-300">If you run it anyway, its rows cannot be restored.</p>
             <div className="mt-4 flex justify-end gap-2">
               <button type="button" onClick={() => setBackupPrompt(null)} className="h-8 rounded-md px-3 text-[13px] text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800">Cancel</button>
               <Button onClick={() => { const prompt = backupPrompt; setBackupPrompt(null); void execute(prompt.sql, false, true); }}>Run without backup</Button>
@@ -1058,7 +1058,7 @@ function EditorWorkspace({ snapshot, initial }: { snapshot: WorkspaceSnapshot; i
           onExplain={(analyze) => void onExplain(analyze)}
           onSchedule={activeConnection && !["mongodb", "redis", "valkey", "cassandra", "elasticsearch"].includes(activeConnection.engine) && !parameterList.length ? () => navigate("/schedules", { state: { newSchedule: { sql: statementUnderCursor(), connectionId: activeConnectionId, database: selectedDb } } }) : undefined}
           onStop={() => {
-            if (transactions.current[activeTabId] && !window.confirm("Stopping a statement inside a transaction ends the transaction and discards its uncommitted changes. Stop anyway?")) return;
+            if (transactions.current[activeTabId] && !window.confirm("Stop the statement and roll back its transaction?")) return;
             scripts.current[activeTabId] = false; controllers.current[activeTabId]?.abort();
           }}
           manualCommit={Boolean(manualCommitTabs[activeTabId])}
@@ -1595,7 +1595,7 @@ function StatusBar({ run, onExportAllRows, filteredCount }: { run: TabRunState; 
 function EmptyState({ title, text }: { title: string; text: string }) {
   return (
     <div className="grid min-h-64 place-items-center px-6 py-12">
-      <div className="max-w-md text-center">
+      <div className="min-w-0 max-w-full text-center">
         <div className="text-sm font-medium text-slate-900 dark:text-slate-100">{title}</div>
         <div className="mt-2 text-sm leading-6 text-slate-500 dark:text-slate-400">{text}</div>
       </div>
@@ -1610,7 +1610,7 @@ function MessagePanel({ message, error, onAskAssistant }: { message: string; err
         <div className="flex items-start gap-2 text-rose-600 dark:text-rose-400">
           <Icon name="alert" size={14} className="mt-1" />
           <div className="min-w-0">
-            <span className="whitespace-pre-wrap">{error}</span>
+            <div className="overflow-x-auto whitespace-pre">{error}</div>
             {/* The assistant can explain this one and correct the statement,
                 and the error is the moment that is worth offering. */}
             {onAskAssistant && (

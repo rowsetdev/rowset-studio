@@ -17,11 +17,13 @@ export interface ApiErrorBody {
 }
 
 export class ApiError extends Error {
-  constructor(
-    public status: number,
-    public body: ApiErrorBody,
-  ) {
+  status: number;
+  body: ApiErrorBody;
+
+  constructor(status: number, body: ApiErrorBody) {
     super(body.message);
+    this.status = status;
+    this.body = body;
     this.name = "ApiError";
   }
 }
@@ -33,7 +35,7 @@ let transport: ApiTransport | undefined;
 export function setApiTransport(value?: ApiTransport) {
   transport = value;
 }
-const API_BASE = (import.meta.env.VITE_ROWSET_API_BASE ?? "").replace(/\/+$/, "");
+const API_BASE = (import.meta.env?.VITE_ROWSET_API_BASE ?? "").replace(/\/+$/, "");
 
 export function setAuthToken(token: string | null) {
   authToken = token;

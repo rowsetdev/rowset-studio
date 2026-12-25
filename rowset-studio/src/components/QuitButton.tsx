@@ -42,7 +42,7 @@ export default function QuitButton({ collapsed }: { collapsed: boolean }) {
         <Modal title="Shutdown Rowset?" onClose={() => !busy && setConfirming(false)}>
           <div className="space-y-4">
             <p className="text-[13px] leading-5 text-slate-600 dark:text-slate-300">
-              Running queries stop and open transactions are rolled back. Committed changes remain saved.
+              Running queries stop and open transactions roll back.
             </p>
             {error && <p role="alert" className="text-[12px] text-rose-600 dark:text-rose-400">{error}</p>}
             <div className="flex justify-end gap-2">
@@ -66,7 +66,7 @@ export default function QuitButton({ collapsed }: { collapsed: boolean }) {
           <div className="max-w-sm space-y-2">
             <Icon name="power" size={28} className="mx-auto text-slate-400" />
             <p className="text-[15px] font-semibold text-slate-900 dark:text-slate-100">Rowset Studio is shut down</p>
-            <p className="text-[13px] text-slate-500 dark:text-slate-400">You can close this tab. Start Rowset Studio again from the applications menu or with <code>rowset</code>.</p>
+            <p className="text-[13px] text-slate-500 dark:text-slate-400">Close this tab, or start again with <code>rowset open</code>.</p>
           </div>
         </div>
       )}

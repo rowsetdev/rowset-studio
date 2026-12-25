@@ -39,13 +39,13 @@
 .ef .finding .ft strong { display: block; font-weight: 600; color: var(--text); }
 .ef .finding .ft span { color: var(--text2); }
 .ef .finding .nid { font-family: var(--fm); font-size: .68rem; color: var(--muted); margin-left: auto; white-space: nowrap; }
-.ef .finding-sql { font-family: var(--fm); font-size: .72rem; white-space: pre-wrap; word-break: break-word; background: var(--bg); border: 1px solid var(--border); border-radius: var(--r-sm); padding: .5rem .6rem; margin: .5rem 0 .4rem; color: var(--text); overflow-x: auto; }
+.ef .finding-sql { font-family: var(--fm); font-size: .72rem; white-space: pre; background: var(--bg); border: 1px solid var(--border); border-radius: var(--r-sm); padding: .5rem .6rem; margin: .5rem 0 .4rem; color: var(--text); overflow-x: auto; }
 .ef .copy-sql { font-size: .72rem; font-weight: 500; padding: .25rem .6rem; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--bg); color: var(--text2); cursor: pointer; }
 
 .ef .stmt-head { display: flex; align-items: baseline; gap: .75rem; flex-wrap: wrap; margin-bottom: .5rem; }
 .ef .stmt-head h3 { font-size: .9rem; font-weight: 600; }
 .ef .stmt-head .cost { font-family: var(--fm); font-size: .72rem; color: var(--muted); }
-.ef .stmt-sql { font-family: var(--fm); font-size: .72rem; color: var(--text2); background: var(--bg2); border: 1px solid var(--border); border-radius: var(--r); padding: .6rem .8rem; white-space: pre-wrap; word-break: break-word; max-height: 110px; overflow: auto; margin-bottom: .8rem; }
+.ef .stmt-sql { font-family: var(--fm); font-size: .72rem; color: var(--text2); background: var(--bg2); border: 1px solid var(--border); border-radius: var(--r); padding: .6rem .8rem; white-space: pre; max-height: 110px; overflow: auto; margin-bottom: .8rem; }
 
 .ef .plan-wrap { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: .8rem; }
 @media (max-width: 900px) { .ef .plan-wrap { grid-template-columns: 1fr; } }
@@ -88,10 +88,10 @@
 .ef .props .sub { font-family: var(--fm); font-size: .62rem; color: var(--muted); margin-bottom: .6rem; }
 .ef .prow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .45rem; padding: .25rem 0; border-bottom: 1px solid var(--bg3); font-size: .7rem; }
 .ef .prow .k { color: var(--muted); }
-.ef .prow .v { font-family: var(--fm); text-align: right; color: var(--text); word-break: break-word; }
+.ef .prow .v { font-family: var(--fm); text-align: right; color: var(--text); overflow: hidden; text-overflow: ellipsis; }
 .ef .prow .v.bad { color: var(--crit-tx); font-weight: 600; }
 .ef .prow .v.good { color: var(--tag-green); }
 .ef .pgroup { font-family: var(--fm); font-size: .58rem; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: .7rem 0 .15rem; }
-.ef .pcode { font-family: var(--fm); font-size: .62rem; color: var(--text2); background: var(--bg2); border: 1px solid var(--border); border-radius: var(--r-sm); padding: .35rem .45rem; white-space: pre-wrap; word-break: break-word; margin-top: .25rem; }
+.ef .pcode { font-family: var(--fm); font-size: .62rem; color: var(--text2); background: var(--bg2); border: 1px solid var(--border); border-radius: var(--r-sm); padding: .35rem .45rem; white-space: pre; margin-top: .25rem; }
 .ef .props .placeholder { color: var(--muted); font-size: .75rem; text-align: center; padding: 1.5rem 0; }
 .ef .legend { display: flex; gap: 1rem; flex-wrap: wrap; font-size: .7rem; color: var(--muted); margin-top: .7rem; font-family: var(--fm); }

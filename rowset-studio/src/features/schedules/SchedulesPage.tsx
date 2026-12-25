@@ -122,7 +122,7 @@ export default function SchedulesPage() {
       <PageHeader
         icon="clock"
         title="Schedules"
-        subtitle="Run a SELECT at set times and save each result as a file. Schedules run while Rowset Studio is running, even with the browser closed."
+        subtitle="Run a SELECT at set times and save each result as a file, while Rowset is running."
         actions={
           <button type="button" disabled={!defaults.data || schedulableConnections.length === 0} onClick={() => { setSelectedId(null); setDraft(emptyDraft(defaults.data?.outputDir ?? "", schedulableConnections[0]?.id ?? "")); }} className="inline-flex h-8 items-center gap-1.5 rounded-md bg-brand-600 px-3 text-[12px] font-medium text-white hover:bg-brand-500 disabled:opacity-50">
             <Icon name="plus" size={13} />New schedule
@@ -134,7 +134,7 @@ export default function SchedulesPage() {
           <ul className="min-h-0 flex-1 overflow-y-auto p-1">
             {list.isLoading && <li className="p-3 text-[12px] text-slate-500">Loading…</li>}
             {list.isError && <li className="p-3 text-[12px] text-rose-600">Schedules unavailable.</li>}
-            {!list.isLoading && !schedules.length && <li className="p-3 text-[12px] text-slate-500">No schedules yet. Create one, or use “Schedule this query” in the SQL editor.</li>}
+            {!list.isLoading && !schedules.length && <li className="p-3 text-[12px] text-slate-500">No schedules yet.</li>}
             {schedules.map((item) => (
               <li key={item.id}>
                 <button type="button" onClick={() => setSelectedId(item.id)} className={`block w-full rounded px-2.5 py-2 text-left ${item.id === selectedId ? "bg-slate-100 dark:bg-slate-800" : "hover:bg-slate-50 dark:hover:bg-slate-900"}`}>
@@ -165,7 +165,7 @@ export default function SchedulesPage() {
                 </div>
                 <Field label="Database (optional)"><Input value={draft.database} onChange={(e) => patch({ database: e.target.value })} placeholder="The connection's default database" /></Field>
                 <Field label="SELECT statement">
-                  <Textarea className="min-h-[140px] font-mono text-[12px]" value={draft.sql} onChange={(e) => patch({ sql: e.target.value })} placeholder="SELECT order_date, SUM(total) FROM orders WHERE order_date >= CURRENT_DATE - 5 GROUP BY order_date" required />
+                  <Textarea className="min-h-[140px] font-mono text-[12px]" value={draft.sql} onChange={(e) => patch({ sql: e.target.value })} placeholder="SELECT order_date, SUM(total) FROM orders GROUP BY order_date" required />
                 </Field>
 
                 <div className="grid gap-3 md:grid-cols-3">
@@ -203,7 +203,7 @@ export default function SchedulesPage() {
 
                 <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_140px]">
                   {defaults.data?.serverFolder
-                    ? <p className="text-[12px] text-slate-500 dark:text-slate-400">Results are kept on the server; download them from the runs below.</p>
+                    ? <p className="text-[12px] text-slate-500 dark:text-slate-400">Download the results from the runs below.</p>
                     : <Field label="Save results in folder"><Input value={draft.outputDir} onChange={(e) => patch({ outputDir: e.target.value })} className="font-mono text-[12px]" required /></Field>}
                   <Field label="Format">
                     <Select value={draft.format} onChange={(e) => patch({ format: e.target.value as "csv" | "json" })}>
@@ -212,7 +212,7 @@ export default function SchedulesPage() {
                     </Select>
                   </Field>
                 </div>
-                <p className="-mt-1 text-[11px] text-slate-500">Each run writes a new file named after the schedule and the run time, e.g. <code>daily-sales-report_2026-09-12_100000.{draft.format}</code>.</p>
+                <p className="-mt-1 text-[11px] text-slate-500">Each run writes a file such as <code>daily-sales-report_2026-09-12_100000.{draft.format}</code>.</p>
 
                 <div className="grid gap-3 md:grid-cols-2">
                   <Field label="If Rowset Studio was closed at run time">
