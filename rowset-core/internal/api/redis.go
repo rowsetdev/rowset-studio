@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -28,39 +29,24 @@ func (s *Server) redisScan(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "BAD_REQUEST", "limit must be between 1 and 1000")
 		return
 	}
-	database := input.Database
-	if database == "" {
-		database = connection.Database
-	}
+	database := cmp.Or(input.Database, connection.Database)
 	pattern := input.Pattern
 	if strings.TrimSpace(pattern) == "" {
 		pattern = "*"
 	}
 	info := nosqlStatement(sqlguard.Select, database, pattern, pattern != "*")
 	raw, _ := json.Marshal(input)
-	limit, timeout, allowed := s.nosqlReadGuard(w, r, connection, info, string(raw))
-	if !allowed {
+	target, ctx, cancel, run := s.nosqlRead(w, r, connection, database, info, string(raw), &input.Limit, 10*time.Minute)
+	if !run {
 		return
 	}
-	if limit > 0 && limit < input.Limit {
-		input.Limit = limit
-	}
-	target, err := s.engineConnection(r, connection, database)
-	if err != nil {
-		writeError(w, 502, "EXEC_ERROR", err.Error())
-		return
-	}
-	ctx, cancel := withConnectionTimeout(r, connection, timeout, 10*time.Minute)
 	defer cancel()
 	started := time.Now()
 	page, err := s.engines.RedisScan(ctx, target, input)
-	duration := time.Since(started).Milliseconds()
-	if err != nil {
-		s.recordActivity(r, connection.ID, string(raw), "error", 0, duration, "", "", auditMeta{decision: "allow", errorMessage: err.Error()})
-		writeError(w, 502, "EXEC_ERROR", err.Error())
+	duration, ok := s.recordOutcome(w, r, connection, string(raw), started, int64(len(page.Entries)), err)
+	if !ok {
 		return
 	}
-	s.recordActivity(r, connection.ID, string(raw), "success", int64(len(page.Entries)), duration, "", "", auditMeta{decision: "allow"})
 	entries, err := s.redisAllowedEntries(r, connection, database, page.Entries)
 	if err != nil {
 		writeError(w, 500, "INTERNAL", "policies unavailable")
@@ -87,10 +73,7 @@ func (s *Server) redisWrite(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "BAD_REQUEST", "key is required")
 		return
 	}
-	database := input.Database
-	if database == "" {
-		database = connection.Database
-	}
+	database := cmp.Or(input.Database, connection.Database)
 	// SET/HSET always targets exactly one named key, so HasWhere is always
 	// true here: there is no equivalent of an unscoped mass UPDATE.
 	info := nosqlStatement(sqlguard.Update, database, input.Key, true)
@@ -106,14 +89,13 @@ func (s *Server) redisWrite(w http.ResponseWriter, r *http.Request) {
 	}
 	started := time.Now()
 	err := s.engines.RedisWrite(ctx, target, input.RedisWriteInput)
-	duration := time.Since(started).Milliseconds()
 	if err != nil {
 		s.discardRowBackup(identity, backupAnnotations)
-		s.recordActivity(r, connection.ID, string(raw), "error", 0, duration, "", "", auditMeta{decision: "allow", errorMessage: err.Error()})
-		writeError(w, 502, "EXEC_ERROR", err.Error())
+	}
+	duration, ok := s.recordOutcome(w, r, connection, string(raw), started, 1, err)
+	if !ok {
 		return
 	}
-	s.recordActivity(r, connection.ID, string(raw), "success", 1, duration, "", "", auditMeta{decision: "allow"})
 	writeJSON(w, 200, backupAnnotations.addTo(map[string]any{"durationMs": duration}))
 }
 
@@ -138,10 +120,7 @@ func (s *Server) redisBulkWrite(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "BAD_REQUEST", "at most 10000 writes can run at once")
 		return
 	}
-	database := input.Database
-	if database == "" {
-		database = connection.Database
-	}
+	database := cmp.Or(input.Database, connection.Database)
 	// Classified the same way one write is: a named key, always scoped.
 	keys := make([]string, len(input.Writes))
 	for index, write := range input.Writes {
@@ -184,10 +163,7 @@ func (s *Server) redisDelete(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "BAD_REQUEST", "key is required")
 		return
 	}
-	database := input.Database
-	if database == "" {
-		database = connection.Database
-	}
+	database := cmp.Or(input.Database, connection.Database)
 	// DEL always targets exactly one named key.
 	info := nosqlStatement(sqlguard.Delete, database, input.Key, true)
 	raw, _ := json.Marshal(input)
@@ -202,14 +178,13 @@ func (s *Server) redisDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	started := time.Now()
 	deleted, err := s.engines.RedisDelete(ctx, target, input.RedisDeleteInput)
-	duration := time.Since(started).Milliseconds()
 	if err != nil {
 		s.discardRowBackup(identity, backupAnnotations)
-		s.recordActivity(r, connection.ID, string(raw), "error", 0, duration, "", "", auditMeta{decision: "allow", errorMessage: err.Error()})
-		writeError(w, 502, "EXEC_ERROR", err.Error())
+	}
+	duration, ok := s.recordOutcome(w, r, connection, string(raw), started, deleted, err)
+	if !ok {
 		return
 	}
-	s.recordActivity(r, connection.ID, string(raw), "success", deleted, duration, "", "", auditMeta{decision: "allow"})
 	writeJSON(w, 200, backupAnnotations.addTo(map[string]any{"deletedCount": deleted, "durationMs": duration}))
 }
 

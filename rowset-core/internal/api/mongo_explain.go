@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -46,34 +47,18 @@ func (s *Server) mongoExplain(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "BAD_REQUEST", err.Error())
 		return
 	}
-	database := input.Database
-	if database == "" {
-		database = connection.Database
-	}
+	database := cmp.Or(input.Database, connection.Database)
 	info := nosqlStatement(sqlguard.Select, database, input.Collection, scoped)
 	raw, _ := json.Marshal(input)
-	limit, timeout, allowed := s.nosqlReadGuard(w, r, connection, info, string(raw))
-	if !allowed {
+	target, ctx, cancel, run := s.nosqlRead(w, r, connection, database, info, string(raw), &input.Limit, 10*time.Minute)
+	if !run {
 		return
 	}
-	if limit > 0 && limit < input.Limit {
-		input.Limit = limit
-	}
-	target, err := s.engineConnection(r, connection, database)
-	if err != nil {
-		writeError(w, 502, "EXEC_ERROR", err.Error())
-		return
-	}
-	ctx, cancel := withConnectionTimeout(r, connection, timeout, 10*time.Minute)
 	defer cancel()
 	started := time.Now()
 	plan, err := s.engines.MongoExplain(ctx, target, input)
-	duration := time.Since(started).Milliseconds()
-	if err != nil {
-		s.recordActivity(r, connection.ID, string(raw), "error", 0, duration, "", "", auditMeta{decision: "allow", errorMessage: err.Error()})
-		writeError(w, 502, "EXEC_ERROR", err.Error())
+	if _, ok := s.recordOutcome(w, r, connection, string(raw), started, 0, err); !ok {
 		return
 	}
-	s.recordActivity(r, connection.ID, string(raw), "success", 0, duration, "", "", auditMeta{decision: "allow"})
 	writeJSON(w, 200, map[string]any{"engine": "mongodb", "format": "json", "analyzed": input.Analyze, "plan": string(plan)})
 }

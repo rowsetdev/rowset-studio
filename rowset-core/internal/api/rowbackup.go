@@ -106,11 +106,7 @@ func backupTargetOf(info sqlguard.Info) (backupTarget, bool) {
 	if clause == "" {
 		return backupTarget{}, false
 	}
-	kind := "update"
-	if info.Command == sqlguard.Delete {
-		kind = "delete"
-	}
-	return backupTarget{kind: kind, schema: table.Schema, table: table.Name, where: clause}, true
+	return backupTarget{kind: backupKind(info.Command), schema: table.Schema, table: table.Name, where: clause}, true
 }
 
 // numberToken reports whether an unquoted token is a number rather than a
@@ -657,23 +653,40 @@ func (s *Server) captureRowBackup(ctx context.Context, identity domain.Identity,
 			payload.Rows[index][column] = encodeBackupValue(value, databaseType)
 		}
 	}
-	plain, err := json.Marshal(payload)
-	if err != nil {
-		return skipped("the backup could not be stored")
-	}
-	ciphertext, nonce, err := s.vault.Encrypt(plain)
-	if err != nil {
-		return skipped("the backup could not be stored")
-	}
-	item := store.RowBackup{ID: payload.BackupID, OrgID: identity.OrgID, UserID: identity.UserID, ConnectionID: connection.ID, Database: database, Schema: plan.schema, Table: plan.table, Kind: plan.kind, Rows: int64(len(rows)), Ciphertext: ciphertext, Nonce: nonce, CreatedAt: time.Now().UTC().Format(time.RFC3339Nano)}
-	if err := s.store.CreateRowBackup(context.Background(), item); err != nil {
-		return skipped("the backup could not be stored")
-	}
-	notes := Annotations{"backup": map[string]any{"id": item.ID, "rows": item.Rows}}
-	if len(cascaded) > 0 {
+	notes := s.storeRowBackup(identity, connection, payload, store.RowBackup{Database: database, Schema: plan.schema, Table: plan.table, Kind: plan.kind, Rows: int64(len(rows))})
+	if len(cascaded) > 0 && notes["backup"] != nil {
 		notes["backupWarning"] = "rows that foreign keys delete or change along with these, in " + strings.Join(cascaded, ", ") + ", are not in the backup"
 	}
 	return notes
+}
+
+// storeRowBackup encrypts a payload under its own id and keeps it. item says
+// what was backed up; who, where and when are filled in here. A backup that
+// cannot be stored is reported as skipped, never as taken.
+func (s *Server) storeRowBackup(identity domain.Identity, connection domain.Connection, payload backupEnvelope, item store.RowBackup) Annotations {
+	failed := Annotations{"backupSkipped": "the backup could not be stored"}
+	plain, err := json.Marshal(payload)
+	if err != nil {
+		return failed
+	}
+	if item.Ciphertext, item.Nonce, err = s.vault.Encrypt(plain); err != nil {
+		return failed
+	}
+	item.ID, item.UserID = payload.envelope()
+	item.OrgID, item.ConnectionID = identity.OrgID, connection.ID
+	item.CreatedAt = time.Now().UTC().Format(time.RFC3339Nano)
+	if err := s.store.CreateRowBackup(context.Background(), item); err != nil {
+		return failed
+	}
+	return Annotations{"backup": map[string]any{"id": item.ID, "rows": item.Rows}}
+}
+
+// backupKind names a write the way row backups record it.
+func backupKind(kind sqlguard.Kind) string {
+	if kind == sqlguard.Delete {
+		return "delete"
+	}
+	return "update"
 }
 
 // discardRowBackup removes the backup of a statement that failed, since it
@@ -882,20 +895,18 @@ func (s *Server) applyRowBackup(w http.ResponseWriter, r *http.Request) {
 	// The stored payload's shape is engine-specific (rowBackupPayload's SQL
 	// columns/rows vs mongoBackupPayload's whole documents), so which decoder
 	// runs must be chosen before either one touches the ciphertext.
-	if connection.Engine == "mongodb" {
-		s.applyMongoRowBackup(w, r, identity, connection, item)
+	switch connection.Engine {
+	case "mongodb":
+		s.applyMongoRowBackup(w, r, connection, item)
 		return
-	}
-	if connection.Engine == "cassandra" {
+	case "cassandra":
 		s.applyCassandraRowBackup(w, r, identity, connection, item)
 		return
-	}
-	if connection.Engine == "redis" || connection.Engine == "valkey" {
-		s.applyRedisRowBackup(w, r, identity, connection, item)
+	case "redis", "valkey":
+		s.applyRedisRowBackup(w, r, connection, item)
 		return
-	}
-	if connection.Engine == "elasticsearch" {
-		s.applyElasticsearchRowBackup(w, r, identity, connection, item)
+	case "elasticsearch":
+		s.applyElasticsearchRowBackup(w, r, connection, item)
 		return
 	}
 	payload, err := s.openRowBackup(item)
@@ -1033,48 +1044,62 @@ func (s *Server) rowBackupRestore(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "NOT_FOUND", "the connection no longer exists")
 		return
 	}
-	if connection.Engine == "mongodb" {
-		payload, err := s.openMongoRowBackup(item)
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "INTERNAL", "the backup could not be read")
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"sql": mongoRestoreScript(item, payload), "connectionId": item.ConnectionID, "database": item.Database, "table": item.Table})
-		return
-	}
-	if connection.Engine == "cassandra" {
-		payload, err := s.openCassandraRowBackup(item)
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "INTERNAL", "the backup could not be read")
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"sql": cassandraRestoreScript(item, payload), "connectionId": item.ConnectionID, "database": item.Database, "table": item.Table})
-		return
-	}
-	if connection.Engine == "redis" || connection.Engine == "valkey" {
-		payload, err := s.openRedisRowBackup(item)
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "INTERNAL", "the backup could not be read")
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"sql": redisRestoreScript(item, payload), "connectionId": item.ConnectionID, "database": item.Database, "table": item.Table})
-		return
-	}
-	if connection.Engine == "elasticsearch" {
-		payload, err := s.openElasticsearchRowBackup(item)
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "INTERNAL", "the backup could not be read")
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"sql": elasticsearchRestoreScript(item, payload), "connectionId": item.ConnectionID, "database": item.Database, "table": item.Table})
-		return
-	}
-	payload, err := s.openRowBackup(item)
+	script, err := s.rowBackupScript(connection.Engine, item)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "INTERNAL", "the backup could not be read")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"sql": restoreSQL(connection.Engine, item, payload), "connectionId": item.ConnectionID, "database": item.Database, "table": item.Table})
+	writeJSON(w, http.StatusOK, map[string]any{"sql": script, "connectionId": item.ConnectionID, "database": item.Database, "table": item.Table})
+}
+
+// rowBackupScript writes a backup out as text to review, in the language of
+// the engine it came from.
+func (s *Server) rowBackupScript(engineName string, item store.RowBackup) (string, error) {
+	switch engineName {
+	case "mongodb":
+		return backupScript(s, item, mongoRestoreScript)
+	case "cassandra":
+		return backupScript(s, item, cassandraRestoreScript)
+	case "redis", "valkey":
+		return backupScript(s, item, redisRestoreScript)
+	case "elasticsearch":
+		return backupScript(s, item, elasticsearchRestoreScript)
+	}
+	return backupScript(s, item, func(item store.RowBackup, payload rowBackupPayload) string {
+		return restoreSQL(engineName, item, payload)
+	})
+}
+
+func backupScript[T backupEnvelope](s *Server, item store.RowBackup, write func(store.RowBackup, T) string) (string, error) {
+	payload, err := openBackup[T](s, item)
+	if err != nil {
+		return "", err
+	}
+	return write(item, payload), nil
+}
+
+// restoreObjects puts a document engine's backup back with run, under the
+// same policies as any other write to that object. label names what is
+// restored in the activity log; run returns how many it put back, also when
+// it stopped partway.
+func (s *Server) restoreObjects(w http.ResponseWriter, r *http.Request, connection domain.Connection, kind sqlguard.Kind, database, object, label, statement string, run func(context.Context, engine.Connection) (int64, error)) {
+	target, ctx, cancel, allowed := s.nosqlWriteGuard(w, r, connection, database, nosqlStatement(kind, database, object, true), statement)
+	if !allowed {
+		return
+	}
+	defer cancel()
+	started := time.Now()
+	restored, err := run(ctx, target)
+	record := func(status string, meta auditMeta) {
+		s.recordActivity(r, connection.ID, "-- Row backup restore: "+label+"\n"+statement, status, restored, elapsedMilliseconds(started), "", "", meta)
+	}
+	if err != nil {
+		record("error", auditMeta{decision: "allow", errorMessage: err.Error()})
+		writeError(w, http.StatusBadGateway, "EXEC_ERROR", err.Error())
+		return
+	}
+	record("success", auditMeta{decision: "allow"})
+	writeJSON(w, http.StatusOK, map[string]any{"rows": restored})
 }
 
 func (s *Server) deleteRowBackup(w http.ResponseWriter, r *http.Request) {

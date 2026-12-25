@@ -138,73 +138,22 @@ func (s *Server) mongoTxnInsert(w http.ResponseWriter, r *http.Request) {
 	defer item.mu.Unlock()
 	started := time.Now()
 	docID, err := item.transaction.InsertOne(input)
-	duration := time.Since(started).Milliseconds()
-	if err != nil {
-		s.recordActivity(r, connection.ID, string(raw), "error", 0, duration, "", "", auditMeta{decision: "allow", errorMessage: err.Error()})
-		writeError(w, 502, "EXEC_ERROR", err.Error())
+	duration, ok := s.recordOutcome(w, r, connection, string(raw), started, 1, err)
+	if !ok {
 		return
 	}
-	s.recordActivity(r, connection.ID, string(raw), "success", 1, duration, "", "", auditMeta{decision: "allow"})
 	writeJSON(w, 200, map[string]any{"id": json.RawMessage(docID), "durationMs": duration})
 }
 
 func (s *Server) mongoTxnUpdate(w http.ResponseWriter, r *http.Request) {
-	connection, ok := s.authorizedConnection(w, r)
-	if !ok {
-		return
-	}
-	item, done, ok := s.mongoTransactionEntry(w, r, connection)
-	if !ok {
-		return
-	}
-	defer done()
-	identity := identityFromContext(r.Context())
-	var input struct {
-		engine.MongoUpdateInput
-		Backup bool `json:"backup"`
-	}
-	if !decodeJSON(w, r, &input) {
-		return
-	}
-	input.Collection = strings.TrimSpace(input.Collection)
-	if input.Collection == "" {
-		writeError(w, 400, "BAD_REQUEST", "collection is required")
-		return
-	}
-	filter, err := engine.ParseMongoFilter(input.Filter)
-	if err != nil {
-		writeError(w, 400, "BAD_REQUEST", err.Error())
-		return
-	}
-	info := nosqlStatement(sqlguard.Update, item.database, input.Collection, mongoFilterHasPredicate(filter))
-	raw, _ := json.Marshal(input)
-	if _, allowed := s.nosqlPolicyAllowed(w, r, connection, info, string(raw)); !allowed {
-		return
-	}
-	item.mu.Lock()
-	defer item.mu.Unlock()
-	var backupAnnotations Annotations
-	if input.Backup {
-		backupAnnotations = s.mongoCaptureTxnBackup(identity, connection, item.transaction, item.database, input.Collection, "update", string(raw), input.Filter, input.Many)
-		if reason, ok := backupAnnotations["backupBlocked"].(string); ok {
-			writeError(w, http.StatusConflict, "BACKUP_UNAVAILABLE", reason)
-			return
-		}
-	}
-	started := time.Now()
-	matched, modified, err := item.transaction.UpdateOne(input.MongoUpdateInput)
-	duration := time.Since(started).Milliseconds()
-	if err != nil {
-		s.discardRowBackup(identity, backupAnnotations)
-		s.recordActivity(r, connection.ID, string(raw), "error", 0, duration, "", "", auditMeta{decision: "allow", errorMessage: err.Error()})
-		writeError(w, 502, "EXEC_ERROR", err.Error())
-		return
-	}
-	s.recordActivity(r, connection.ID, string(raw), "success", modified, duration, "", "", auditMeta{decision: "allow"})
-	writeJSON(w, 200, backupAnnotations.addTo(map[string]any{"matchedCount": matched, "modifiedCount": modified, "durationMs": duration}))
+	s.mongoTxnChange(w, r, s.mongoUpdateOn)
 }
 
 func (s *Server) mongoTxnDelete(w http.ResponseWriter, r *http.Request) {
+	s.mongoTxnChange(w, r, s.mongoDeleteOn)
+}
+
+func (s *Server) mongoTxnChange(w http.ResponseWriter, r *http.Request, change func(http.ResponseWriter, *http.Request, domain.Connection, *mongoTxnEntry)) {
 	connection, ok := s.authorizedConnection(w, r)
 	if !ok {
 		return
@@ -214,50 +163,7 @@ func (s *Server) mongoTxnDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer done()
-	identity := identityFromContext(r.Context())
-	var input struct {
-		engine.MongoDeleteInput
-		Backup bool `json:"backup"`
-	}
-	if !decodeJSON(w, r, &input) {
-		return
-	}
-	input.Collection = strings.TrimSpace(input.Collection)
-	if input.Collection == "" {
-		writeError(w, 400, "BAD_REQUEST", "collection is required")
-		return
-	}
-	filter, err := engine.ParseMongoFilter(input.Filter)
-	if err != nil {
-		writeError(w, 400, "BAD_REQUEST", err.Error())
-		return
-	}
-	info := nosqlStatement(sqlguard.Delete, item.database, input.Collection, mongoFilterHasPredicate(filter))
-	raw, _ := json.Marshal(input)
-	if _, allowed := s.nosqlPolicyAllowed(w, r, connection, info, string(raw)); !allowed {
-		return
-	}
-	item.mu.Lock()
-	defer item.mu.Unlock()
-	var backupAnnotations Annotations
-	if input.Backup {
-		backupAnnotations = s.mongoCaptureTxnBackup(identity, connection, item.transaction, item.database, input.Collection, "delete", string(raw), input.Filter, input.Many)
-		if reason, ok := backupAnnotations["backupBlocked"].(string); ok {
-			writeError(w, http.StatusConflict, "BACKUP_UNAVAILABLE", reason)
-			return
-		}
-	}
-	started := time.Now()
-	deleted, err := item.transaction.DeleteOne(input.MongoDeleteInput)
-	duration := time.Since(started).Milliseconds()
-	if err != nil {
-		s.discardRowBackup(identity, backupAnnotations)
-		s.recordActivity(r, connection.ID, string(raw), "error", 0, duration, "", "", auditMeta{decision: "allow", errorMessage: err.Error()})
-		writeError(w, 502, "EXEC_ERROR", err.Error())
-		return
-	}
-	s.recordActivity(r, connection.ID, string(raw), "success", deleted, duration, "", "", auditMeta{decision: "allow"})
-	writeJSON(w, 200, backupAnnotations.addTo(map[string]any{"deletedCount": deleted, "durationMs": duration}))
+	change(w, r, connection, item)
 }
 
 func (s *Server) mongoCommitTransaction(w http.ResponseWriter, r *http.Request) {

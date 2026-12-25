@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -46,10 +47,7 @@ func (s *Server) elasticsearchRequest(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "UNSUPPORTED_REQUEST", err.Error())
 		return
 	}
-	database := connection.Database
-	if database == "" {
-		database = "elasticsearch"
-	}
+	database := cmp.Or(connection.Database, "elasticsearch")
 	objects := request.Names
 	if len(objects) == 0 {
 		objects = []string{"_cluster"}
@@ -97,12 +95,8 @@ func (s *Server) elasticsearchRequest(w http.ResponseWriter, r *http.Request) {
 	if input.Backup {
 		switch {
 		case request.DocID != "" && !strings.ContainsAny(request.Index, "*,"):
-			kind := "update"
-			if request.Kind == sqlguard.Delete {
-				kind = "delete"
-			}
 			docID, _ := url.PathUnescape(request.DocID)
-			annotated = s.elasticsearchCaptureBackup(ctx, identityFromContext(r.Context()), connection, target, database, request.Index, docID, kind, statement)
+			annotated = s.elasticsearchCaptureBackup(ctx, identityFromContext(r.Context()), connection, target, database, request.Index, docID, backupKind(request.Kind), statement)
 		case request.Kind == sqlguard.Insert:
 		default:
 			annotated = Annotations{"backupSkipped": "requests on several documents, or on an index, are not backed up"}
@@ -115,7 +109,6 @@ func (s *Server) finishElasticsearchRequest(w http.ResponseWriter, r *http.Reque
 	identity := identityFromContext(r.Context())
 	started := time.Now()
 	status, contentType, data, err := s.engines.ElasticsearchRequest(ctx, target, request)
-	duration := time.Since(started).Milliseconds()
 	if err == nil && request.Method == http.MethodHead {
 		// HEAD answers with a status only: 404 is "does not exist", not a failure.
 		data, contentType = []byte(fmt.Sprintf(`{"exists":%t}`, status < 300)), "application/json"
@@ -124,11 +117,11 @@ func (s *Server) finishElasticsearchRequest(w http.ResponseWriter, r *http.Reque
 	}
 	if err != nil {
 		s.discardRowBackup(identity, annotated)
-		s.recordActivity(r, connection.ID, statement, "error", 0, duration, "", "", auditMeta{decision: "allow", errorMessage: err.Error()})
-		writeError(w, 502, "EXEC_ERROR", err.Error())
+	}
+	duration, ok := s.recordOutcome(w, r, connection, statement, started, 1, err)
+	if !ok {
 		return
 	}
-	s.recordActivity(r, connection.ID, statement, "success", 1, duration, "", "", auditMeta{decision: "allow"})
 	response := map[string]any{"status": status, "durationMs": duration}
 	if json.Valid(data) && !strings.HasPrefix(contentType, "text/") {
 		response["result"] = json.RawMessage(data)

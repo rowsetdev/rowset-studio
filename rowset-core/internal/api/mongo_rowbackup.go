@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/rowsetdev/rowset-studio/rowset-core/internal/domain"
 	"github.com/rowsetdev/rowset-studio/rowset-core/internal/engine"
@@ -39,49 +38,32 @@ type mongoBackupPayload struct {
 	Documents  []json.RawMessage `json:"documents"`
 }
 
-func (s *Server) mongoFinishBackupCapture(identity domain.Identity, connection domain.Connection, database, collection, kind, statement string, docs []json.RawMessage, findErr error) Annotations {
-	if findErr != nil {
-		return Annotations{"backupSkipped": "the changed documents could not be read: " + findErr.Error()}
+// mongoCaptureBackup reads the documents a change is about to touch with
+// find and stores them as a row backup. find runs on the connection, or
+// through a manual transaction's own session, so it sees exactly the state
+// the write that follows is about to change.
+//
+// updateOne, deleteOne and replaceOne change one document, so their backup
+// reads one; updateMany and deleteMany read every document they change.
+// Reading all of them instead made a write that changes a single document
+// fail outright once its filter matched more than the backup limit.
+func (s *Server) mongoCaptureBackup(identity domain.Identity, connection domain.Connection, database string, change mongoChange, find func(engine.MongoFindInput) ([]json.RawMessage, bool, error)) Annotations {
+	if s.vault == nil {
+		return nil
+	}
+	kind := backupKind(change.kind)
+	docs, more, err := find(engine.MongoFindInput{Collection: change.collection, Filter: change.filter, Limit: mongoBackupLimit(change.many)})
+	if more && change.many {
+		return Annotations{"backupBlocked": fmt.Sprintf("This %s changes more than %d documents, too many to back up. Narrow the filter, or turn off row backups for this write.", kind+"Many", rowBackupLimit)}
+	}
+	if err != nil {
+		return Annotations{"backupSkipped": "the changed documents could not be read: " + err.Error()}
 	}
 	if len(docs) == 0 {
 		return nil
 	}
-	payload := mongoBackupPayload{BackupID: id.New(), UserID: identity.UserID, Statement: statement, Collection: collection, Documents: docs}
-	plain, err := json.Marshal(payload)
-	if err != nil {
-		return Annotations{"backupSkipped": "the backup could not be stored"}
-	}
-	ciphertext, nonce, err := s.vault.Encrypt(plain)
-	if err != nil {
-		return Annotations{"backupSkipped": "the backup could not be stored"}
-	}
-	item := store.RowBackup{ID: payload.BackupID, OrgID: identity.OrgID, UserID: identity.UserID, ConnectionID: connection.ID, Database: database, Schema: "", Table: collection, Kind: kind, Rows: int64(len(docs)), Ciphertext: ciphertext, Nonce: nonce, CreatedAt: time.Now().UTC().Format(time.RFC3339Nano)}
-	if err := s.store.CreateRowBackup(context.Background(), item); err != nil {
-		return Annotations{"backupSkipped": "the backup could not be stored"}
-	}
-	return Annotations{"backup": map[string]any{"id": item.ID, "rows": item.Rows}}
-}
-
-// mongoCaptureBackup fetches the document a filter currently matches and
-// stores it as a row backup before a standalone (non-transaction) write.
-// Personal workspaces only, same as SQL row backups: a restore would bypass
-// a shared server's result hooks.
-//
-// updateOne, deleteOne and replaceOne change one document, so their backup
-// reads one; updateMany and deleteMany read every document they change. Reading all of them instead made a write that
-// changes a single document fail outright once its filter matched more than
-// the backup limit: the request was refused, saying it changed more than
-// 10,000 documents, which it did not, and the same write went through with
-// backups turned off.
-func (s *Server) mongoCaptureBackup(ctx context.Context, identity domain.Identity, connection domain.Connection, target engine.Connection, database, collection, kind, statement string, filter json.RawMessage, many bool) Annotations {
-	if s.vault == nil {
-		return nil
-	}
-	docs, more, err := s.engines.MongoFind(ctx, target, engine.MongoFindInput{Collection: collection, Filter: filter, Limit: mongoBackupLimit(many)})
-	if more && many {
-		return mongoBackupTooLarge(kind)
-	}
-	return s.mongoFinishBackupCapture(identity, connection, database, collection, kind, statement, docs, err)
+	payload := mongoBackupPayload{BackupID: id.New(), UserID: identity.UserID, Statement: change.statement, Collection: change.collection, Documents: docs}
+	return s.storeRowBackup(identity, connection, payload, store.RowBackup{Database: database, Table: change.collection, Kind: kind, Rows: int64(len(docs))})
 }
 
 // mongoBackupLimit is how many documents a write's backup reads: the one an
@@ -92,24 +74,6 @@ func mongoBackupLimit(many bool) int {
 		return rowBackupLimit
 	}
 	return 1
-}
-
-func mongoBackupTooLarge(kind string) Annotations {
-	return Annotations{"backupBlocked": fmt.Sprintf("This %s changes more than %d documents, too many to back up. Narrow the filter, or turn off row backups for this write.", kind+"Many", rowBackupLimit)}
-}
-
-// mongoCaptureTxnBackup is mongoCaptureBackup for a write inside a manual
-// transaction: the read runs through the transaction's own session, so it
-// sees exactly the state the write that follows it is about to change.
-func (s *Server) mongoCaptureTxnBackup(identity domain.Identity, connection domain.Connection, transaction *engine.MongoTransaction, database, collection, kind, statement string, filter json.RawMessage, many bool) Annotations {
-	if s.vault == nil {
-		return nil
-	}
-	docs, more, err := transaction.FindMany(engine.MongoFindInput{Collection: collection, Filter: filter, Limit: mongoBackupLimit(many)})
-	if more && many {
-		return mongoBackupTooLarge(kind)
-	}
-	return s.mongoFinishBackupCapture(identity, connection, database, collection, kind, statement, docs, err)
 }
 
 func (p mongoBackupPayload) envelope() (string, string) { return p.BackupID, p.UserID }
@@ -163,7 +127,7 @@ func mongoRestoreScript(item store.RowBackup, payload mongoBackupPayload) string
 // applyMongoRowBackup is applyRowBackup for a MongoDB backup: same auth and
 // policy checks, but the restore runs through the Mongo write path instead
 // of parsed SQL statements.
-func (s *Server) applyMongoRowBackup(w http.ResponseWriter, r *http.Request, identity domain.Identity, connection domain.Connection, item store.RowBackup) {
+func (s *Server) applyMongoRowBackup(w http.ResponseWriter, r *http.Request, connection domain.Connection, item store.RowBackup) {
 	payload, err := s.openMongoRowBackup(item)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "INTERNAL", "the backup could not be read")
@@ -173,30 +137,10 @@ func (s *Server) applyMongoRowBackup(w http.ResponseWriter, r *http.Request, ide
 		writeJSON(w, http.StatusOK, map[string]any{"rows": 0})
 		return
 	}
-	kind := sqlKindFor(item.Kind)
-	info := nosqlStatement(kind, item.Database, payload.Collection, true)
-	timeout, allowed := s.nosqlPolicyAllowed(w, r, connection, info, payload.Statement)
-	if !allowed {
-		return
-	}
-	target, err := s.engineConnection(r, connection, item.Database)
-	if err != nil {
-		writeError(w, http.StatusBadGateway, "EXEC_ERROR", err.Error())
-		return
-	}
-	ctx, cancel := withConnectionTimeout(r, connection, timeout, 10*time.Minute)
-	defer cancel()
-	started := time.Now()
-	restored, err := s.mongoApplyRestore(ctx, target, item, payload)
-	duration := elapsedMilliseconds(started)
-	statement := fmt.Sprintf("-- Row backup restore: %d document(s) of %s\n%s", item.Rows, payload.Collection, payload.Statement)
-	if err != nil {
-		s.recordActivity(r, connection.ID, statement, "error", restored, duration, "", "", auditMeta{decision: "allow", errorMessage: err.Error()})
-		writeError(w, http.StatusBadGateway, "EXEC_ERROR", err.Error())
-		return
-	}
-	s.recordActivity(r, connection.ID, statement, "success", restored, duration, "", "", auditMeta{decision: "allow"})
-	writeJSON(w, http.StatusOK, map[string]any{"rows": restored})
+	label := fmt.Sprintf("%d document(s) of %s", item.Rows, payload.Collection)
+	s.restoreObjects(w, r, connection, sqlKindFor(item.Kind), item.Database, payload.Collection, label, payload.Statement, func(ctx context.Context, target engine.Connection) (int64, error) {
+		return s.mongoApplyRestore(ctx, target, item, payload)
+	})
 }
 
 // mongoApplyRestore puts the backed-up documents back, one write at a time.

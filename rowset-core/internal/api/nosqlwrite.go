@@ -157,3 +157,36 @@ func (s *Server) nosqlWriteGuard(w http.ResponseWriter, r *http.Request, connect
 	ctx, cancel = withConnectionTimeout(r, connection, timeout, 10*time.Minute)
 	return target, ctx, cancel, true
 }
+
+// nosqlRead is nosqlReadGuard plus opening the connection. It lowers *limit
+// to the policies' row cap, so the read never returns more than they allow.
+func (s *Server) nosqlRead(w http.ResponseWriter, r *http.Request, connection domain.Connection, database string, info sqlguard.Info, rawBody string, limit *int, longest time.Duration) (target engine.Connection, ctx context.Context, cancel context.CancelFunc, ok bool) {
+	allowedRows, timeout, allowed := s.nosqlReadGuard(w, r, connection, info, rawBody)
+	if !allowed {
+		return engine.Connection{}, nil, nil, false
+	}
+	if allowedRows > 0 && allowedRows < *limit {
+		*limit = allowedRows
+	}
+	target, err := s.engineConnection(r, connection, database)
+	if err != nil {
+		writeError(w, 502, "EXEC_ERROR", err.Error())
+		return engine.Connection{}, nil, nil, false
+	}
+	ctx, cancel = withConnectionTimeout(r, connection, timeout, longest)
+	return target, ctx, cancel, true
+}
+
+// recordOutcome records how an allowed document-engine operation ended and
+// returns how long it took. A failed one is recorded with no rows and
+// answered here; ok is then false.
+func (s *Server) recordOutcome(w http.ResponseWriter, r *http.Request, connection domain.Connection, statement string, started time.Time, rows int64, err error) (durationMs int64, ok bool) {
+	durationMs = time.Since(started).Milliseconds()
+	if err != nil {
+		s.recordActivity(r, connection.ID, statement, "error", 0, durationMs, "", "", auditMeta{decision: "allow", errorMessage: err.Error()})
+		writeError(w, 502, "EXEC_ERROR", err.Error())
+		return durationMs, false
+	}
+	s.recordActivity(r, connection.ID, statement, "success", rows, durationMs, "", "", auditMeta{decision: "allow"})
+	return durationMs, true
+}

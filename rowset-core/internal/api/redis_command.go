@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -36,10 +37,7 @@ func (s *Server) redisCommand(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "UNSUPPORTED_COMMAND", err.Error())
 		return
 	}
-	database := input.Database
-	if database == "" {
-		database = connection.Database
-	}
+	database := cmp.Or(input.Database, connection.Database)
 	objects := keys
 	if len(objects) == 0 {
 		objects = []string{"*"}
@@ -78,11 +76,7 @@ func (s *Server) redisCommand(w http.ResponseWriter, r *http.Request) {
 	if input.Backup {
 		switch {
 		case len(keys) == 1:
-			backupKind := "update"
-			if class == engine.RedisDelete {
-				backupKind = "delete"
-			}
-			annotated = s.redisCaptureBackup(ctx, identity, connection, target, database, keys[0], backupKind, string(raw))
+			annotated = s.redisCaptureBackup(ctx, identity, connection, target, database, keys[0], backupKind(kind), string(raw))
 		default:
 			annotated = Annotations{"backupSkipped": "commands on several keys, or on every key, are not backed up"}
 		}
@@ -94,13 +88,12 @@ func (s *Server) finishRedisCommand(w http.ResponseWriter, r *http.Request, ctx 
 	identity := identityFromContext(r.Context())
 	started := time.Now()
 	result, truncated, err := s.engines.RedisCommand(ctx, target, args, limit)
-	duration := time.Since(started).Milliseconds()
 	if err != nil {
 		s.discardRowBackup(identity, backup)
-		s.recordActivity(r, connection.ID, statement, "error", 0, duration, "", "", auditMeta{decision: "allow", errorMessage: err.Error()})
-		writeError(w, 502, "EXEC_ERROR", err.Error())
+	}
+	duration, ok := s.recordOutcome(w, r, connection, statement, started, 1, err)
+	if !ok {
 		return
 	}
-	s.recordActivity(r, connection.ID, statement, "success", 1, duration, "", "", auditMeta{decision: "allow"})
 	writeJSON(w, 200, backup.addTo(map[string]any{"result": result, "truncated": truncated, "durationMs": duration}))
 }

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
@@ -56,12 +55,8 @@ func cassandraBackupTargetOf(info sqlguard.Info) (backupTarget, bool) {
 	if clause == "" {
 		return backupTarget{}, false
 	}
-	kind := "update"
-	if info.Command == sqlguard.Delete {
-		kind = "delete"
-	}
 	table := info.Tables[0]
-	return backupTarget{kind: kind, schema: table.Schema, table: table.Name, where: clause}, true
+	return backupTarget{kind: backupKind(info.Command), schema: table.Schema, table: table.Name, where: clause}, true
 }
 
 func cassandraQuotedIdentifier(name string) string {
@@ -210,19 +205,7 @@ func (s *Server) cassandraCaptureBackup(ctx context.Context, identity domain.Ide
 			payload.Rows[index][column] = backupValue{Kind: value.Kind, Value: value.Value}
 		}
 	}
-	plain, err := json.Marshal(payload)
-	if err != nil {
-		return skipped("the backup could not be stored")
-	}
-	ciphertext, nonce, err := s.vault.Encrypt(plain)
-	if err != nil {
-		return skipped("the backup could not be stored")
-	}
-	item := store.RowBackup{ID: payload.BackupID, OrgID: identity.OrgID, UserID: identity.UserID, ConnectionID: connection.ID, Database: ks, Schema: "", Table: plan.table, Kind: plan.kind, Rows: int64(len(rows)), Ciphertext: ciphertext, Nonce: nonce, CreatedAt: time.Now().UTC().Format(time.RFC3339Nano)}
-	if err := s.store.CreateRowBackup(context.Background(), item); err != nil {
-		return skipped("the backup could not be stored")
-	}
-	return Annotations{"backup": map[string]any{"id": item.ID, "rows": item.Rows}}
+	return s.storeRowBackup(identity, connection, payload, store.RowBackup{Database: ks, Table: plan.table, Kind: plan.kind, Rows: int64(len(rows))})
 }
 
 func (p cassandraRowBackupPayload) envelope() (string, string) { return p.BackupID, p.UserID }

@@ -1,6 +1,8 @@
 package api
 
 import (
+	"cmp"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -8,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rowsetdev/rowset-studio/rowset-core/internal/domain"
 	"github.com/rowsetdev/rowset-studio/rowset-core/internal/engine"
 	sqlguard "github.com/rowsetdev/rowset-studio/rowset-core/sqlguard"
 )
@@ -74,29 +77,16 @@ func (s *Server) mongoAnalyzeSchema(w http.ResponseWriter, r *http.Request) {
 	}
 	info := nosqlStatement(sqlguard.Select, database, collection, false)
 	statement := fmt.Sprintf(`{"analyzeSchema":%q,"sample":%d}`, collection, sample)
-	limit, timeout, allowed := s.nosqlReadGuard(w, r, connection, info, statement)
-	if !allowed {
+	target, ctx, cancel, run := s.nosqlRead(w, r, connection, database, info, statement, &sample, 2*time.Minute)
+	if !run {
 		return
 	}
-	if limit > 0 && limit < sample {
-		sample = limit
-	}
-	target, err := s.engineConnection(r, connection, database)
-	if err != nil {
-		writeError(w, 502, "EXEC_ERROR", err.Error())
-		return
-	}
-	ctx, cancel := withConnectionTimeout(r, connection, timeout, 2*time.Minute)
 	defer cancel()
 	started := time.Now()
 	analysis, err := s.engines.MongoAnalyzeSchema(ctx, target, collection, sample)
-	duration := time.Since(started).Milliseconds()
-	if err != nil {
-		s.recordActivity(r, connection.ID, statement, "error", 0, duration, "", "", auditMeta{decision: "allow", errorMessage: err.Error()})
-		writeError(w, 502, "EXEC_ERROR", err.Error())
+	if _, ok := s.recordOutcome(w, r, connection, statement, started, int64(analysis.Sampled), err); !ok {
 		return
 	}
-	s.recordActivity(r, connection.ID, statement, "success", int64(analysis.Sampled), duration, "", "", auditMeta{decision: "allow"})
 	writeJSON(w, 200, analysis)
 }
 
@@ -126,37 +116,22 @@ func (s *Server) mongoFind(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "BAD_REQUEST", err.Error())
 		return
 	}
-	database := input.Database
-	if database == "" {
-		database = connection.Database
-	}
+	database := cmp.Or(input.Database, connection.Database)
 	// Represents the read for existing table/schema and SELECT policies; it
 	// is never turned into SQL text or sent to a database.
 	info := nosqlStatement(sqlguard.Select, database, input.Collection, mongoFilterHasPredicate(filter))
 	raw, _ := json.Marshal(input)
-	limit, timeout, allowed := s.nosqlReadGuard(w, r, connection, info, string(raw))
-	if !allowed {
+	target, ctx, cancel, run := s.nosqlRead(w, r, connection, database, info, string(raw), &input.Limit, 10*time.Minute)
+	if !run {
 		return
 	}
-	if limit > 0 && limit < input.Limit {
-		input.Limit = limit
-	}
-	target, err := s.engineConnection(r, connection, database)
-	if err != nil {
-		writeError(w, 502, "EXEC_ERROR", err.Error())
-		return
-	}
-	ctx, cancel := withConnectionTimeout(r, connection, timeout, 10*time.Minute)
 	defer cancel()
 	started := time.Now()
 	docs, truncated, err := s.engines.MongoFind(ctx, target, input)
-	duration := time.Since(started).Milliseconds()
-	if err != nil {
-		s.recordActivity(r, connection.ID, string(raw), "error", 0, duration, "", "", auditMeta{decision: "allow", errorMessage: err.Error()})
-		writeError(w, 502, "EXEC_ERROR", err.Error())
+	duration, ok := s.recordOutcome(w, r, connection, string(raw), started, int64(len(docs)), err)
+	if !ok {
 		return
 	}
-	s.recordActivity(r, connection.ID, string(raw), "success", int64(len(docs)), duration, "", "", auditMeta{decision: "allow"})
 	writeJSON(w, 200, map[string]any{"documents": docs, "truncated": truncated, "durationMs": duration, "limit": input.Limit})
 }
 
@@ -185,37 +160,22 @@ func (s *Server) mongoAggregate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "BAD_REQUEST", err.Error())
 		return
 	}
-	database := input.Database
-	if database == "" {
-		database = connection.Database
-	}
+	database := cmp.Or(input.Database, connection.Database)
 	// A pipeline is always treated as scoped (HasWhere: true): its stages
 	// are already explicit about what they operate on, unlike a bare find({}).
 	info := nosqlStatement(sqlguard.Select, database, input.Collection, true)
 	raw, _ := json.Marshal(input)
-	limit, timeout, allowed := s.nosqlReadGuard(w, r, connection, info, string(raw))
-	if !allowed {
+	target, ctx, cancel, run := s.nosqlRead(w, r, connection, database, info, string(raw), &input.Limit, 10*time.Minute)
+	if !run {
 		return
 	}
-	if limit > 0 && limit < input.Limit {
-		input.Limit = limit
-	}
-	target, err := s.engineConnection(r, connection, database)
-	if err != nil {
-		writeError(w, 502, "EXEC_ERROR", err.Error())
-		return
-	}
-	ctx, cancel := withConnectionTimeout(r, connection, timeout, 10*time.Minute)
 	defer cancel()
 	started := time.Now()
 	docs, truncated, err := s.engines.MongoAggregate(ctx, target, input)
-	duration := time.Since(started).Milliseconds()
-	if err != nil {
-		s.recordActivity(r, connection.ID, string(raw), "error", 0, duration, "", "", auditMeta{decision: "allow", errorMessage: err.Error()})
-		writeError(w, 502, "EXEC_ERROR", err.Error())
+	duration, ok := s.recordOutcome(w, r, connection, string(raw), started, int64(len(docs)), err)
+	if !ok {
 		return
 	}
-	s.recordActivity(r, connection.ID, string(raw), "success", int64(len(docs)), duration, "", "", auditMeta{decision: "allow"})
 	writeJSON(w, 200, map[string]any{"documents": docs, "truncated": truncated, "durationMs": duration, "limit": input.Limit})
 }
 
@@ -233,10 +193,7 @@ func (s *Server) mongoInsert(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "BAD_REQUEST", "collection is required")
 		return
 	}
-	database := input.Database
-	if database == "" {
-		database = connection.Database
-	}
+	database := cmp.Or(input.Database, connection.Database)
 	info := nosqlStatement(sqlguard.Insert, database, input.Collection, false)
 	raw, _ := json.Marshal(input)
 	target, ctx, cancel, run := s.nosqlWriteGuard(w, r, connection, database, info, string(raw))
@@ -246,13 +203,10 @@ func (s *Server) mongoInsert(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	started := time.Now()
 	id, err := s.engines.MongoInsertOne(ctx, target, input)
-	duration := time.Since(started).Milliseconds()
-	if err != nil {
-		s.recordActivity(r, connection.ID, string(raw), "error", 0, duration, "", "", auditMeta{decision: "allow", errorMessage: err.Error()})
-		writeError(w, 502, "EXEC_ERROR", err.Error())
+	duration, ok := s.recordOutcome(w, r, connection, string(raw), started, 1, err)
+	if !ok {
 		return
 	}
-	s.recordActivity(r, connection.ID, string(raw), "success", 1, duration, "", "", auditMeta{decision: "allow"})
 	writeJSON(w, 200, map[string]any{"id": json.RawMessage(id), "durationMs": duration})
 }
 
@@ -280,10 +234,7 @@ func (s *Server) mongoInsertMany(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "BAD_REQUEST", "at most 10000 documents can be inserted at once")
 		return
 	}
-	database := input.Database
-	if database == "" {
-		database = connection.Database
-	}
+	database := cmp.Or(input.Database, connection.Database)
 	info := nosqlStatement(sqlguard.Insert, database, input.Collection, false)
 	raw, _ := json.Marshal(input)
 	target, ctx, cancel, run := s.nosqlWriteGuard(w, r, connection, database, info, string(raw))
@@ -293,26 +244,31 @@ func (s *Server) mongoInsertMany(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	started := time.Now()
 	ids, err := s.engines.MongoInsertMany(ctx, target, input)
-	duration := time.Since(started).Milliseconds()
-	if err != nil {
-		s.recordActivity(r, connection.ID, string(raw), "error", 0, duration, "", "", auditMeta{decision: "allow", errorMessage: err.Error()})
-		writeError(w, 502, "EXEC_ERROR", err.Error())
+	duration, ok := s.recordOutcome(w, r, connection, string(raw), started, int64(len(ids)), err)
+	if !ok {
 		return
 	}
 	rawIDs := make([]json.RawMessage, len(ids))
 	for i, id := range ids {
 		rawIDs[i] = json.RawMessage(id)
 	}
-	s.recordActivity(r, connection.ID, string(raw), "success", int64(len(ids)), duration, "", "", auditMeta{decision: "allow"})
 	writeJSON(w, 200, map[string]any{"ids": rawIDs, "durationMs": duration})
 }
 
 func (s *Server) mongoUpdate(w http.ResponseWriter, r *http.Request) {
-	connection, ok := s.familyConnection(w, r, mongoEngines)
-	if !ok {
-		return
+	if connection, ok := s.familyConnection(w, r, mongoEngines); ok {
+		s.mongoUpdateOn(w, r, connection, nil)
 	}
-	identity := identityFromContext(r.Context())
+}
+
+func (s *Server) mongoDelete(w http.ResponseWriter, r *http.Request) {
+	if connection, ok := s.familyConnection(w, r, mongoEngines); ok {
+		s.mongoDeleteOn(w, r, connection, nil)
+	}
+}
+
+// mongoUpdateOn updates on its own, or inside transaction when it is set.
+func (s *Server) mongoUpdateOn(w http.ResponseWriter, r *http.Request, connection domain.Connection, transaction *mongoTxnEntry) {
 	var input struct {
 		engine.MongoUpdateInput
 		Backup bool `json:"backup"`
@@ -321,56 +277,22 @@ func (s *Server) mongoUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	input.Collection = strings.TrimSpace(input.Collection)
-	if input.Collection == "" {
-		writeError(w, 400, "BAD_REQUEST", "collection is required")
-		return
-	}
-	database := input.Database
-	if database == "" {
-		database = connection.Database
-	}
-	filter, err := engine.ParseMongoFilter(input.Filter)
-	if err != nil {
-		writeError(w, 400, "BAD_REQUEST", err.Error())
-		return
-	}
-	// hasWhere reflects the real filter, not a placeholder: an UPDATE with
-	// no predicate is exactly what the "no UPDATE/DELETE without WHERE"
-	// guardrail exists to catch.
-	info := nosqlStatement(sqlguard.Update, database, input.Collection, mongoFilterHasPredicate(filter))
 	raw, _ := json.Marshal(input)
-	target, ctx, cancel, run := s.nosqlWriteGuard(w, r, connection, database, info, string(raw))
-	if !run {
-		return
-	}
-	defer cancel()
-	var backupAnnotations Annotations
-	if input.Backup {
-		backupAnnotations = s.mongoCaptureBackup(ctx, identity, connection, target, database, input.Collection, "update", string(raw), input.Filter, input.Many)
-		if reason, ok := backupAnnotations["backupBlocked"].(string); ok {
-			writeError(w, http.StatusConflict, "BACKUP_UNAVAILABLE", reason)
-			return
+	change := mongoChange{kind: sqlguard.Update, database: input.Database, collection: input.Collection, filter: input.Filter, many: input.Many, backup: input.Backup, statement: string(raw)}
+	s.runMongoChange(w, r, connection, transaction, change, func(ctx context.Context, target engine.Connection) (int64, map[string]any, error) {
+		var matched, modified int64
+		var err error
+		if transaction != nil {
+			matched, modified, err = transaction.transaction.UpdateOne(input.MongoUpdateInput)
+		} else {
+			matched, modified, err = s.engines.MongoUpdateOne(ctx, target, input.MongoUpdateInput)
 		}
-	}
-	started := time.Now()
-	matched, modified, err := s.engines.MongoUpdateOne(ctx, target, input.MongoUpdateInput)
-	duration := time.Since(started).Milliseconds()
-	if err != nil {
-		s.discardRowBackup(identity, backupAnnotations)
-		s.recordActivity(r, connection.ID, string(raw), "error", 0, duration, "", "", auditMeta{decision: "allow", errorMessage: err.Error()})
-		writeError(w, 502, "EXEC_ERROR", err.Error())
-		return
-	}
-	s.recordActivity(r, connection.ID, string(raw), "success", modified, duration, "", "", auditMeta{decision: "allow"})
-	writeJSON(w, 200, backupAnnotations.addTo(map[string]any{"matchedCount": matched, "modifiedCount": modified, "durationMs": duration}))
+		return modified, map[string]any{"matchedCount": matched, "modifiedCount": modified}, err
+	})
 }
 
-func (s *Server) mongoDelete(w http.ResponseWriter, r *http.Request) {
-	connection, ok := s.familyConnection(w, r, mongoEngines)
-	if !ok {
-		return
-	}
-	identity := identityFromContext(r.Context())
+// mongoDeleteOn deletes on its own, or inside transaction when it is set.
+func (s *Server) mongoDeleteOn(w http.ResponseWriter, r *http.Request, connection domain.Connection, transaction *mongoTxnEntry) {
 	var input struct {
 		engine.MongoDeleteInput
 		Backup bool `json:"backup"`
@@ -379,43 +301,91 @@ func (s *Server) mongoDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	input.Collection = strings.TrimSpace(input.Collection)
-	if input.Collection == "" {
+	raw, _ := json.Marshal(input)
+	change := mongoChange{kind: sqlguard.Delete, database: input.Database, collection: input.Collection, filter: input.Filter, many: input.Many, backup: input.Backup, statement: string(raw)}
+	s.runMongoChange(w, r, connection, transaction, change, func(ctx context.Context, target engine.Connection) (int64, map[string]any, error) {
+		var deleted int64
+		var err error
+		if transaction != nil {
+			deleted, err = transaction.transaction.DeleteOne(input.MongoDeleteInput)
+		} else {
+			deleted, err = s.engines.MongoDeleteOne(ctx, target, input.MongoDeleteInput)
+		}
+		return deleted, map[string]any{"deletedCount": deleted}, err
+	})
+}
+
+// mongoChange is what an update and a delete of the documents a filter
+// matches have in common.
+type mongoChange struct {
+	kind                 sqlguard.Kind
+	database, collection string
+	filter               json.RawMessage
+	many, backup         bool
+	statement            string
+}
+
+// runMongoChange checks the policies, backs the matched documents up when
+// asked, then runs the change. A change inside a transaction uses the
+// transaction's database and session, for the backup too; run gets no
+// connection then.
+func (s *Server) runMongoChange(w http.ResponseWriter, r *http.Request, connection domain.Connection, transaction *mongoTxnEntry, change mongoChange, run func(context.Context, engine.Connection) (int64, map[string]any, error)) {
+	if change.collection == "" {
 		writeError(w, 400, "BAD_REQUEST", "collection is required")
 		return
 	}
-	database := input.Database
-	if database == "" {
-		database = connection.Database
-	}
-	filter, err := engine.ParseMongoFilter(input.Filter)
+	filter, err := engine.ParseMongoFilter(change.filter)
 	if err != nil {
 		writeError(w, 400, "BAD_REQUEST", err.Error())
 		return
 	}
-	info := nosqlStatement(sqlguard.Delete, database, input.Collection, mongoFilterHasPredicate(filter))
-	raw, _ := json.Marshal(input)
-	target, ctx, cancel, run := s.nosqlWriteGuard(w, r, connection, database, info, string(raw))
-	if !run {
-		return
+	database := cmp.Or(change.database, connection.Database)
+	if transaction != nil {
+		database = transaction.database
 	}
-	defer cancel()
-	var backupAnnotations Annotations
-	if input.Backup {
-		backupAnnotations = s.mongoCaptureBackup(ctx, identity, connection, target, database, input.Collection, "delete", string(raw), input.Filter, input.Many)
-		if reason, ok := backupAnnotations["backupBlocked"].(string); ok {
+	// HasWhere reflects the real filter, not a placeholder: a change with no
+	// predicate is exactly what the "no UPDATE/DELETE without WHERE"
+	// guardrail exists to catch.
+	info := nosqlStatement(change.kind, database, change.collection, mongoFilterHasPredicate(filter))
+	ctx, target := r.Context(), engine.Connection{}
+	if transaction != nil {
+		if _, allowed := s.nosqlPolicyAllowed(w, r, connection, info, change.statement); !allowed {
+			return
+		}
+		transaction.mu.Lock()
+		defer transaction.mu.Unlock()
+	} else {
+		var cancel context.CancelFunc
+		var allowed bool
+		if target, ctx, cancel, allowed = s.nosqlWriteGuard(w, r, connection, database, info, change.statement); !allowed {
+			return
+		}
+		defer cancel()
+	}
+	identity := identityFromContext(r.Context())
+	var annotations Annotations
+	if change.backup {
+		find := func(input engine.MongoFindInput) ([]json.RawMessage, bool, error) {
+			if transaction != nil {
+				return transaction.transaction.FindMany(input)
+			}
+			return s.engines.MongoFind(ctx, target, input)
+		}
+		annotations = s.mongoCaptureBackup(identity, connection, database, change, find)
+		if reason, ok := annotations["backupBlocked"].(string); ok {
 			writeError(w, http.StatusConflict, "BACKUP_UNAVAILABLE", reason)
 			return
 		}
 	}
 	started := time.Now()
-	deleted, err := s.engines.MongoDeleteOne(ctx, target, input.MongoDeleteInput)
-	duration := time.Since(started).Milliseconds()
+	changed, reply, err := run(ctx, target)
 	if err != nil {
-		s.discardRowBackup(identity, backupAnnotations)
-		s.recordActivity(r, connection.ID, string(raw), "error", 0, duration, "", "", auditMeta{decision: "allow", errorMessage: err.Error()})
-		writeError(w, 502, "EXEC_ERROR", err.Error())
+		s.discardRowBackup(identity, annotations)
+	}
+	duration, ok := s.recordOutcome(w, r, connection, change.statement, started, changed, err)
+	if !ok {
 		return
 	}
-	s.recordActivity(r, connection.ID, string(raw), "success", deleted, duration, "", "", auditMeta{decision: "allow"})
-	writeJSON(w, 200, backupAnnotations.addTo(map[string]any{"deletedCount": deleted, "durationMs": duration}))
+	reply["durationMs"] = duration
+	writeJSON(w, 200, annotations.addTo(reply))
 }

@@ -1,6 +1,8 @@
 package api
 
 import (
+	"cmp"
+	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -31,36 +33,21 @@ func (s *Server) elasticsearchSearch(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "BAD_REQUEST", "size must be between 1 and 10000")
 		return
 	}
-	database := connection.Database
-	if database == "" {
-		database = "elasticsearch"
-	}
+	database := cmp.Or(connection.Database, "elasticsearch")
 	hasQuery := len(input.Query) > 0 && strings.TrimSpace(string(input.Query)) != "{}" || len(input.SearchAfter) > 0 || len(input.Aggs) > 0
 	info := nosqlObjects(sqlguard.Select, database, engine.ElasticsearchNames(input.Index, input.Query, input.Aggs), hasQuery)
 	raw, _ := json.Marshal(input)
-	limit, timeout, allowed := s.nosqlReadGuard(w, r, connection, info, string(raw))
-	if !allowed {
+	target, ctx, cancel, run := s.nosqlRead(w, r, connection, database, info, string(raw), &input.Size, 10*time.Minute)
+	if !run {
 		return
 	}
-	if limit > 0 && limit < input.Size {
-		input.Size = limit
-	}
-	target, err := s.engineConnection(r, connection, database)
-	if err != nil {
-		writeError(w, 502, "EXEC_ERROR", err.Error())
-		return
-	}
-	ctx, cancel := withConnectionTimeout(r, connection, timeout, 10*time.Minute)
 	defer cancel()
 	started := time.Now()
 	result, err := s.engines.ElasticsearchSearch(ctx, target, input)
-	duration := time.Since(started).Milliseconds()
-	if err != nil {
-		s.recordActivity(r, connection.ID, string(raw), "error", 0, duration, "", "", auditMeta{decision: "allow", errorMessage: err.Error()})
-		writeError(w, 502, "EXEC_ERROR", err.Error())
+	duration, ok := s.recordOutcome(w, r, connection, string(raw), started, int64(len(result.Documents)), err)
+	if !ok {
 		return
 	}
-	s.recordActivity(r, connection.ID, string(raw), "success", int64(len(result.Documents)), duration, "", "", auditMeta{decision: "allow"})
 	writeJSON(w, 200, map[string]any{"documents": result.Documents, "truncated": result.Truncated, "aggregations": result.Aggregations, "searchAfter": result.SearchAfter, "durationMs": duration, "limit": input.Size})
 }
 
@@ -78,10 +65,7 @@ func (s *Server) elasticsearchIndex(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "BAD_REQUEST", "index and id are required")
 		return
 	}
-	database := connection.Database
-	if database == "" {
-		database = "elasticsearch"
-	}
+	database := cmp.Or(connection.Database, "elasticsearch")
 	// Always targets exactly one document by id, index or replace.
 	info := nosqlObjects(sqlguard.Update, database, engine.ElasticsearchNames(input.Index), true)
 	raw, _ := json.Marshal(input)
@@ -92,13 +76,10 @@ func (s *Server) elasticsearchIndex(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	started := time.Now()
 	id, err := s.engines.ElasticsearchIndex(ctx, target, input)
-	duration := time.Since(started).Milliseconds()
-	if err != nil {
-		s.recordActivity(r, connection.ID, string(raw), "error", 0, duration, "", "", auditMeta{decision: "allow", errorMessage: err.Error()})
-		writeError(w, 502, "EXEC_ERROR", err.Error())
+	duration, ok := s.recordOutcome(w, r, connection, string(raw), started, 1, err)
+	if !ok {
 		return
 	}
-	s.recordActivity(r, connection.ID, string(raw), "success", 1, duration, "", "", auditMeta{decision: "allow"})
 	writeJSON(w, 200, map[string]any{"id": id, "durationMs": duration})
 }
 
@@ -127,10 +108,7 @@ func (s *Server) elasticsearchBulkIndex(w http.ResponseWriter, r *http.Request) 
 		writeError(w, 400, "BAD_REQUEST", "at most 10000 documents can be indexed at once")
 		return
 	}
-	database := connection.Database
-	if database == "" {
-		database = "elasticsearch"
-	}
+	database := cmp.Or(connection.Database, "elasticsearch")
 	info := nosqlObjects(sqlguard.Insert, database, engine.ElasticsearchNames(input.Index), false)
 	raw, _ := json.Marshal(input)
 	target, ctx, cancel, run := s.nosqlWriteGuard(w, r, connection, database, info, string(raw))
@@ -140,106 +118,70 @@ func (s *Server) elasticsearchBulkIndex(w http.ResponseWriter, r *http.Request) 
 	defer cancel()
 	started := time.Now()
 	result, err := s.engines.ElasticsearchBulkIndex(ctx, target, input)
-	duration := time.Since(started).Milliseconds()
-	if err != nil {
-		s.recordActivity(r, connection.ID, string(raw), "error", 0, duration, "", "", auditMeta{decision: "allow", errorMessage: err.Error()})
-		writeError(w, 502, "EXEC_ERROR", err.Error())
+	duration, ok := s.recordOutcome(w, r, connection, string(raw), started, int64(len(result.IDs)), err)
+	if !ok {
 		return
 	}
-	s.recordActivity(r, connection.ID, string(raw), "success", int64(len(result.IDs)), duration, "", "", auditMeta{decision: "allow"})
 	writeJSON(w, 200, map[string]any{"ids": result.IDs, "errors": result.Errors, "durationMs": duration})
 }
 
 func (s *Server) elasticsearchUpdate(w http.ResponseWriter, r *http.Request) {
-	connection, ok := s.familyConnection(w, r, elasticsearchEngines)
-	if !ok {
-		return
-	}
-	identity := identityFromContext(r.Context())
 	var input struct {
 		engine.ElasticsearchUpdateInput
 		Backup bool `json:"backup"`
 	}
-	if !decodeJSON(w, r, &input) {
-		return
-	}
-	input.Index, input.ID = strings.TrimSpace(input.Index), strings.TrimSpace(input.ID)
-	if input.Index == "" || input.ID == "" {
-		writeError(w, 400, "BAD_REQUEST", "index and id are required")
-		return
-	}
-	database := connection.Database
-	if database == "" {
-		database = "elasticsearch"
-	}
-	// Always targets exactly one document by id.
-	info := nosqlObjects(sqlguard.Update, database, engine.ElasticsearchNames(input.Index), true)
-	raw, _ := json.Marshal(input)
-	target, ctx, cancel, run := s.nosqlWriteGuard(w, r, connection, database, info, string(raw))
-	if !run {
-		return
-	}
-	defer cancel()
-	var backupAnnotations Annotations
-	if input.Backup {
-		backupAnnotations = s.elasticsearchCaptureBackup(ctx, identity, connection, target, database, input.Index, input.ID, "update", string(raw))
-	}
-	started := time.Now()
-	err := s.engines.ElasticsearchUpdate(ctx, target, input.ElasticsearchUpdateInput)
-	duration := time.Since(started).Milliseconds()
-	if err != nil {
-		s.discardRowBackup(identity, backupAnnotations)
-		s.recordActivity(r, connection.ID, string(raw), "error", 0, duration, "", "", auditMeta{decision: "allow", errorMessage: err.Error()})
-		writeError(w, 502, "EXEC_ERROR", err.Error())
-		return
-	}
-	s.recordActivity(r, connection.ID, string(raw), "success", 1, duration, "", "", auditMeta{decision: "allow"})
-	writeJSON(w, 200, backupAnnotations.addTo(map[string]any{"durationMs": duration}))
+	s.elasticsearchChange(w, r, sqlguard.Update, &input, &input.Index, &input.ID, &input.Backup, func(ctx context.Context, target engine.Connection) error {
+		return s.engines.ElasticsearchUpdate(ctx, target, input.ElasticsearchUpdateInput)
+	})
 }
 
 func (s *Server) elasticsearchDelete(w http.ResponseWriter, r *http.Request) {
-	connection, ok := s.familyConnection(w, r, elasticsearchEngines)
-	if !ok {
-		return
-	}
-	identity := identityFromContext(r.Context())
 	var input struct {
 		engine.ElasticsearchDeleteInput
 		Backup bool `json:"backup"`
 	}
-	if !decodeJSON(w, r, &input) {
+	s.elasticsearchChange(w, r, sqlguard.Delete, &input, &input.Index, &input.ID, &input.Backup, func(ctx context.Context, target engine.Connection) error {
+		return s.engines.ElasticsearchDelete(ctx, target, input.ElasticsearchDeleteInput)
+	})
+}
+
+// elasticsearchChange updates or deletes one document by id: decode input,
+// check the policies, back the document up when asked, then run. index, id
+// and backup point into input, which is filled here.
+func (s *Server) elasticsearchChange(w http.ResponseWriter, r *http.Request, kind sqlguard.Kind, input any, index, id *string, backup *bool, run func(context.Context, engine.Connection) error) {
+	connection, ok := s.familyConnection(w, r, elasticsearchEngines)
+	if !ok {
 		return
 	}
-	input.Index, input.ID = strings.TrimSpace(input.Index), strings.TrimSpace(input.ID)
-	if input.Index == "" || input.ID == "" {
+	if !decodeJSON(w, r, input) {
+		return
+	}
+	*index, *id = strings.TrimSpace(*index), strings.TrimSpace(*id)
+	if *index == "" || *id == "" {
 		writeError(w, 400, "BAD_REQUEST", "index and id are required")
 		return
 	}
-	database := connection.Database
-	if database == "" {
-		database = "elasticsearch"
-	}
-	// Always targets exactly one document by id.
-	info := nosqlObjects(sqlguard.Delete, database, engine.ElasticsearchNames(input.Index), true)
+	database := cmp.Or(connection.Database, "elasticsearch")
+	info := nosqlObjects(kind, database, engine.ElasticsearchNames(*index), true)
 	raw, _ := json.Marshal(input)
-	target, ctx, cancel, run := s.nosqlWriteGuard(w, r, connection, database, info, string(raw))
-	if !run {
+	target, ctx, cancel, allowed := s.nosqlWriteGuard(w, r, connection, database, info, string(raw))
+	if !allowed {
 		return
 	}
 	defer cancel()
-	var backupAnnotations Annotations
-	if input.Backup {
-		backupAnnotations = s.elasticsearchCaptureBackup(ctx, identity, connection, target, database, input.Index, input.ID, "delete", string(raw))
+	identity := identityFromContext(r.Context())
+	var annotations Annotations
+	if *backup {
+		annotations = s.elasticsearchCaptureBackup(ctx, identity, connection, target, database, *index, *id, backupKind(kind), string(raw))
 	}
 	started := time.Now()
-	err := s.engines.ElasticsearchDelete(ctx, target, input.ElasticsearchDeleteInput)
-	duration := time.Since(started).Milliseconds()
+	err := run(ctx, target)
 	if err != nil {
-		s.discardRowBackup(identity, backupAnnotations)
-		s.recordActivity(r, connection.ID, string(raw), "error", 0, duration, "", "", auditMeta{decision: "allow", errorMessage: err.Error()})
-		writeError(w, 502, "EXEC_ERROR", err.Error())
+		s.discardRowBackup(identity, annotations)
+	}
+	duration, ok := s.recordOutcome(w, r, connection, string(raw), started, 1, err)
+	if !ok {
 		return
 	}
-	s.recordActivity(r, connection.ID, string(raw), "success", 1, duration, "", "", auditMeta{decision: "allow"})
-	writeJSON(w, 200, backupAnnotations.addTo(map[string]any{"durationMs": duration}))
+	writeJSON(w, 200, annotations.addTo(map[string]any{"durationMs": duration}))
 }

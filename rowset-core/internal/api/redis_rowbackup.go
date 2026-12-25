@@ -2,11 +2,9 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/rowsetdev/rowset-studio/rowset-core/internal/domain"
 	"github.com/rowsetdev/rowset-studio/rowset-core/internal/engine"
@@ -47,19 +45,7 @@ func (s *Server) redisCaptureBackup(ctx context.Context, identity domain.Identit
 		return nil
 	}
 	payload := redisRowBackupPayload{BackupID: id.New(), UserID: identity.UserID, Statement: statement, Database: database, Key: key, Existed: snapshot.Existed, Dump: snapshot.Dump, TTLMs: snapshot.TTLMs}
-	plain, err := json.Marshal(payload)
-	if err != nil {
-		return Annotations{"backupSkipped": "the backup could not be stored"}
-	}
-	ciphertext, nonce, err := s.vault.Encrypt(plain)
-	if err != nil {
-		return Annotations{"backupSkipped": "the backup could not be stored"}
-	}
-	item := store.RowBackup{ID: payload.BackupID, OrgID: identity.OrgID, UserID: identity.UserID, ConnectionID: connection.ID, Database: database, Schema: "", Table: key, Kind: kind, Rows: 1, Ciphertext: ciphertext, Nonce: nonce, CreatedAt: time.Now().UTC().Format(time.RFC3339Nano)}
-	if err := s.store.CreateRowBackup(context.Background(), item); err != nil {
-		return Annotations{"backupSkipped": "the backup could not be stored"}
-	}
-	return Annotations{"backup": map[string]any{"id": item.ID, "rows": int64(1)}}
+	return s.storeRowBackup(identity, connection, payload, store.RowBackup{Database: database, Table: key, Kind: kind, Rows: 1})
 }
 
 func (p redisRowBackupPayload) envelope() (string, string) { return p.BackupID, p.UserID }
@@ -89,33 +75,17 @@ func redisRestoreScript(item store.RowBackup, payload redisRowBackupPayload) str
 // applyRedisRowBackup is applyRowBackup for a Redis backup: same auth and
 // policy checks, but the restore runs through RESTORE (or DEL, if the key
 // didn't exist before) instead of parsed SQL statements.
-func (s *Server) applyRedisRowBackup(w http.ResponseWriter, r *http.Request, identity domain.Identity, connection domain.Connection, item store.RowBackup) {
+func (s *Server) applyRedisRowBackup(w http.ResponseWriter, r *http.Request, connection domain.Connection, item store.RowBackup) {
 	payload, err := s.openRedisRowBackup(item)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "INTERNAL", "the backup could not be read")
 		return
 	}
-	info := nosqlStatement(sqlguard.Update, payload.Database, payload.Key, true)
-	timeout, allowed := s.nosqlPolicyAllowed(w, r, connection, info, payload.Statement)
-	if !allowed {
-		return
-	}
-	target, err := s.engineConnection(r, connection, payload.Database)
-	if err != nil {
-		writeError(w, http.StatusBadGateway, "EXEC_ERROR", err.Error())
-		return
-	}
-	ctx, cancel := withConnectionTimeout(r, connection, timeout, 10*time.Minute)
-	defer cancel()
-	started := time.Now()
-	err = s.engines.RedisRestoreSnapshot(ctx, target, payload.Key, engine.RedisSnapshot{Existed: payload.Existed, Dump: payload.Dump, TTLMs: payload.TTLMs})
-	duration := elapsedMilliseconds(started)
-	statement := fmt.Sprintf("-- Row backup restore: key %s\n%s", payload.Key, payload.Statement)
-	if err != nil {
-		s.recordActivity(r, connection.ID, statement, "error", 0, duration, "", "", auditMeta{decision: "allow", errorMessage: err.Error()})
-		writeError(w, http.StatusBadGateway, "EXEC_ERROR", err.Error())
-		return
-	}
-	s.recordActivity(r, connection.ID, statement, "success", 1, duration, "", "", auditMeta{decision: "allow"})
-	writeJSON(w, http.StatusOK, map[string]any{"rows": 1})
+	label := "key " + payload.Key
+	s.restoreObjects(w, r, connection, sqlguard.Update, payload.Database, payload.Key, label, payload.Statement, func(ctx context.Context, target engine.Connection) (int64, error) {
+		if err := s.engines.RedisRestoreSnapshot(ctx, target, payload.Key, engine.RedisSnapshot{Existed: payload.Existed, Dump: payload.Dump, TTLMs: payload.TTLMs}); err != nil {
+			return 0, err
+		}
+		return 1, nil
+	})
 }

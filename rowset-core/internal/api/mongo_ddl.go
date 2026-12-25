@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -27,10 +28,7 @@ func (s *Server) mongoCollectionDDL(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "BAD_REQUEST", err.Error())
 		return
 	}
-	database := input.Database
-	if database == "" {
-		database = connection.Database
-	}
+	database := cmp.Or(input.Database, connection.Database)
 	info := nosqlStatement(sqlguard.DDL, database, input.Collection, false)
 	info.IsDrop = engine.MongoDDLIsDrop(input.Operation)
 	raw, _ := json.Marshal(input)
@@ -42,12 +40,9 @@ func (s *Server) mongoCollectionDDL(w http.ResponseWriter, r *http.Request) {
 	input.Database = database
 	started := time.Now()
 	result, err := s.engines.MongoCollectionDDL(ctx, target, input)
-	duration := time.Since(started).Milliseconds()
-	if err != nil {
-		s.recordActivity(r, connection.ID, string(raw), "error", 0, duration, "", "", auditMeta{decision: "allow", errorMessage: err.Error()})
-		writeError(w, 502, "EXEC_ERROR", err.Error())
+	duration, ok := s.recordOutcome(w, r, connection, string(raw), started, 0, err)
+	if !ok {
 		return
 	}
-	s.recordActivity(r, connection.ID, string(raw), "success", 0, duration, "", "", auditMeta{decision: "allow"})
 	writeJSON(w, http.StatusOK, map[string]any{"result": result, "durationMs": duration})
 }
