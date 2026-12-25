@@ -10,8 +10,8 @@ This inventory covers the local Rowset distribution. It maps public feature clai
 | Block DROP and TRUNCATE | Core; default on; ALTER … DROP is included in DROP detection | `rowset-core/sqlguard/parser.go`, `rowset-core/internal/policy/policy.go` |
 | Restrict SELECT without WHERE | Optional Core policy; constant SELECTs remain allowed | `rowset-core/internal/api/policies.go` |
 | Custom policies | Table/schema/statement blocks, result caps, write time windows; DDL rule includes ALTER | `rowset-core/internal/api/policies.go` |
-| Query timeout and read-only connections | Core; connection and policy controls | `rowset-core/internal/api/query.go`, `rowset-core/internal/api/connections.go` |
-| Capture and restore row backups | Studio requests capture; Core stores/restores eligible operations | `rowset-studio/src/lib/preferences.ts`, `rowset-core/internal/api/rowbackup.go` and engine-specific row-backup handlers |
+| Query timeout and read-only connections | Core; connection and policy controls | `rowset-core/internal/api/governance.go`, `rowset-core/internal/api/connections.go` |
+| Capture and restore row backups | Studio requests capture; Core stores/restores eligible operations | `rowset-studio/src/lib/preferences.ts`, `rowset-core/internal/api/rowbackup*.go` |
 | Manual transactions | Studio Commit/Rollback on supported engines | `rowset-core/internal/api/transactions.go`, `rowset-core/internal/api/mongo_transactions.go` |
 | Audit and history | Core records statement, identity, connection, time, status, row counts, duration and policy outcome | `rowset-core/internal/api/query.go`, `rowset-core/internal/activity/activity.go` |
 
@@ -44,7 +44,7 @@ This inventory covers the local Rowset distribution. It maps public feature clai
 | CSV imports and data exports | Studio mapping/preview; shell/CLI result export; MongoDB whole-collection JSON/CSV export; formats depend on engine | `rowset-core/internal/api/csvimport.go`, `export.go`, `rowset-core/internal/engine/mongodb_export.go`, `rowset-core/internal/app/cli_shell_tools.go` |
 | DuckDB file datasets | Studio and CLI CSV/JSON/Parquet import, SQL querying, Parquet export | `rowset-core/internal/api/dataset.go`, `rowset-core/internal/engine/duckdb_dataset.go` |
 | Primary/replica routing | Configured multi-node connections; role detection and read-only secondary targets | `rowset-core/internal/api/query.go`, `rowset-core/internal/engine/` |
-| TLS, SSH and local credentials | Connection controls; encrypted personal store | `rowset-core/internal/api/connections.go`, `rowset-core/internal/store/` |
+| TLS, SSH and local credentials | Connection controls; encrypted personal store | `rowset-core/internal/api/connection_secrets.go`, `rowset-core/internal/store/` |
 
 ## Recovery and client boundaries
 

@@ -335,7 +335,7 @@ func jsonSafe(v any) any {
 }
 
 // CassandraValue is one captured cell for row-backup storage: Kind picks
-// the literal syntax a restore writes it back with (see cassandra_rowbackup.go
+// the literal syntax a restore writes it back with (see rowbackup_cassandra.go
 // in package api), Value is always text so the payload is plain JSON.
 type CassandraValue struct {
 	Kind  string

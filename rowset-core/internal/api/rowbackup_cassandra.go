@@ -106,10 +106,6 @@ type cassandraRowBackupPayload struct {
 	Rows       [][]backupValue `json:"rows"`
 }
 
-// cassandraCaptureBackup saves the rows a simple UPDATE or DELETE is about
-// to change, the same way captureRowBackup does for SQL. It returns nil when
-// the statement isn't a simple single-table UPDATE/DELETE — nothing to back
-// up, not an error.
 // cassandraBackupSelectList keeps an UPDATE's backup to the primary key and
 // the columns the statement writes, the same way the SQL engines do, so a
 // restore never puts back a column this statement never touched. Anything it
@@ -139,6 +135,10 @@ func cassandraBackupSelectList(plan backupTarget, info sqlguard.Info, primaryKey
 	return strings.Join(list, ", ")
 }
 
+// cassandraCaptureBackup saves the rows a simple UPDATE or DELETE is about
+// to change, the same way captureRowBackup does for SQL. It returns nil when
+// the statement isn't a simple single-table UPDATE/DELETE — nothing to back
+// up, not an error.
 func (s *Server) cassandraCaptureBackup(ctx context.Context, identity domain.Identity, connection domain.Connection, info sqlguard.Info, target engine.Connection, keyspace, statement string) Annotations {
 	plan, ok := cassandraBackupTargetOf(info)
 	skipped := func(reason string) Annotations { return Annotations{"backupSkipped": reason} }

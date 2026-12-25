@@ -3,7 +3,6 @@ package api
 import (
 	"context"
 	"encoding/json"
-	"github.com/rowsetdev/rowset-studio/rowset-core/internal/store"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -11,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/rowsetdev/rowset-studio/rowset-core/internal/store"
 
 	"github.com/rowsetdev/rowset-studio/rowset-core/internal/domain"
 )

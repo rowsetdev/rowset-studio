@@ -1,8 +1,9 @@
 package api
 
 import (
-	"github.com/rowsetdev/rowset-studio/rowset-core/internal/engine"
 	"net/http"
+
+	"github.com/rowsetdev/rowset-studio/rowset-core/internal/engine"
 )
 
 func (s *Server) connectionSchemaScript(w http.ResponseWriter, r *http.Request) {

@@ -2,10 +2,11 @@ package api
 
 import (
 	"encoding/json"
-	"github.com/rowsetdev/rowset-studio/rowset-core/internal/domain"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/rowsetdev/rowset-studio/rowset-core/internal/domain"
 )
 
 func TestNDJSONTransformsBeforeStreamingAndHonorsLimit(t *testing.T) {
