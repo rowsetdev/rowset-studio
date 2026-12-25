@@ -1,5 +1,6 @@
-// Custom select: a styled trigger + floating listbox, replacing the native
-// <select> so the open menu matches the app (theme-aware, consistent chrome).
+// The one dropdown every screen uses: a styled trigger and a floating listbox.
+// A native <select> opens the operating system's own menu, which ignores the
+// app's theme, so ESLint rejects it; use this, or Select from ui.tsx.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "./Icon";
@@ -8,7 +9,16 @@ export interface Option {
   value: string;
   label: string;
   hint?: string;
+  disabled?: boolean;
 }
+
+/** Longer lists than this get a search box, in place of a native select's type-ahead. */
+const searchFrom = 12;
+
+const sizes = {
+  md: { trigger: "h-8 px-2.5 text-[13px]", option: "px-2 py-1.5 text-[13px]" },
+  sm: { trigger: "h-7 px-2 text-xs", option: "px-2 py-1 text-xs" },
+};
 
 export function Dropdown({
   value,
@@ -17,7 +27,9 @@ export function Dropdown({
   placeholder = "Select…",
   disabled = false,
   className = "",
-  searchable = false,
+  searchable = options.length > searchFrom,
+  size = "md",
+  id,
   style,
   menuMinWidth,
   ariaLabel,
@@ -29,6 +41,8 @@ export function Dropdown({
   disabled?: boolean;
   className?: string;
   searchable?: boolean;
+  size?: keyof typeof sizes;
+  id?: string;
   style?: React.CSSProperties;
   menuMinWidth?: number;
   ariaLabel?: string;
@@ -59,12 +73,13 @@ export function Dropdown({
     function onKey(e: KeyboardEvent) {
       if (e.key === "Escape") setOpen(false);
       if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
-      const items = [...(menuRef.current?.querySelectorAll<HTMLButtonElement>("button") ?? [])];
+      const items = [...(menuRef.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? [])];
       if (!items.length) return;
       e.preventDefault();
+      const step = e.key === "ArrowDown" ? 1 : -1;
       const at = items.indexOf(document.activeElement as HTMLButtonElement);
       const from = at < 0 ? items.findIndex((item) => item.dataset.selected) : at;
-      items[(from + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length].focus();
+      items[from < 0 ? (step > 0 ? 0 : items.length - 1) : (from + step + items.length) % items.length].focus();
     }
     document.addEventListener("mousedown", onDoc);
     document.addEventListener("keydown", onKey);
@@ -81,10 +96,10 @@ export function Dropdown({
     function positionMenu() {
       const rect = ref.current?.getBoundingClientRect();
       if (!rect) return;
-      const estimatedHeight = Math.min(256, Math.max(40, options.length * 36 + 8));
+      const estimatedHeight = Math.min(256, Math.max(40, options.length * 36 + 8 + (searchable ? 36 : 0)));
       const openAbove = window.innerHeight - rect.bottom < estimatedHeight && rect.top > estimatedHeight;
       const viewportPadding = 8;
-      const width = Math.min(Math.max(rect.width, menuMinWidth ?? rect.width), window.innerWidth - viewportPadding * 2);
+      const width = Math.min(Math.max(rect.width, menuMinWidth ?? 160), window.innerWidth - viewportPadding * 2);
       const left = Math.min(Math.max(viewportPadding, rect.left), window.innerWidth - width - viewportPadding);
       setMenuStyle({
         position: "fixed",
@@ -100,17 +115,21 @@ export function Dropdown({
       window.removeEventListener("resize", positionMenu);
       window.removeEventListener("scroll", positionMenu, true);
     };
-  }, [menuMinWidth, open, options.length]);
+  }, [menuMinWidth, open, options.length, searchable]);
 
   return (
     <div ref={ref} className={`relative ${className}`} style={style} data-rowset-dropdown-open={open ? "true" : undefined}>
       <button
         type="button"
+        id={id}
         aria-label={ariaLabel}
+        aria-haspopup="listbox"
+        data-value={value}
         aria-expanded={open}
         disabled={disabled}
         onClick={() => setOpen((o) => !o)}
-        className={`flex h-8 w-full items-center justify-between gap-2 rounded-md border border-slate-200 bg-white px-2.5 text-[13px] text-slate-800 transition hover:border-slate-300 focus:border-cyan-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-100 dark:hover:border-slate-700 ${
+        onKeyDown={(event) => { if (!open && event.key === "ArrowDown") { event.preventDefault(); event.stopPropagation(); setOpen(true); } }}
+        className={`flex ${sizes[size].trigger} w-full items-center justify-between gap-2 rounded-md border border-slate-200 bg-white text-slate-800 transition hover:border-slate-300 focus:border-cyan-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-100 dark:hover:border-slate-700 ${
           open ? "border-cyan-500 dark:border-cyan-500" : ""
         }`}
       >
@@ -119,12 +138,19 @@ export function Dropdown({
       </button>
 
       {open && createPortal(
-        <div ref={menuRef} style={menuStyle} className="fixed z-[100] max-h-64 overflow-auto rounded-lg border border-slate-200 bg-white p-1 shadow-lg dark:border-slate-700 dark:bg-slate-900">
+        <div ref={menuRef} role="listbox" aria-label={ariaLabel} style={menuStyle} className="fixed z-[100] max-h-64 overflow-auto rounded-lg border border-slate-200 bg-white p-1 shadow-lg dark:border-slate-700 dark:bg-slate-900">
           {searchable && (
             <input
               autoFocus
               value={search}
               onChange={(event) => setSearch(event.target.value)}
+              onKeyDown={(event) => {
+                const first = visibleOptions.find((option) => !option.disabled);
+                if (event.key !== "Enter" || !first) return;
+                event.preventDefault();
+                onChange(first.value);
+                setOpen(false);
+              }}
               placeholder="Search…"
               className="mb-1 h-8 w-full rounded-md border border-slate-200 bg-white px-2 text-[13px] outline-none focus:border-cyan-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
             />
@@ -136,13 +162,17 @@ export function Dropdown({
               <button
                 key={o.value}
                 type="button"
+                role="option"
+                aria-selected={active}
+                disabled={o.disabled}
+                data-value={o.value}
                 data-selected={active || undefined}
                 onClick={() => {
                   onChange(o.value);
                   setOpen(false);
                   setSearch("");
                 }}
-                className={`flex w-full items-center justify-between gap-3 rounded-md px-2 py-1.5 text-left text-[13px] transition ${
+                className={`flex w-full items-center justify-between gap-3 rounded-md ${sizes[size].option} text-left transition disabled:cursor-not-allowed disabled:opacity-40 ${
                   active
                     ? "bg-cyan-50 text-slate-900 dark:bg-cyan-500/15 dark:text-slate-50"
                     : "text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"

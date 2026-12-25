@@ -16,6 +16,7 @@ export default tseslint.config(
       },
     },
     rules: {
+      "no-restricted-syntax": ["error", { selector: "JSXOpeningElement[name.name='select']", message: "Use Select (components/ui) or Dropdown: a native select opens the operating system's own menu." }],
       "@typescript-eslint/no-explicit-any": "off",
       "@typescript-eslint/no-unused-vars": ["error", { argsIgnorePattern: "^_" }],
     },

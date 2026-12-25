@@ -1,7 +1,7 @@
 import { lazy, memo, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "../../components/Icon";
 import { useActiveExtensions } from "../../app/extensions";
-import { Modal } from "../../components/ui";
+import { Modal, Select } from "../../components/ui";
 import { QueryResult } from "./api";
 import { deleteStatements, editTarget, insertStatements, updateStatements, type EditTarget } from "./rowEdits";
 import SqlCode from "./SqlCode";
@@ -214,8 +214,8 @@ function ResultsGrid({ result, editing, engine, onFilteredCount, onExportParquet
           const update = (patch: Partial<ResultFilter>) => setFilters(current => current.map((item, i) => i === index ? { ...item, ...patch } : item));
           const field = "h-7 rounded border border-slate-200 bg-white px-2 dark:border-slate-700 dark:bg-slate-900";
           return <div key={index} className="flex items-center gap-2">
-            <select aria-label={`Filter ${index + 1} column`} className={field} value={filter.column} onChange={e => update({ column: Number(e.target.value) })}><option value={-1}>Any column</option>{result.columns.map((column, i) => <option key={i} value={i}>{column}</option>)}</select>
-            <select aria-label={`Filter ${index + 1} operator`} className={field} value={filter.operator} onChange={e => update({ operator: e.target.value as FilterOperator })}>{Object.entries({ contains: "Contains", eq: "Equals", neq: "Does not equal", gt: ">", gte: "≥", lt: "<", lte: "≤", null: "Is NULL", notNull: "Is not NULL" }).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
+            <Select size="sm" aria-label={`Filter ${index + 1} column`} className="w-48 shrink-0" value={filter.column} onChange={e => update({ column: Number(e.target.value) })}><option value={-1}>Any column</option>{result.columns.map((column, i) => <option key={i} value={i}>{column}</option>)}</Select>
+            <Select size="sm" aria-label={`Filter ${index + 1} operator`} className="w-36 shrink-0" value={filter.operator} onChange={e => update({ operator: e.target.value as FilterOperator })}>{Object.entries({ contains: "Contains", eq: "Equals", neq: "Does not equal", gt: ">", gte: "≥", lt: "<", lte: "≤", null: "Is NULL", notNull: "Is not NULL" }).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</Select>
             {!["null", "notNull"].includes(filter.operator) && <input aria-label={`Filter ${index + 1} value`} className={`${field} min-w-0 flex-1`} value={filter.value} onChange={e => update({ value: e.target.value })} placeholder="Value" />}
             <button aria-label={`Remove filter ${index + 1}`} onClick={() => setFilters(current => current.filter((_, i) => i !== index))} className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200">×</button>
           </div>;

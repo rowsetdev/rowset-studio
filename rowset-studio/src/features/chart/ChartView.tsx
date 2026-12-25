@@ -7,6 +7,7 @@ import { DataZoomComponent, GridComponent, LegendComponent, TitleComponent, Tool
 import { CanvasRenderer, SVGRenderer } from "echarts/renderers";
 import { LabelLayout } from "echarts/features";
 import { Icon, type IconName } from "../../components/Icon";
+import { Select } from "../../components/ui";
 import type { QueryResult } from "../editor/api";
 import { adaptConfig, aggregationLabels, autoBucket, buildChart, columnKinds, reconcileConfig, suggestChart, toTime, type Aggregation, type ChartConfig, type ChartType, type ColumnKind, type SeriesConfig, type SeriesType, type SortOrder, type StackMode, type TimeBucket } from "./chartData";
 import { chartCSV, chartOption, palette } from "./chartOption";
@@ -231,10 +232,10 @@ export default function ChartView({ result: raw, engine, source, filtered, onSpl
         <span className="h-4 w-px bg-slate-200 dark:bg-slate-800" />
         <label className="flex items-center gap-1 text-xs text-slate-500" title={canAggregate ? ("reason" in eligibility ? eligibility.reason : `Run a GROUP BY over the whole result in ${engineName}, not only the rows loaded in the grid`) : "Only SQL engines can aggregate the full result"}>
           Data
-          <select aria-label="Chart data" className={`${fieldBase} w-auto`} value={useDatabase ? "database" : "loaded"} onChange={event => setMode(event.target.value as "loaded" | "database")}>
+          <Select size="sm" aria-label="Chart data" className="w-44" value={useDatabase ? "database" : "loaded"} onChange={event => setMode(event.target.value as "loaded" | "database")}>
             <option value="loaded">Loaded rows ({result.rows.length.toLocaleString()})</option>
             <option value="database" disabled={!eligible}>Full result in {engineName}</option>
-          </select>
+          </Select>
         </label>
         <button type="button" className={button} onClick={() => setConfig(suggestChart(result))} title="Pick the chart again from the columns">
           <Icon name="wand" size={12} /> Auto
@@ -344,12 +345,12 @@ function Toggle({ label, checked, onChange, disabled }: { label: string; checked
 
 function ColumnSelect({ label, value, onChange, result, kinds, allow, empty }: { label: string; value: string | null | undefined; onChange: (value: string | null) => void; result: QueryResult; kinds: ColumnKind[]; allow?: ColumnKind[]; empty?: string }) {
   return (
-    <select aria-label={label} className={field} value={value ?? ""} onChange={event => onChange(event.target.value || null)}>
+    <Select size="sm" aria-label={label} className="min-w-0 w-full" value={value ?? ""} onChange={event => onChange(event.target.value || null)}>
       {empty !== undefined && <option value="">{empty}</option>}
       {result.columns.map((column, index) => (
         <option key={column} value={column} disabled={allow ? !allow.includes(kinds[index]) : false}>{kindMarks[kinds[index]]}  {column}</option>
       ))}
-    </select>
+    </Select>
   );
 }
 
@@ -389,31 +390,31 @@ function Settings({ config, result, kinds, update }: { config: ChartConfig; resu
               <div key={index} className="rounded border border-slate-200 bg-white p-1.5 dark:border-slate-800 dark:bg-slate-900" data-testid="series-row">
                 <div className="flex items-center gap-1">
                   {usesAgg && (
-                    <select aria-label={`Series ${index + 1} aggregate`} className={`${fieldBase} w-[92px] shrink-0`} value={series.agg} onChange={event => setSeries(index, { agg: event.target.value as Aggregation })}>
+                    <Select size="sm" aria-label={`Series ${index + 1} aggregate`} className="w-[92px] shrink-0" value={series.agg} onChange={event => setSeries(index, { agg: event.target.value as Aggregation })}>
                       {aggregations.filter(agg => !(pie || t === "heatmap") || agg !== "none").map(agg => <option key={agg} value={agg}>{aggregationLabels[agg]}</option>)}
-                    </select>
+                    </Select>
                   )}
-                  <select aria-label={`Series ${index + 1} column`} className={field} value={series.column} onChange={event => setSeries(index, { column: event.target.value })}>
+                  <Select size="sm" aria-label={`Series ${index + 1} column`} className="min-w-0 w-full" value={series.column} onChange={event => setSeries(index, { column: event.target.value })}>
                     {series.agg === "count" && <option value="">All rows</option>}
                     {result.columns.map((column, i) => <option key={column} value={column} disabled={series.agg !== "count" && series.agg !== "countDistinct" && kinds[i] !== "number"}>{kindMarks[kinds[i]]}  {column}</option>)}
-                  </select>
+                  </Select>
                   {multiSeries && config.series.length > 1 && (
                     <button type="button" aria-label={`Remove series ${index + 1}`} className="px-1 text-slate-400 hover:text-rose-500" onClick={() => update({ series: config.series.filter((_, i) => i !== index) })}>×</button>
                   )}
                 </div>
                 {cartesian && (
                   <div className="mt-1 flex items-center gap-1">
-                    <select aria-label={`Series ${index + 1} type`} className={`${fieldBase} flex-1`} value={series.type ?? ""} onChange={event => setSeries(index, { type: (event.target.value || undefined) as SeriesType | undefined })}>
+                    <Select size="sm" aria-label={`Series ${index + 1} type`} className="min-w-0 flex-1" value={series.type ?? ""} onChange={event => setSeries(index, { type: (event.target.value || undefined) as SeriesType | undefined })}>
                       <option value="">As chart</option>
                       <option value="bar">Bar</option>
                       <option value="line">Line</option>
                       <option value="area">Area</option>
                       <option value="scatter">Points</option>
-                    </select>
-                    <select aria-label={`Series ${index + 1} axis`} className={`${fieldBase} flex-1`} value={series.axis ?? "left"} onChange={event => setSeries(index, { axis: event.target.value as "left" | "right" })}>
+                    </Select>
+                    <Select size="sm" aria-label={`Series ${index + 1} axis`} className="min-w-0 flex-1" value={series.axis ?? "left"} onChange={event => setSeries(index, { axis: event.target.value as "left" | "right" })}>
                       <option value="left">{config.horizontal ? "Bottom" : "Left"} axis</option>
                       <option value="right">{config.horizontal ? "Top" : "Right"} axis</option>
-                    </select>
+                    </Select>
                     {!config.groupBy && <input type="color" aria-label={`Series ${index + 1} color`} value={series.color ?? palette[index % palette.length]} onChange={event => setSeries(index, { color: event.target.value })} className="h-7 w-8 shrink-0 cursor-pointer rounded border border-slate-200 bg-white p-0.5 dark:border-slate-700 dark:bg-slate-900" />}
                   </div>
                 )}
@@ -437,20 +438,20 @@ function Settings({ config, result, kinds, update }: { config: ChartConfig; resu
         )}
         {xKind === "time" && t !== "scatter" && t !== "bubble" && (
           <Row label="Time bucket">
-            <select aria-label="Time bucket" className={field} value={config.bucket} onChange={event => update({ bucket: event.target.value as TimeBucket })}>
+            <Select size="sm" aria-label="Time bucket" className="min-w-0 w-full" value={config.bucket} onChange={event => update({ bucket: event.target.value as TimeBucket })}>
               {(["auto", "none", "minute", "hour", "day", "week", "month", "quarter", "year"] as TimeBucket[]).map(bucket => <option key={bucket} value={bucket}>{bucket === "auto" ? "Automatic" : bucket === "none" ? "Exact values" : bucket[0].toUpperCase() + bucket.slice(1)}</option>)}
-            </select>
+            </Select>
           </Row>
         )}
         {(cartesian || pie) && (
           <>
             <Row label="Sort">
-              <select aria-label="Sort" className={field} value={config.sort} onChange={event => update({ sort: event.target.value as SortOrder })}>
+              <Select size="sm" aria-label="Sort" className="min-w-0 w-full" value={config.sort} onChange={event => update({ sort: event.target.value as SortOrder })}>
                 <option value="x">{xKind === "category" ? "By name" : "By X"}</option>
                 <option value="value-desc">Largest first</option>
                 <option value="value-asc">Smallest first</option>
                 <option value="none">As returned</option>
-              </select>
+              </Select>
             </Row>
             {xKind !== "time" && xKind !== "number" && (
               <Row label="Top">
@@ -469,11 +470,11 @@ function Settings({ config, result, kinds, update }: { config: ChartConfig; resu
         <Row label="Title"><input aria-label="Chart title" className={field} value={config.title} placeholder="None" onChange={event => update({ title: event.target.value })} /></Row>
         {cartesian && (
           <Row label="Stacking">
-            <select aria-label="Stacking" className={field} value={config.stack} onChange={event => update({ stack: event.target.value as StackMode })}>
+            <Select size="sm" aria-label="Stacking" className="min-w-0 w-full" value={config.stack} onChange={event => update({ stack: event.target.value as StackMode })}>
               <option value="none">Side by side</option>
               <option value="stacked">Stacked</option>
               <option value="percent">Stacked to 100%</option>
-            </select>
+            </Select>
           </Row>
         )}
         <div className="grid grid-cols-2 gap-1.5 pt-0.5">

@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Modal } from "../../components/ui";
+import { Modal, Select } from "../../components/ui";
 import { EnvBadge, envKind } from "../../components/EnvBadge";
 import { engineLabel } from "../../components/EngineLogo";
 import type { Connection } from "../connections/api";
@@ -133,14 +133,15 @@ export default function MultiRunDialog({
         <div className="flex items-center justify-end gap-2 pt-1">
           <label className="mr-auto flex items-center gap-2 text-[12px] text-slate-600 dark:text-slate-300" title="Connections that run at the same time; the rest wait their turn">
             At once
-            <select
+            <Select
+              size="sm"
+              className="w-16"
               value={concurrency}
               onChange={(event) => { const value = Number(event.target.value); setConcurrency(value); localStorage.setItem(CONCURRENCY_KEY, String(value)); }}
               aria-label="Connections at once"
-              className="h-7 rounded-md border border-slate-200 bg-white px-1.5 text-[12px] text-slate-700 outline-none dark:border-slate-800 dark:bg-slate-950 dark:text-slate-200"
             >
               {Array.from({ length: MAX_CONCURRENCY }, (_, index) => index + 1).map((value) => <option key={value} value={value}>{value}</option>)}
-            </select>
+            </Select>
           </label>
           <button type="button" onClick={onClose} className="h-8 rounded-md border border-slate-200 px-3 text-[13px] text-slate-600 hover:bg-slate-50 dark:border-slate-800 dark:text-slate-300 dark:hover:bg-slate-900">Cancel</button>
           <button

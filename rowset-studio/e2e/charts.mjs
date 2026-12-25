@@ -123,6 +123,10 @@ try {
     await page.screenshot({ path: join(shots, `${label.toLowerCase().replace(/\s+/g, "-")}-${name}.png`) });
   }
   async function chooseType(name) { await page.getByRole("radio", { name, exact: true }).click(); }
+  async function pick(label, value) {
+    await page.getByLabel(label, { exact: true }).click();
+    await page.locator(`[role=option][data-value="${value}"]`).click();
+  }
   async function exportCSVText() {
     const download = page.waitForEvent("download");
     await page.getByRole("button", { name: "Export", exact: true }).click();
@@ -139,13 +143,15 @@ try {
     await page.getByRole("button", { name: "Chart", exact: true }).click();
     await status.filter({ hasText: "of 5,000 loaded rows charted" }).waitFor();
     assert.equal(await page.getByRole("radio", { name: "Line", exact: true }).getAttribute("aria-checked"), "true", "a date field and numbers suggest a line");
-    assert.equal(await page.getByLabel("X axis").inputValue(), "order_date");
-    assert.equal(await page.getByLabel("Chart data").locator('option[value="database"]').evaluate(option => option.disabled), true, "no full-result aggregation without SQL");
+    assert.equal(await page.getByLabel("X axis").getAttribute("data-value"), "order_date");
+    await page.getByLabel("Chart data").click();
+    assert.equal(await page.locator('[role=option][data-value="database"]').isDisabled(), true, "no full-result aggregation without SQL");
+    await page.keyboard.press("Escape");
     assert.ok(await drawn() > 500);
-    await page.getByLabel("Series 1 column").selectOption("revenue");
+    await pick("Series 1 column", "revenue");
     for (let i = await page.getByTestId("series-row").count(); i > 1; i--) await page.getByRole("button", { name: `Remove series ${i}` }).click();
-    await page.getByLabel("Split by").selectOption("region");
-    await page.getByLabel("Time bucket").selectOption("month");
+    await pick("Split by", "region");
+    await pick("Time bucket", "month");
     assert.ok(await drawn() > 500);
     await shot("line-documents");
     await chooseType("Scatter");
@@ -160,8 +166,8 @@ try {
     assert.equal(await page.getByRole("radio", { name: "Bar", exact: true }).getAttribute("aria-checked"), "true", "a category and numbers suggest bars");
     const bars = await exportCSVText();
     for (const region of regions) close(Number(bars.split("\n").find(line => line.startsWith(`${region},`)).split(",")[1]), revenueByRegion[region], `pipeline ${region}`);
-    await page.getByLabel("Series 2 axis").selectOption("right");
-    await page.getByLabel("Series 2 type").selectOption("line");
+    await pick("Series 2 axis", "right");
+    await pick("Series 2 type", "line");
     assert.ok(await drawn() > 500);
     await shot("bar-line-pipeline");
     await chooseType("Donut");
@@ -205,7 +211,7 @@ try {
   await page.getByRole("button", { name: "Hide SQL" }).click();
 
   // The loaded rows tell a smaller story, and say so.
-  await page.getByLabel("Chart data").selectOption("loaded");
+  await pick("Chart data", "loaded");
   await status.filter({ hasText: "of 10,000 loaded rows charted" }).waitFor();
   await page.getByRole("button", { name: /chart the full result in/ }).waitFor();
   assert.ok(sumCSV(await exportCSVText()) < totalRevenue * 0.5);
@@ -214,8 +220,8 @@ try {
 
   // 2. Per-region bars, stacked areas, pie, donut, heatmap: all from the database.
   await chooseType("Bar");
-  await page.getByLabel("Stacking").selectOption("stacked");
-  await page.getByLabel("Time bucket").selectOption("quarter");
+  await pick("Stacking", "stacked");
+  await pick("Time bucket", "quarter");
   await status.filter({ hasText: "by quarter" }).waitFor({ timeout: 30000 });
   const quarters = await exportCSVText();
   assert.equal(quarters.trim().split("\n").length - 1, 8, "two years make 8 quarters");
@@ -223,7 +229,7 @@ try {
   assert.ok(await drawn() > 500);
   await shot("bar-stacked-quarter");
   await chooseType("Area");
-  await page.getByLabel("Stacking").selectOption("percent");
+  await pick("Stacking", "percent");
   await status.filter({ hasText: "Full result aggregated" }).waitFor({ timeout: 30000 });
   assert.ok(await drawn() > 500);
   await shot("area-100-percent");
@@ -259,7 +265,7 @@ try {
   await run(`SELECT order_date AS day, AVG(cost) * 1.9 AS open_price, MAX(revenue) AS high_price, MIN(cost) AS low_price, AVG(revenue) AS close_price FROM ${table} WHERE order_date >= '2025-10-01' GROUP BY order_date ORDER BY order_date`, "close_price");
   await page.getByRole("button", { name: "Chart", exact: true }).click();
   await chooseType("Stock (OHLC)");
-  assert.equal(await page.getByLabel("open", { exact: true }).inputValue(), "open_price");
+  assert.equal(await page.getByLabel("open", { exact: true }).getAttribute("data-value"), "open_price");
   assert.ok(await drawn() > 300);
   await shot("candlestick");
   await chooseType("Range area");
@@ -292,7 +298,7 @@ try {
   await run(`SELECT product, revenue FROM ${table}`, "product");
   await page.getByRole("button", { name: "Chart", exact: true }).click();
   await status.filter({ hasText: "Full result aggregated" }).waitFor({ timeout: 30000 });
-  await page.getByLabel("Sort").selectOption("value-desc");
+  await pick("Sort", "value-desc");
   await page.getByText("Horizontal", { exact: true }).click();
   await page.getByText("Data labels", { exact: true }).click();
   await page.evaluate(() => document.documentElement.classList.add("dark"));

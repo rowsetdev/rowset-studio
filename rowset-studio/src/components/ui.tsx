@@ -54,7 +54,7 @@ export function ErrorText({ children }: { children: ReactNode }) {
   return <p className="text-[13px] text-rose-600 dark:text-rose-400">{children}</p>;
 }
 
-export function Select({ className = "", children, value, defaultValue, onChange, disabled, ...props }: SelectHTMLAttributes<HTMLSelectElement>) {
+export function Select({ className = "", children, value, defaultValue, onChange, disabled, size, id, ...props }: Omit<SelectHTMLAttributes<HTMLSelectElement>, "size"> & { size?: "sm" | "md" }) {
   const options = useMemo(() => optionsFromChildren(children), [children]);
   const controlled = value !== undefined;
   const [inner, setInner] = useState(String(defaultValue ?? options[0]?.value ?? ""));
@@ -67,6 +67,8 @@ export function Select({ className = "", children, value, defaultValue, onChange
 
   return (
     <Dropdown
+      id={id}
+      size={size}
       className={className}
       value={selected}
       onChange={change}
@@ -81,9 +83,8 @@ export function Select({ className = "", children, value, defaultValue, onChange
 function optionsFromChildren(children: ReactNode): Option[] {
   return Children.toArray(children).flatMap((child) => {
     if (!isValidElement<{ value?: string; children?: ReactNode; disabled?: boolean }>(child)) return [];
-    if (child.props.disabled) return [];
     const label = textFromNode(child.props.children);
-    return [{ value: String(child.props.value ?? label), label }];
+    return [{ value: String(child.props.value ?? label), label, disabled: child.props.disabled }];
   });
 }
 

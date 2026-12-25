@@ -12,7 +12,7 @@ import { useConnections } from "../connections/useConnections";
 import SqlCode from "./SqlCode";
 import { formatDefinition } from "./ddlFormat";
 import RowMenu, { type RowMenuItem } from "../../components/RowMenu";
-import { Button, Modal } from "../../components/ui";
+import { Button, Modal, Select } from "../../components/ui";
 import TableInspector from "./TableInspector";
 import { foldSchemaSearch, tableMatchesSearch } from "./schemaSearch";
 import { maintenanceScript, tableStatisticsQuery } from "./maintenance";
@@ -200,10 +200,10 @@ export default function SchemaBrowser({
                 </button>
               </div>
               {((data.schemas?.length ?? 0) > 1 || schemaFilter) && (
-                <select aria-label="Filter schema" title="Schema" className="h-7 w-24 shrink-0 truncate rounded-md border border-slate-200 bg-white px-1.5 text-[12px] text-slate-700 outline-none dark:border-slate-800 dark:bg-slate-950 dark:text-slate-200" value={schemaFilter} onChange={e => setSchemaFilter(e.target.value)}>
+                <Select size="sm" aria-label="Filter schema" className="w-24 shrink-0" value={schemaFilter} onChange={e => setSchemaFilter(e.target.value)}>
                   <option value="">All schemas</option>
                   {(data.schemas ?? []).map(s => <option key={s.name} value={s.name}>{s.name}</option>)}
-                </select>
+                </Select>
               )}
             </div>
             {(data.warnings?.length ?? 0) > 0 && (

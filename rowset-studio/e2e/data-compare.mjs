@@ -56,7 +56,7 @@ try {
   const target = page.locator("section").filter({ has: page.getByRole("heading", { name: "Target", exact: true }) });
   async function choose(scope, label, value) {
     await scope.getByText(label, { exact: true }).locator("..").getByRole("button").click();
-    await page.getByRole("button", { name: value, exact: true }).last().click();
+    await page.getByRole("option", { name: value, exact: true }).click();
   }
   await choose(source, "Connection", "source");
   await choose(source, "Table", "alpha");

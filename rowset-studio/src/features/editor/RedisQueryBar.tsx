@@ -1,3 +1,4 @@
+import { Select } from "../../components/ui";
 import { useEffect, useRef, useState } from "react";
 
 export function redisQuery() {
@@ -48,13 +49,9 @@ export default function RedisQueryBar({ tabKey, sql, onChange, onRun }: { tabKey
         className="h-8 flex-1 rounded-md border border-slate-300 bg-white px-2.5 font-mono text-[12px] text-slate-800 outline-none focus:border-orange-400 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
       />
       <span className="shrink-0 text-[12px] font-medium text-slate-500 dark:text-slate-400">Type</span>
-      <select
-        value={parts.type}
-        onChange={(event) => commit({ ...parts, type: event.target.value })}
-        className="h-8 shrink-0 rounded-md border border-slate-300 bg-white px-2 text-[12px] text-slate-700 outline-none focus:border-orange-400 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
-      >
+      <Select aria-label="Key type" className="w-28 shrink-0" value={parts.type} onChange={(event) => commit({ ...parts, type: event.target.value })}>
         {TYPES.map((t) => <option key={t} value={t}>{t || "Any"}</option>)}
-      </select>
+      </Select>
       <span className="shrink-0 text-[12px] font-medium text-slate-500 dark:text-slate-400">Limit</span>
       <input
         value={parts.limit}

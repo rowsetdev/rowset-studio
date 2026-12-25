@@ -5,6 +5,13 @@ and `scripts/package-macos.sh` stamp it into Studio (sidebar), the `rowset`
 executable and the macOS app. Every change set bumps the patch version and adds
 an entry here; after x.y.99 the next version is x.(y+1).0.
 
+## 0.1.21 — unreleased
+
+- Studio: every dropdown is the same in-app list. The grid filter, chart
+  settings, query parameters, the schema filter, the Redis key type and "At
+  once" opened the operating system's own menu. Lists longer than 12 items
+  have a search box.
+
 ## 0.1.20 — 2026-12-24
 
 - Connections: **Duplicate** starts a new connection from an existing one. The

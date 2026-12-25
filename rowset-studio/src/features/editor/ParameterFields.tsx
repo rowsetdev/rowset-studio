@@ -1,3 +1,4 @@
+import { Select } from "../../components/ui";
 import type { QueryParameter, QueryParameters as Values } from "./queryParameters";
 export default function QueryParameters({ names, values, onChange }: { names: string[]; values: Values; onChange: (values: Values) => void }) {
   if (!names.length) return null;
@@ -8,8 +9,8 @@ export default function QueryParameters({ names, values, onChange }: { names: st
       const parameter = Object.hasOwn(values, name) ? values[name] : undefined;
       const update = (patch: Partial<QueryParameter>) => onChange({ ...values, [name]: { ...(parameter ?? { type: "text", value: "" }), ...patch } });
       return <div key={name} className="flex items-center gap-2"><label className="w-32 truncate font-mono text-xs" htmlFor={`parameter-${name}`}>{name}</label>
-        <select aria-label={`${name} type`} className={field} value={parameter?.type ?? "text"} onChange={e => update({ type: e.target.value as QueryParameter["type"], value: e.target.value === "boolean" ? "true" : parameter?.value ?? "" })}><option value="text">Text</option><option value="number">Number</option><option value="boolean">Boolean</option><option value="null">NULL</option></select>
-        {parameter?.type === "boolean" ? <select id={`parameter-${name}`} className={field} value={parameter.value} onChange={e => update({ value: e.target.value })}><option value="true">true</option><option value="false">false</option></select> : parameter?.type !== "null" && <input id={`parameter-${name}`} className={`${field} min-w-0 flex-1`} value={parameter?.value ?? ""} placeholder="Set value" onChange={e => update({ value: e.target.value })} />}
+        <Select size="sm" aria-label={`${name} type`} className="w-28 shrink-0" value={parameter?.type ?? "text"} onChange={e => update({ type: e.target.value as QueryParameter["type"], value: e.target.value === "boolean" ? "true" : parameter?.value ?? "" })}><option value="text">Text</option><option value="number">Number</option><option value="boolean">Boolean</option><option value="null">NULL</option></Select>
+        {parameter?.type === "boolean" ? <Select size="sm" id={`parameter-${name}`} className="w-28" value={parameter.value} onChange={e => update({ value: e.target.value })}><option value="true">true</option><option value="false">false</option></Select> : parameter?.type !== "null" && <input id={`parameter-${name}`} className={`${field} min-w-0 flex-1`} value={parameter?.value ?? ""} placeholder="Set value" onChange={e => update({ value: e.target.value })} />}
         {!parameter && <button className="text-[11px] text-slate-500 underline" onClick={() => update({ value: "" })}>Use empty text</button>}
       </div>;
     })}
