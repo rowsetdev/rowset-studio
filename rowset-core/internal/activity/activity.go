@@ -333,8 +333,8 @@ func (b *Buffered) SearchQueryHistory(ctx context.Context, userID, connectionID 
 	return SearchQueryHistory(ctx, b.backend, userID, connectionID, from, to, search)
 }
 
-// Existing activity extensions can still serve history. Backends with
-// native search filter before applying their result limit.
+// SearchQueryHistory searches a store's history. Stores with a search of their
+// own filter before applying their result limit.
 func SearchQueryHistory(ctx context.Context, backend Store, userID, connectionID string, from, to *string, search string) ([]domain.QueryHistory, error) {
 	if search != "" {
 		if searchable, ok := backend.(interface {

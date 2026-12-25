@@ -100,9 +100,9 @@ func isSpatial(databaseType string) bool {
 }
 
 // spatialCell shows a PostGIS shape as EWKT, which PostGIS reads back into the
-// same shape. Anything else, such as the bytes MySQL and SQL Server send or a
-// value an extension rewrote, stays as it is. Exports, row backups and
-// scheduled files read the rows before this and keep the stored form.
+// same shape. Anything else, such as the bytes MySQL and SQL Server send, stays
+// as it is. Exports, row backups and scheduled files read the rows before this
+// and keep the stored form.
 func spatialCell(text string) string {
 	shape, err := spatial.FromHex(text, maxSpatialBytes)
 	switch {
