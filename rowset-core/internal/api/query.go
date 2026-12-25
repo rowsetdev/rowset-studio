@@ -357,7 +357,8 @@ func (s *Server) streamQueryResponse(w http.ResponseWriter, r *http.Request, con
 		return
 	}
 	columnsJSON, _ := json.Marshal(stream.Columns())
-	typesJSON, _ := json.Marshal(streamColumnTypes(stream))
+	types := streamColumnTypes(stream)
+	typesJSON, _ := json.Marshal(types)
 	originsJSON, _ := json.Marshal(streamColumnOrigins(stream))
 	w.Header().Set("Content-Type", "application/json")
 	_, writeErr := fmt.Fprintf(w, `{"columns":%s,"columnTypes":%s,"columnOrigins":%s,%s"rows":[`, columnsJSON, typesJSON, originsJSON, annotations.fields())
@@ -377,7 +378,7 @@ func (s *Server) streamQueryResponse(w http.ResponseWriter, r *http.Request, con
 			break
 		}
 		transforms.apply(row)
-		encoded, err := json.Marshal(browserRow(row))
+		encoded, err := json.Marshal(browserRow(row, types))
 		if err != nil {
 			streamErr = err
 			break

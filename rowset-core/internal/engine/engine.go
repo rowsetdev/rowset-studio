@@ -20,6 +20,7 @@ import (
 	mysqlclient "github.com/go-mysql-org/go-mysql/client"
 	gosqlmysql "github.com/go-sql-driver/mysql"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/stdlib"
 	mssql "github.com/microsoft/go-mssqldb"
 	"github.com/microsoft/go-mssqldb/msdsn"
@@ -608,6 +609,11 @@ func newRowStream(rows *sql.Rows, columns []string, origins []domain.ColumnOrigi
 	if len(origins) != len(columns) {
 		origins = make([]domain.ColumnOrigin, len(columns))
 	}
+	for index, origin := range origins {
+		if origin.DataType != "" {
+			types[index] = strings.ToUpper(origin.DataType)
+		}
+	}
 	return &RowStream{rows: rows, columns: columns, types: types, origins: origins, started: started, release: release}
 }
 
@@ -649,6 +655,7 @@ func (m *Manager) resolveColumnOrigins(ctx context.Context, connection Connectio
 			return nil
 		}
 		origins = make([]domain.ColumnOrigin, len(description.Fields))
+		describeUnknownTypes(ctx, pgConn.Conn(), description.Fields, origins)
 		oids := make(map[uint32]struct{})
 		for index, field := range description.Fields {
 			if field.TableOID == 0 || field.TableAttributeNumber == 0 {
@@ -682,12 +689,43 @@ func (m *Manager) resolveColumnOrigins(ctx context.Context, connection Connectio
 		}
 		for index, origin := range origins {
 			if value, ok := resolved[origin.Table+":"+origin.Column]; ok {
+				value.DataType = origin.DataType
 				origins[index] = value
 			}
 		}
 		return nil
 	})
 	return origins
+}
+
+// describeUnknownTypes names the types pgx has no name for - PostGIS's
+// geometry, an enum, a domain - which it otherwise reports as a bare number.
+func describeUnknownTypes(ctx context.Context, conn *pgx.Conn, fields []pgconn.FieldDescription, origins []domain.ColumnOrigin) {
+	var values []string
+	for _, field := range fields {
+		if _, known := conn.TypeMap().TypeForOID(field.DataTypeOID); !known {
+			values = append(values, fmt.Sprintf("(%d::oid,%d::int4)", field.DataTypeOID, field.TypeModifier))
+		}
+	}
+	if len(values) == 0 {
+		return
+	}
+	rows, err := conn.Query(ctx, "SELECT o::text,m::text,pg_catalog.format_type(o,m) FROM (VALUES "+strings.Join(values, ",")+") v(o,m)")
+	if err != nil {
+		return
+	}
+	defer rows.Close()
+	names := make(map[string]string)
+	for rows.Next() {
+		var oid, modifier, name string
+		if rows.Scan(&oid, &modifier, &name) != nil {
+			return
+		}
+		names[oid+":"+modifier] = name
+	}
+	for index, field := range fields {
+		origins[index].DataType = names[fmt.Sprintf("%d:%d", field.DataTypeOID, field.TypeModifier)]
+	}
 }
 
 // mysqlColumnOrigins asks MySQL to prepare the statement and describe its

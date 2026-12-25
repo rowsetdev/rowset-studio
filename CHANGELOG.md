@@ -15,6 +15,15 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
   foreign (FK) keys. Clicking a foreign key value opens the row it points at
   in a new tab. PostgreSQL, MySQL, MariaDB and SQL Server know this for any
   query; SQLite and DuckDB for a plain `SELECT * FROM one_table`.
+- PostGIS: geometry and geography columns show their type
+  (`geometry(Point,4326)`), and their values read as text with the spatial
+  reference, `SRID=4326;POINT(29 41)`, instead of hex. PostGIS reads that text
+  back into the same shape, so editing and INSERT copies keep working. Shapes
+  over 8 KB are shortened before they reach the browser: 1,000 shapes of
+  10,001 points went from 305 MB to 8 MB. Exports and row backups keep the
+  full, stored value.
+- PostgreSQL: enums, domains and extension types show their name in a result
+  instead of a number.
 - Results grid: columns are as wide as what they hold instead of stretching
   across the window, and the row numbers sit in their own narrow gutter that
   stays in view when scrolling sideways.

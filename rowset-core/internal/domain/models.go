@@ -20,6 +20,9 @@ type ColumnOrigin struct {
 	Column     string
 	Resolved   bool
 	Expression bool
+	// DataType is the column's type as the database names it, set only when
+	// the driver does not know the type: an extension's, an enum, a domain.
+	DataType string
 }
 
 func (i Identity) IsAdmin() bool { return equalFoldASCII(i.Role, "admin") }

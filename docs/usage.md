@@ -256,6 +256,12 @@ column comes from for any query. For SQLite and DuckDB the marks appear on a
 plain `SELECT * FROM one_table`. Columns are as wide as what they hold; drag a
 header's edge to change that.
 
+PostGIS shapes read as text with their spatial reference, such as
+`SRID=4326;POINT(29 41)`, and the header shows the declared shape and SRID.
+A shape over 8 KB shows its first part and how many points it has; such a
+value cannot be edited or copied as an INSERT. Exports keep every value as
+stored (hex EWKB). MySQL and SQL Server spatial values are shown as hex.
+
 The result toolbar filters already loaded rows without querying the
 database. Add conditions for a column or search all columns; conditions
 combine with AND. Numeric comparisons preserve decimal and integer

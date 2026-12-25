@@ -56,10 +56,17 @@ export function gutterWidth(rows: number, density: GridDensity): number {
   return Math.max(30, String(rows).length * densities[density].charWidth + 16);
 }
 
-// Only the first rows decide the width. A result of 10,000 rows would other-
-// wise measure 10,000 strings on every render, and the rows someone sees
-// first are the ones the width has to suit.
+// A sample decides the width. A result of 10,000 rows would otherwise measure
+// 10,000 strings on every render. Half of it is the first rows, the ones seen
+// first; the rest is spread over the result, because an ascending number is
+// longest at the end.
 const sampleRows = 120;
+
+function sampledRows(rows: unknown[][]): unknown[][] {
+  if (rows.length <= sampleRows * 2) return rows;
+  const step = (rows.length - 1 - sampleRows) / (sampleRows - 1);
+  return [...rows.slice(0, sampleRows), ...Array.from({ length: sampleRows }, (_, index) => rows[sampleRows + Math.round(index * step)])];
+}
 
 export function measureText(value: unknown): number {
   if (value == null) return 4; // "NULL"
@@ -69,16 +76,16 @@ export function measureText(value: unknown): number {
 
 /**
  * The width each column gets when the user has not resized it, measured from
- * the header (name, type and the number of key marks) and the first rows.
+ * the header (name, type and the number of key marks) and a sample of the rows.
  */
 export function autoColumnWidths(columns: string[], rows: unknown[][], types?: string[], density: GridDensity = "dense", marks: number[] = []): number[] {
-  const limit = Math.min(rows.length, sampleRows);
+  const sample = sampledRows(rows);
   const charWidth = densities[density].charWidth;
   const widest = columns.length === 1 ? maxOnlyColumnWidth : maxColumnWidth;
   return columns.map((name, index) => {
     let longest = 0;
-    for (let row = 0; row < limit; row++) {
-      const length = measureText(rows[row]?.[index]);
+    for (const row of sample) {
+      const length = measureText(row?.[index]);
       if (length > longest) longest = length;
       // Nothing is gained by measuring further once a column is already at
       // its widest.

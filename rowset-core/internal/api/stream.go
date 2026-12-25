@@ -62,6 +62,7 @@ func (s *Server) streamNDJSON(w http.ResponseWriter, r *http.Request, connection
 	truncated := false
 	readOne := func() {
 		count = 0
+		types := streamColumnTypes(stream)
 		batch := make([][]any, 0, 128)
 		// Rows with large values would make one huge NDJSON line, which a
 		// client has to hold in memory before it can parse it, so batches are
@@ -81,7 +82,7 @@ func (s *Server) streamNDJSON(w http.ResponseWriter, r *http.Request, connection
 				break
 			}
 			transforms.apply(row)
-			batch = append(batch, browserRow(row))
+			batch = append(batch, browserRow(row, types))
 			batchBytes += rowBytes(row)
 			count++
 			if len(batch) >= 128 || batchBytes >= 512<<10 || time.Since(last) > 100*time.Millisecond {

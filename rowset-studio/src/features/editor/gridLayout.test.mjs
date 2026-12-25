@@ -22,6 +22,12 @@ test('one very long value cannot push the other columns off screen', () => {
   assert.equal(autoColumnWidths(['x'], [['y'.repeat(100000)]])[0], maxOnlyColumnWidth);
 });
 
+test('a value that only grows at the end still fits', () => {
+  const rows = Array.from({ length: 10000 }, (_, index) => ['p' + 10 ** Math.floor(index / 1000), 1]);
+  const [width] = autoColumnWidths(['n', 'id'], rows);
+  assert.ok(width > 'p1000000000'.length * 6, `width ${width}`);
+});
+
 test('a column with no rows is still wide enough for its name', () => {
   const [short, long] = autoColumnWidths(['id', 'a_rather_long_column_name'], []);
   assert.ok(long > short);

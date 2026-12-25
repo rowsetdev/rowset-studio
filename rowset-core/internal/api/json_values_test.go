@@ -38,11 +38,26 @@ func TestClippingAValueLeavesReadableText(t *testing.T) {
 
 func TestARowIsClippedValueByValue(t *testing.T) {
 	row := []any{1, strings.Repeat("y", 4<<20), "short"}
-	out := browserRow(row)
+	out := browserRow(row, nil)
 	if out[0] != 1 || out[2] != "short" {
 		t.Fatalf("a small value was changed: %v", out)
 	}
 	if len(out[1].(string)) > maxCellBytes+200 {
 		t.Fatalf("the large value was not clipped")
+	}
+}
+
+func TestSpatialCellsReadAsText(t *testing.T) {
+	const point = "0101000020E61000000000000000003D400000000000804440"
+	row := browserRow([]any{point, point, `\x00000000`, nil}, []string{"GEOMETRY(POINT,4326)", "TEXT", "GEOMETRY", "GIS.GEOGRAPHY"})
+	want := []any{"SRID=4326;POINT(29 41)", point, `\x00000000`, nil}
+	for index := range want {
+		if row[index] != want[index] {
+			t.Errorf("column %d: got %v, want %v", index, row[index], want[index])
+		}
+	}
+	long := browserRow([]any{`\x` + strings.Repeat("00", 100_000)}, []string{"GEOMETRY"})[0].(string)
+	if len(long) > 9000 || !strings.HasSuffix(long, readAllHint) {
+		t.Errorf("a long shape was sent as %d bytes", len(long))
 	}
 }
