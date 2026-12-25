@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/rowsetdev/rowset-studio/rowset-core/internal/engine"
-	"github.com/rowsetdev/rowset-studio/rowset-core/internal/policy"
 	sqlguard "github.com/rowsetdev/rowset-studio/rowset-core/sqlguard"
 )
 
@@ -75,23 +74,15 @@ func (s *Server) explainQuery(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "role missing")
 		return
 	}
-	disabled, enabled, _, policyTimeout, err := s.resolvePolicies(r, identity, connection)
+	rules, err := s.statementRules(r, identity, role, connection)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "INTERNAL", "governance rules unavailable")
 		return
 	}
+	policyTimeout := rules.timeout
 	normalized, queryHash := sqlguard.Normalize(info)
 	if input.Analyze {
-		decision := policy.Evaluate(policy.Input{Statement: info, Role: role.Name, ReadOnly: role.ReadOnly || connection.ReadOnly, Environment: connection.Environment, Disabled: disabled, Enabled: enabled})
-		if !s.config.Shared || !identity.IsAdmin() {
-			if decision, _, err = s.applyCustomPolicies(r, identity, connection, info, false, decision, 0); err != nil {
-				writeError(w, http.StatusInternalServerError, "INTERNAL", "governance rules unavailable")
-				return
-			}
-		}
-		if decision.Effect != policy.Allow {
-			s.recordActivity(r, connection.ID, sql, "blocked", 0, 0, normalized, queryHash, auditMeta{decision: "deny", reason: decision.Reason, policyID: decision.PolicyID})
-			writePolicyError(w, http.StatusForbidden, "POLICY_DENIED", decision, nil)
+		if _, ok := rules.allow(w, info, sql, sqlFingerprint); !ok {
 			return
 		}
 	}

@@ -131,7 +131,7 @@ func (s *Server) mongoTxnInsert(w http.ResponseWriter, r *http.Request) {
 	}
 	info := nosqlStatement(sqlguard.Insert, item.database, input.Collection, false)
 	raw, _ := json.Marshal(input)
-	if _, allowed := s.nosqlPolicyAllowed(w, r, connection, info, string(raw)); !allowed {
+	if _, _, allowed := s.nosqlGuard(w, r, connection, info, string(raw)); !allowed {
 		return
 	}
 	item.mu.Lock()

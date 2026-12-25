@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
@@ -95,18 +94,16 @@ func (s *Server) executeQuery(w http.ResponseWriter, r *http.Request, connection
 		reference, cleared = s.escalation.Cleared(r.Context(), identity, connection.ID, exactHash)
 	}
 
-	disabled, enabled, rowLimit, policyTimeout, err := s.resolvePolicies(r, identity, connection)
+	rules, err := s.statementRules(r, identity, role, connection)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "INTERNAL", "governance rules unavailable")
 		return
 	}
-	decision := policy.Evaluate(policy.Input{Statement: info, Role: role.Name, ReadOnly: role.ReadOnly || connection.ReadOnly, Environment: connection.Environment, Cleared: cleared, Disabled: disabled, Enabled: enabled})
-	if !s.config.Shared || !identity.IsAdmin() {
-		decision, rowLimit, err = s.applyCustomPolicies(r, identity, connection, info, cleared, decision, rowLimit)
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "INTERNAL", "governance rules unavailable")
-			return
-		}
+	policyTimeout := rules.timeout
+	decision, rowLimit, err := rules.decide(info, cleared)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL", "governance rules unavailable")
+		return
 	}
 	if decision.Effect == policy.Deny || decision.Effect != policy.Allow && s.escalation == nil {
 		var details map[string]any
@@ -438,136 +435,6 @@ func (s *Server) streamQueryResponse(w http.ResponseWriter, r *http.Request, con
 		}
 	}
 	s.recordActivity(r, connection.ID, sql, status, rowCount, stream.DurationMS(), normalized, hash, auditMeta{decision: "allow", reference: reference, errorMessage: errorMessage})
-}
-
-func (s *Server) resolvePolicies(r *http.Request, identity domain.Identity, connection domain.Connection) (map[string]bool, map[string]bool, int, int, error) {
-	disabled, enabled := map[string]bool{}, map[string]bool{}
-	items, err := s.store.ListPolicyOverrides(r.Context(), identity.OrgID)
-	if err != nil {
-		return nil, nil, 0, 0, err
-	}
-	type override struct {
-		key     string
-		enabled bool
-		config  *string
-	}
-	var connectionItems, roleItems []override
-	apply := func(item override) (int, int) {
-		if item.enabled {
-			delete(disabled, item.key)
-			enabled[item.key] = true
-		} else {
-			disabled[item.key] = true
-			delete(enabled, item.key)
-		}
-		if item.key == "limit_rows" && !item.enabled {
-			return 0, -1
-		}
-		if item.key == "limit_rows" && item.config != nil {
-			value, _ := strconv.Atoi(strings.TrimSpace(*item.config))
-			return value, -1
-		}
-		if item.key == "query_timeout_seconds" && !item.enabled {
-			return -1, 0
-		}
-		if item.key == "query_timeout_seconds" && item.config != nil {
-			value, _ := strconv.Atoi(strings.TrimSpace(*item.config))
-			return -1, value
-		}
-		return -1, -1
-	}
-	rowLimit, queryTimeout := 0, 0
-	for _, item := range items {
-		key, target, scoped := strings.Cut(item.Key, "@")
-		if !scoped {
-			if rows, timeout := apply(override{key, item.Enabled, item.Config}); rows >= 0 {
-				rowLimit = rows
-			} else if timeout >= 0 {
-				queryTimeout = timeout
-			}
-			continue
-		}
-		if target == connection.ID {
-			connectionItems = append(connectionItems, override{key, item.Enabled, item.Config})
-		}
-		if strings.HasPrefix(target, "role:") && strings.EqualFold(strings.TrimPrefix(target, "role:"), identity.Role) {
-			roleItems = append(roleItems, override{key, item.Enabled, item.Config})
-		}
-	}
-	for _, item := range append(connectionItems, roleItems...) {
-		if rows, timeout := apply(item); rows >= 0 {
-			rowLimit = rows
-		} else if timeout >= 0 {
-			queryTimeout = timeout
-		}
-	}
-	return disabled, enabled, rowLimit, queryTimeout, nil
-}
-
-func (s *Server) applyCustomPolicies(r *http.Request, identity domain.Identity, connection domain.Connection, info sqlguard.Info, cleared bool, decision policy.Decision, limit int) (policy.Decision, int, error) {
-	items, err := s.store.ListCustomPolicies(r.Context(), identity.OrgID)
-	if err != nil {
-		return decision, limit, err
-	}
-	for _, item := range items {
-		if !item.Enabled || item.ConnectionID != nil && *item.ConnectionID != connection.ID || item.RoleName != nil && !strings.EqualFold(*item.RoleName, identity.Role) {
-			continue
-		}
-		matchTable, matchSchema := false, false
-		for _, table := range info.Tables {
-			matchTable = matchTable || strings.EqualFold(table.Name, strings.TrimSpace(item.Config))
-			matchSchema = matchSchema || strings.EqualFold(table.Schema, strings.TrimSpace(item.Config))
-		}
-		blocks := func(reason string) policy.Decision {
-			return policy.Decision{Effect: policy.Deny, PolicyID: "custom:" + item.ID, Reason: reason, Risk: policy.High}
-		}
-		switch item.Kind {
-		case "deny_table":
-			if !cleared && matchTable {
-				return blocks("policy '" + item.Name + "' blocks table " + item.Config), limit, nil
-			}
-		case "deny_schema":
-			if !cleared && matchSchema {
-				return blocks("policy '" + item.Name + "' blocks schema " + item.Config), limit, nil
-			}
-		case "deny_statement":
-			if !cleared && strings.EqualFold(string(info.Kind), strings.TrimSpace(item.Config)) {
-				return blocks("policy '" + item.Name + "' blocks " + item.Config + " statements"), limit, nil
-			}
-		case "limit_rows":
-			if info.Kind == sqlguard.Select {
-				if value, err := strconv.Atoi(strings.TrimSpace(item.Config)); err == nil && value > 0 && (limit == 0 || value < limit) {
-					limit = value
-				}
-			}
-		case "deny_write_outside_hours":
-			if !cleared && sqlguard.IsWrite(info.Kind) {
-				parts := strings.Split(item.Config, "-")
-				if len(parts) == 2 {
-					start, firstErr := time.Parse("15:04", strings.TrimSpace(parts[0]))
-					end, secondErr := time.Parse("15:04", strings.TrimSpace(parts[1]))
-					if firstErr == nil && secondErr == nil {
-						now := time.Now()
-						minute, startMinute, endMinute := now.Hour()*60+now.Minute(), start.Hour()*60+start.Minute(), end.Hour()*60+end.Minute()
-						inside := minute >= startMinute && minute <= endMinute
-						if startMinute > endMinute {
-							inside = minute >= startMinute || minute <= endMinute
-						}
-						if !inside {
-							return blocks("policy '" + item.Name + "' blocks writes outside " + item.Config), limit, nil
-						}
-					}
-				}
-			}
-		default:
-			if rule, ok := customRules[item.Kind]; ok && !cleared {
-				if next, applies := rule.evaluate(item, info, matchTable, decision); applies {
-					decision = next
-				}
-			}
-		}
-	}
-	return decision, limit, nil
 }
 
 type auditMeta struct {

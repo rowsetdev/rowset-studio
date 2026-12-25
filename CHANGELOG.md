@@ -33,6 +33,11 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
   results with large documents scroll smoothly. Inspecting, copying and
   exporting use the whole value. A value Core shortened (over 1 MB) can no
   longer be edited or copied as an INSERT.
+- Fixed: a Cassandra export skipped custom policies, so a table blocked by a
+  policy could still be exported as CSV, JSON or CQL. Exports now obey them,
+  and appear in the activity log like every other statement.
+- Inside: one place decides every policy question, and one path each backs up
+  and restores rows for MongoDB, Redis and Elasticsearch.
 
 ## 0.1.20 — 2026-12-24
 

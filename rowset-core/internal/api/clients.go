@@ -197,11 +197,14 @@ func (s *Server) Describe(ctx context.Context, identity domain.Identity, connect
 		return nil, err
 	}
 	request := clientRequest(ctx, identity, Client{})
-	disabled, enabled, _, _, err := s.resolvePolicies(request, identity, connection)
+	rules, err := s.statementRules(request, identity, role, connection)
 	if err != nil {
 		return nil, errors.New("governance rules unavailable")
 	}
-	decision := policy.Evaluate(policy.Input{Statement: info, Role: role.Name, ReadOnly: role.ReadOnly || connection.ReadOnly, Environment: connection.Environment, Disabled: disabled, Enabled: enabled})
+	decision, _, err := rules.decide(info, false)
+	if err != nil {
+		return nil, errors.New("governance rules unavailable")
+	}
 	if decision.Effect != policy.Allow {
 		return nil, errors.New(decision.Reason)
 	}
@@ -248,16 +251,14 @@ func (s *Server) Run(ctx context.Context, identity domain.Identity, connection d
 		return refuse(policy.Decision{Effect: policy.Deny, PolicyID: "secondary_read_only", Reason: errSecondaryUnsafe.Error(), Risk: policy.High})
 	}
 	request := clientRequest(ctx, identity, client)
-	disabled, enabled, rowLimit, policyTimeout, err := s.resolvePolicies(request, identity, connection)
+	rules, err := s.statementRules(request, identity, role, connection)
 	if err != nil {
 		return Outcome{Code: "INTERNAL", Message: "governance rules unavailable"}
 	}
-	decision := policy.Evaluate(policy.Input{Statement: info, Role: role.Name, ReadOnly: role.ReadOnly || connection.ReadOnly, Environment: connection.Environment, Disabled: disabled, Enabled: enabled})
-	if !s.config.Shared || !identity.IsAdmin() {
-		decision, rowLimit, err = s.applyCustomPolicies(request, identity, connection, info, false, decision, rowLimit)
-		if err != nil {
-			return Outcome{Code: "INTERNAL", Message: "governance rules unavailable"}
-		}
+	policyTimeout := rules.timeout
+	decision, rowLimit, err := rules.decide(info, false)
+	if err != nil {
+		return Outcome{Code: "INTERNAL", Message: "governance rules unavailable"}
 	}
 	// A statement held for review cannot wait on a client that expects an
 	// answer now, so anything but Allow is refused here.

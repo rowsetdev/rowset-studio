@@ -17,7 +17,6 @@ import (
 
 	"github.com/rowsetdev/rowset-studio/rowset-core/internal/domain"
 	"github.com/rowsetdev/rowset-studio/rowset-core/internal/engine"
-	"github.com/rowsetdev/rowset-studio/rowset-core/internal/policy"
 	sqlguard "github.com/rowsetdev/rowset-studio/rowset-core/sqlguard"
 )
 
@@ -61,7 +60,7 @@ func (s *Server) exportTable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if connection.Engine == "cassandra" {
-		s.exportCassandra(w, r, connection, role, input)
+		s.exportCassandra(w, r, connection, input)
 		return
 	}
 	if connection.Engine == "mongodb" {
@@ -149,7 +148,7 @@ func (s *Server) exportMongo(w http.ResponseWriter, r *http.Request, connection 
 		database = connection.Database
 	}
 	raw, _ := json.Marshal(map[string]any{"export": input.Table, "database": database, "format": input.Format})
-	limit, timeout, allowed := s.nosqlReadGuard(w, r, connection, nosqlStatement(sqlguard.Select, database, input.Table, false), string(raw))
+	limit, timeout, allowed := s.nosqlGuard(w, r, connection, nosqlStatement(sqlguard.Select, database, input.Table, false), string(raw))
 	if !allowed {
 		return
 	}
@@ -222,7 +221,7 @@ func exportParquet(w http.ResponseWriter, r *http.Request, selected *governedSel
 	_, _ = io.Copy(w, file)
 }
 
-func (s *Server) exportCassandra(w http.ResponseWriter, r *http.Request, connection domain.Connection, role AccessRole, input exportInput) {
+func (s *Server) exportCassandra(w http.ResponseWriter, r *http.Request, connection domain.Connection, input exportInput) {
 	keyspace := input.Schema
 	if keyspace == "" {
 		keyspace = input.Database
@@ -252,15 +251,12 @@ func (s *Server) exportCassandra(w http.ResponseWriter, r *http.Request, connect
 		writeError(w, 400, "BAD_REQUEST", "export requires one CQL SELECT")
 		return
 	}
-	identity := identityFromContext(r.Context())
-	disabled, enabled, limit, timeout, err := s.resolvePolicies(r, identity, connection)
-	if err != nil {
-		writeError(w, 500, "INTERNAL", "policies unavailable")
+	rules, ok := s.callerRules(w, r, connection)
+	if !ok {
 		return
 	}
-	decision := policy.Evaluate(policy.Input{Statement: info, Role: role.Name, ReadOnly: role.ReadOnly || connection.ReadOnly, Environment: connection.Environment, Disabled: disabled, Enabled: enabled})
-	if decision.Effect != policy.Allow {
-		writePolicyError(w, 403, "POLICY_DENIED", decision, nil)
+	limit, ok := rules.allow(w, info, query, cqlFingerprint)
+	if !ok {
 		return
 	}
 	if limit <= 0 || limit > 10000 {
@@ -271,7 +267,7 @@ func (s *Server) exportCassandra(w http.ResponseWriter, r *http.Request, connect
 		writeError(w, 502, "EXEC_ERROR", err.Error())
 		return
 	}
-	ctx, cancel := withConnectionTimeout(r, connection, timeout, 30*time.Minute)
+	ctx, cancel := withConnectionTimeout(r, connection, rules.timeout, 30*time.Minute)
 	defer cancel()
 	if input.Format == "cql" {
 		if err := s.engines.ValidateCassandraCQLExport(ctx, target, keyspace, input.Table); err != nil {
@@ -283,9 +279,9 @@ func (s *Server) exportCassandra(w http.ResponseWriter, r *http.Request, connect
 			return
 		}
 	}
+	started := time.Now()
 	result, err := s.engines.CassandraQuery(ctx, target, engine.CassandraQueryInput{Keyspace: keyspace, Query: query, Limit: limit})
-	if err != nil {
-		writeError(w, 502, "EXEC_ERROR", err.Error())
+	if _, ok := s.recordOutcome(w, r, connection, query, started, int64(len(result.Rows)), err); !ok {
 		return
 	}
 	var output bytes.Buffer

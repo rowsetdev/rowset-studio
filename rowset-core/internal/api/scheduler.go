@@ -206,15 +206,14 @@ func (s *Server) openGovernedSelect(ctx context.Context, r *http.Request, identi
 		return nil, errors.New("only one SELECT statement can run here")
 	}
 	normalized, hash := sqlguard.Normalize(info)
-	disabled, enabled, rowLimit, policyTimeout, err := s.resolvePolicies(r, identity, connection)
+	rules, err := s.statementRules(r, identity, role, connection)
 	if err != nil {
 		return nil, errors.New("governance rules unavailable")
 	}
-	decision := policy.Evaluate(policy.Input{Statement: info, Role: role.Name, ReadOnly: role.ReadOnly || connection.ReadOnly, Environment: connection.Environment, Disabled: disabled, Enabled: enabled})
-	if !s.config.Shared || !identity.IsAdmin() {
-		if decision, rowLimit, err = s.applyCustomPolicies(r, identity, connection, info, false, decision, rowLimit); err != nil {
-			return nil, errors.New("governance rules unavailable")
-		}
+	policyTimeout := rules.timeout
+	decision, rowLimit, err := rules.decide(info, false)
+	if err != nil {
+		return nil, errors.New("governance rules unavailable")
 	}
 	if decision.Effect != policy.Allow {
 		s.recordClientActivity(ctx, identity, connection, sql, normalized, hash, source, "", "", 0, 0, false, "blocked", decision, "deny", "", decision.Reason)

@@ -349,7 +349,7 @@ func (s *Server) runMongoChange(w http.ResponseWriter, r *http.Request, connecti
 	info := nosqlStatement(change.kind, database, change.collection, mongoFilterHasPredicate(filter))
 	ctx, target := r.Context(), engine.Connection{}
 	if transaction != nil {
-		if _, allowed := s.nosqlPolicyAllowed(w, r, connection, info, change.statement); !allowed {
+		if _, _, allowed := s.nosqlGuard(w, r, connection, info, change.statement); !allowed {
 			return
 		}
 		transaction.mu.Lock()

@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/rowsetdev/rowset-studio/rowset-core/internal/engine"
-	"github.com/rowsetdev/rowset-studio/rowset-core/internal/policy"
 	sqlguard "github.com/rowsetdev/rowset-studio/rowset-core/sqlguard"
 )
 
@@ -49,40 +48,23 @@ func (s *Server) cassandraQuery(w http.ResponseWriter, r *http.Request) {
 		database = connection.Database
 	}
 	input.Keyspace = database
-	role, err := s.role(r.Context(), identity.UserID)
-	if err != nil {
-		writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "role missing")
+	rules, ok := s.callerRules(w, r, connection)
+	if !ok {
 		return
 	}
-	disabled, enabled, rowLimit, timeout, err := s.resolvePolicies(r, identity, connection)
-	if err != nil {
-		writeError(w, 500, "INTERNAL", "policies unavailable")
+	rowLimit, ok := rules.allow(w, info, input.Query, cqlFingerprint)
+	if !ok {
 		return
 	}
 	if rowLimit > 0 && input.Limit > rowLimit {
 		input.Limit = rowLimit
-	}
-	decision := policy.Evaluate(policy.Input{Statement: info, Role: role.Name, ReadOnly: role.ReadOnly || connection.ReadOnly, Environment: connection.Environment, Disabled: disabled, Enabled: enabled})
-	if !s.config.Shared || !identity.IsAdmin() {
-		if decision, rowLimit, err = s.applyCustomPolicies(r, identity, connection, info, false, decision, rowLimit); err != nil {
-			writeError(w, 500, "INTERNAL", "governance rules unavailable")
-			return
-		}
-		if rowLimit > 0 && input.Limit > rowLimit {
-			input.Limit = rowLimit
-		}
-	}
-	if decision.Effect != policy.Allow {
-		s.recordActivity(r, connection.ID, input.Query, "blocked", 0, 0, "", sqlguard.ExactHash(input.Query), auditMeta{decision: "deny", reason: decision.Reason, policyID: decision.PolicyID})
-		writePolicyError(w, http.StatusForbidden, "POLICY_DENIED", decision, nil)
-		return
 	}
 	target, err := s.engineConnection(r, connection, database)
 	if err != nil {
 		writeError(w, 502, "EXEC_ERROR", err.Error())
 		return
 	}
-	ctx, cancel := withConnectionTimeout(r, connection, timeout, 10*time.Minute)
+	ctx, cancel := withConnectionTimeout(r, connection, rules.timeout, 10*time.Minute)
 	defer cancel()
 	var backupAnnotations Annotations
 	if input.Backup {

@@ -70,16 +70,14 @@ func (s *Server) ExecuteDeferred(r *http.Request, statement DeferredStatement) D
 	if !s.canUseConnection(r.Context(), caller, connection) {
 		return deferredError("requesting user no longer has connection access")
 	}
-	disabled, enabled, rowLimit, policyTimeout, err := s.resolvePolicies(r, caller, connection)
+	rules, err := s.statementRules(r, caller, role, connection)
 	if err != nil {
 		return deferredError("governance rules unavailable")
 	}
-	decision := policy.Evaluate(policy.Input{Statement: info, Role: role.Name, ReadOnly: role.ReadOnly || connection.ReadOnly, Environment: connection.Environment, Cleared: true, Disabled: disabled, Enabled: enabled})
-	if !caller.IsAdmin() {
-		decision, rowLimit, err = s.applyCustomPolicies(r, caller, connection, info, true, decision, rowLimit)
-		if err != nil {
-			return deferredError("governance rules unavailable")
-		}
+	policyTimeout := rules.timeout
+	decision, rowLimit, err := rules.decide(info, true)
+	if err != nil {
+		return deferredError("governance rules unavailable")
 	}
 	if decision.Effect != policy.Allow {
 		return deferredError(decision.Reason)
@@ -163,15 +161,11 @@ func (s *Server) EvaluateStatement(r *http.Request, identity domain.Identity, co
 	if err != nil {
 		return policy.Decision{}, err
 	}
-	disabled, enabled, rowLimit, _, err := s.resolvePolicies(r, identity, connection)
+	rules, err := s.statementRules(r, identity, role, connection)
 	if err != nil {
 		return policy.Decision{}, err
 	}
-	decision := policy.Evaluate(policy.Input{Statement: info, Role: role.Name, ReadOnly: role.ReadOnly || connection.ReadOnly, Environment: connection.Environment, Cleared: false, Disabled: disabled, Enabled: enabled})
-	if identity.IsAdmin() {
-		return decision, nil
-	}
-	decision, _, err = s.applyCustomPolicies(r, identity, connection, info, false, decision, rowLimit)
+	decision, _, err := rules.decide(info, false)
 	return decision, err
 }
 

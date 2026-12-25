@@ -10,7 +10,6 @@ import (
 
 	"github.com/rowsetdev/rowset-studio/rowset-core/internal/domain"
 	"github.com/rowsetdev/rowset-studio/rowset-core/internal/engine"
-	"github.com/rowsetdev/rowset-studio/rowset-core/internal/policy"
 	sqlguard "github.com/rowsetdev/rowset-studio/rowset-core/sqlguard"
 )
 
@@ -64,88 +63,36 @@ func (s *Server) policyObjects(r *http.Request, identity domain.Identity, info s
 	return info, nil
 }
 
-// nosqlPolicyAllowed evaluates a synthetic INSERT/UPDATE/DELETE
-// classification against the same governance rules real SQL writes go
-// through (read-only role/connection, disabled/enabled policy names, custom
-// policies). info is never turned back into SQL or executed; it only
-// classifies the operation for the policy engine, the way the read-side
-// document/key guardrails already do. It writes the HTTP response itself
-// and returns ok=false when the write must not proceed; on true it also
-// returns the resolved policy timeout, for callers that still need to open
-// a connection themselves.
-func (s *Server) nosqlPolicyAllowed(w http.ResponseWriter, r *http.Request, connection domain.Connection, info sqlguard.Info, rawBody string) (timeout int, ok bool) {
-	identity := identityFromContext(r.Context())
-	role, err := s.role(r.Context(), identity.UserID)
-	if err != nil {
-		writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "role missing")
-		return 0, false
+// nosqlGuard evaluates a synthetic statement against the same governance
+// rules real SQL goes through (read-only role/connection, disabled/enabled
+// policy names, custom policies), with the caller's own role. info is never
+// turned back into SQL or executed. It writes the HTTP response itself and
+// returns ok=false when the operation must not proceed; on true it returns
+// the row cap and the timeout the policies resolved to.
+//
+// Unlike SQL, custom policies bind a shared server's administrators here
+// too, and an index pattern or a DELETE also matches the policies on the
+// objects its name pattern reaches.
+func (s *Server) nosqlGuard(w http.ResponseWriter, r *http.Request, connection domain.Connection, info sqlguard.Info, rawBody string) (limit, timeout int, ok bool) {
+	rules, ok := s.callerRules(w, r, connection)
+	if !ok {
+		return 0, 0, false
 	}
-	disabled, enabled, _, timeout, err := s.resolvePolicies(r, identity, connection)
-	if err != nil {
-		writeError(w, 500, "INTERNAL", "policies unavailable")
-		return 0, false
-	}
-	decision := policy.Evaluate(policy.Input{Statement: info, Role: role.Name, ReadOnly: role.ReadOnly || connection.ReadOnly, Environment: connection.Environment, Disabled: disabled, Enabled: enabled})
+	decision := rules.builtin(info, false)
+	var err error
 	if slices.Contains(elasticsearchEngines.engines, connection.Engine) || info.Kind == sqlguard.Delete {
-		if info, err = s.policyObjects(r, identity, info); err != nil {
-			writeError(w, 500, "INTERNAL", "policies unavailable")
-			return 0, false
-		}
+		info, err = s.policyObjects(r, rules.identity, info)
 	}
-	decision, _, err = s.applyCustomPolicies(r, identity, connection, info, false, decision, 0)
-	if err != nil {
-		writeError(w, 500, "INTERNAL", "policies unavailable")
-		return 0, false
+	if err == nil {
+		decision, limit, err = s.applyCustomPolicies(r, rules.identity, connection, info, false, decision, rules.rowLimit)
 	}
-	if decision.Effect != policy.Allow {
-		s.recordActivity(r, connection.ID, rawBody, "blocked", 0, 0, "", "", auditMeta{decision: "deny", reason: decision.Reason, policyID: decision.PolicyID})
-		writePolicyError(w, 403, "POLICY_DENIED", decision, nil)
-		return 0, false
-	}
-	return timeout, true
+	return limit, rules.timeout, rules.answer(w, info, rawBody, noFingerprint, decision, err)
 }
 
-// nosqlReadGuard is nosqlPolicyAllowed's read-side counterpart: a MongoDB
-// find or aggregate, a Redis scan, an Elasticsearch search. It evaluates the
-// caller's own role, like every other path does - a hardcoded "admin" here
-// left role-scoped rules unevaluated for every document read - and returns
-// the row cap and timeout the policies resolved to.
-func (s *Server) nosqlReadGuard(w http.ResponseWriter, r *http.Request, connection domain.Connection, info sqlguard.Info, rawBody string) (limit, timeout int, ok bool) {
-	identity := identityFromContext(r.Context())
-	role, err := s.role(r.Context(), identity.UserID)
-	if err != nil {
-		writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "role missing")
-		return 0, 0, false
-	}
-	disabled, enabled, limit, timeout, err := s.resolvePolicies(r, identity, connection)
-	if err != nil {
-		writeError(w, 500, "INTERNAL", "policies unavailable")
-		return 0, 0, false
-	}
-	decision := policy.Evaluate(policy.Input{Statement: info, Role: role.Name, ReadOnly: role.ReadOnly || connection.ReadOnly, Environment: connection.Environment, Disabled: disabled, Enabled: enabled})
-	if slices.Contains(elasticsearchEngines.engines, connection.Engine) {
-		if info, err = s.policyObjects(r, identity, info); err != nil {
-			writeError(w, 500, "INTERNAL", "policies unavailable")
-			return 0, 0, false
-		}
-	}
-	decision, limit, err = s.applyCustomPolicies(r, identity, connection, info, false, decision, limit)
-	if err != nil {
-		writeError(w, 500, "INTERNAL", "policies unavailable")
-		return 0, 0, false
-	}
-	if decision.Effect != policy.Allow {
-		s.recordActivity(r, connection.ID, rawBody, "blocked", 0, 0, "", "", auditMeta{decision: "deny", reason: decision.Reason, policyID: decision.PolicyID})
-		writePolicyError(w, 403, "POLICY_DENIED", decision, nil)
-		return 0, 0, false
-	}
-	return limit, timeout, true
-}
-
-// nosqlWriteGuard is nosqlPolicyAllowed plus opening the connection, for a
+// nosqlWriteGuard is nosqlGuard plus opening the connection, for a
 // standalone (non-transaction) write.
 func (s *Server) nosqlWriteGuard(w http.ResponseWriter, r *http.Request, connection domain.Connection, database string, info sqlguard.Info, rawBody string) (target engine.Connection, ctx context.Context, cancel context.CancelFunc, ok bool) {
-	timeout, allowed := s.nosqlPolicyAllowed(w, r, connection, info, rawBody)
+	_, timeout, allowed := s.nosqlGuard(w, r, connection, info, rawBody)
 	if !allowed {
 		return engine.Connection{}, nil, nil, false
 	}
@@ -158,10 +105,10 @@ func (s *Server) nosqlWriteGuard(w http.ResponseWriter, r *http.Request, connect
 	return target, ctx, cancel, true
 }
 
-// nosqlRead is nosqlReadGuard plus opening the connection. It lowers *limit
+// nosqlRead is nosqlGuard plus opening the connection. It lowers *limit
 // to the policies' row cap, so the read never returns more than they allow.
 func (s *Server) nosqlRead(w http.ResponseWriter, r *http.Request, connection domain.Connection, database string, info sqlguard.Info, rawBody string, limit *int, longest time.Duration) (target engine.Connection, ctx context.Context, cancel context.CancelFunc, ok bool) {
-	allowedRows, timeout, allowed := s.nosqlReadGuard(w, r, connection, info, rawBody)
+	allowedRows, timeout, allowed := s.nosqlGuard(w, r, connection, info, rawBody)
 	if !allowed {
 		return engine.Connection{}, nil, nil, false
 	}

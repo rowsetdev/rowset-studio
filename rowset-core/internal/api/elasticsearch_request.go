@@ -62,7 +62,7 @@ func (s *Server) elasticsearchRequest(w http.ResponseWriter, r *http.Request) {
 	info := nosqlObjects(request.Kind, database, objects, request.HasWhere)
 	info.IsDrop = request.IsDrop
 	if request.Kind == sqlguard.Select {
-		limit, timeout, allowed := s.nosqlReadGuard(w, r, connection, info, statement)
+		limit, timeout, allowed := s.nosqlGuard(w, r, connection, info, statement)
 		if !allowed {
 			return
 		}

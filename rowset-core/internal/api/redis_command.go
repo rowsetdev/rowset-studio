@@ -49,7 +49,7 @@ func (s *Server) redisCommand(w http.ResponseWriter, r *http.Request) {
 		annotated Annotations
 	)
 	if class == engine.RedisRead {
-		policyLimit, timeout, allowed := s.nosqlReadGuard(w, r, connection, nosqlObjects(sqlguard.Select, database, objects, len(keys) > 0), string(raw))
+		policyLimit, timeout, allowed := s.nosqlGuard(w, r, connection, nosqlObjects(sqlguard.Select, database, objects, len(keys) > 0), string(raw))
 		if !allowed {
 			return
 		}

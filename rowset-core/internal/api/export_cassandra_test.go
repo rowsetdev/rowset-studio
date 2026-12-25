@@ -2,9 +2,12 @@ package api
 
 import (
 	"bytes"
+	"net/http"
 	"strings"
 	"testing"
 
+	"github.com/rowsetdev/rowset-studio/rowset-core/internal/domain"
+	"github.com/rowsetdev/rowset-studio/rowset-core/internal/store"
 	sqlguard "github.com/rowsetdev/rowset-studio/rowset-core/sqlguard"
 )
 
@@ -42,6 +45,25 @@ func TestCassandraCQLExportRejectsInvalidRowsBeforeWriting(t *testing.T) {
 		var out bytes.Buffer
 		if err := writeCassandraCQL(&out, "ks", "items", [][]any{{row}}, false); err == nil || out.Len() != 0 {
 			t.Fatalf("row %#v produced %q, error %v", row, out.String(), err)
+		}
+	}
+}
+
+// A custom policy binds an export the same way it binds the query itself;
+// the refusal comes before Rowset ever reaches the server.
+func TestCassandraExportObeysCustomPolicies(t *testing.T) {
+	s, identity := personalServer(t)
+	if err := s.store.CreateConnection(t.Context(), domain.Connection{ID: "cql", OrgID: identity.OrgID, Name: "Cassandra", Engine: "cassandra", Host: "127.0.0.1", Port: 1, Database: "app", Environment: "development"}); err != nil {
+		t.Fatal(err)
+	}
+	rule := domain.CustomPolicy{ID: "rule", OrgID: identity.OrgID, Name: "no salaries", Kind: "deny_table", Config: "salaries", Enabled: true, CreatedAt: store.NowString()}
+	if err := s.store.CreateCustomPolicy(t.Context(), rule); err != nil {
+		t.Fatal(err)
+	}
+	for _, body := range []string{`{"format":"csv","schema":"app","table":"salaries"}`, `{"format":"cql","schema":"app","table":"salaries"}`, `{"format":"json","schema":"app","sql":"SELECT * FROM app.salaries"}`} {
+		w := importCall(t, s, identity, s.exportTable, "POST", "cql", "", body)
+		if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "no salaries") {
+			t.Fatalf("%s: %d %s", body, w.Code, w.Body.String())
 		}
 	}
 }
