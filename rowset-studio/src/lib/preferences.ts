@@ -21,3 +21,14 @@ export function gridDensity(): "dense" | "compact" | "comfortable" {
 export function setGridDensity(density: "dense" | "compact" | "comfortable") {
   localStorage.setItem(GRID_DENSITY_KEY, density);
 }
+
+const GRID_DIGITS_KEY = "rowset.editor.gridDigitGroups";
+
+// Whether the grid sets the digits of large numbers in groups of three.
+export function gridDigitGroups(): boolean {
+  return localStorage.getItem(GRID_DIGITS_KEY) === "on";
+}
+
+export function setGridDigitGroups(on: boolean) {
+  localStorage.setItem(GRID_DIGITS_KEY, on ? "on" : "off");
+}

@@ -1,9 +1,12 @@
-import { lazy, memo, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, memo, Suspense, useEffect, useMemo, useRef, useState, type ClipboardEvent } from "react";
 import { Icon } from "../../components/Icon";
 import { useActiveExtensions } from "../../app/extensions";
 import { KeyBadge, Modal, Select } from "../../components/ui";
 import type { QueryResult, SchemaInfo } from "./api";
 import { cellPreview, cellText, isShortened } from "./cellText";
+import { dateHint, digitGroups, documentPreview, isDocument, isRightAligned, shownText } from "./cellFormat";
+import CellValue from "./CellValue";
+import CellInspector from "./CellInspector";
 import { deleteStatements, editTarget, insertStatements, updateStatements, type EditTarget } from "./rowEdits";
 import SqlCode from "./SqlCode";
 import { colorizeJson } from "./monacoSetup";
@@ -12,8 +15,8 @@ import { createPortal } from "react-dom";
 import { dismissesMenu } from "../../components/menuDismiss";
 import { useMenuPortalStyle } from "../../components/menuPortal";
 import { filteredIndexes, filterIsSet, type ResultFilter, type FilterOperator } from "./resultFilter";
-import { autoColumnWidths, densities, densityOrder, formatXml, gridWindow, gutterWidth, isXmlColumn, type GridDensity } from "./gridLayout";
-import { gridDensity, setGridDensity } from "../../lib/preferences";
+import { autoColumnWidths, densities, densityOrder, gridWindow, gutterWidth, isXmlColumn, type GridDensity } from "./gridLayout";
+import { gridDensity, gridDigitGroups, setGridDensity, setGridDigitGroups } from "../../lib/preferences";
 import { sortRowIndexes } from "./resultSort";
 import { resultColumns, type ColumnReference, type ResultColumn } from "./resultSchema";
 import type { ChartSource } from "../chart/ChartView";
@@ -22,8 +25,8 @@ import type { ChartSource } from "../chart/ChartView";
 // doesn't carry it.
 const ChartView = lazy(() => import("../chart/ChartView"));
 
-// Renders a query result set. Values are rendered as text; NULL is shown
-// explicitly. Sorting and exports cover the currently received, bounded rows.
+// Renders a query result set. How a value is shown is decided in
+// cellFormat.ts; copying and exporting use the value itself. Sorting and exports cover the currently received, bounded rows.
 export interface ResultEditing {
   engine: string;
   /** Primary-key column names of a table, or null when it has none. */
@@ -62,6 +65,8 @@ function ResultsGrid({ result, editing, engine, schema, sql, onFollow, onFiltere
   // How tightly the grid packs its rows and columns, remembered per browser.
   const [density, setDensity] = useState<GridDensity>(() => gridDensity());
   const chooseDensity = (next: GridDensity) => { setDensity(next); setGridDensity(next); };
+  const [grouped, setGrouped] = useState(gridDigitGroups);
+  const hasNumbers = useMemo(() => result.rows.slice(0, 100).some(row => row.some(digitGroups)), [result.rows, result.rowCount]);
   const [filterPanelOpen, setFilterPanelOpen] = useState(false);
   const indexes = useMemo(() => filteredIndexes(result.rows, filters, result.columnTypes), [result.rows, result.rowCount, result.columnTypes, filters]);
   const visibleResult = useMemo(() => ({ ...result, rows: indexes.map(index => result.rows[index]), rowCount: indexes.length }), [result, indexes]);
@@ -207,6 +212,18 @@ function ResultsGrid({ result, editing, engine, schema, sql, onFollow, onFiltere
             <Icon name={density === "comfortable" ? "text" : "grid"} size={12} />
             {densities[density].label}
           </button>
+          {(grouped || hasNumbers) && (
+            <button
+              type="button"
+              aria-pressed={grouped}
+              onClick={() => { setGrouped(!grouped); setGridDigitGroups(!grouped); }}
+              title="Show large numbers with their digits in groups of three. Copies and exports keep the plain number."
+              className={`flex h-6 items-center rounded border px-2 font-medium tabular-nums ${grouped ? "border-sky-200 bg-sky-100 text-sky-800 dark:border-sky-500/30 dark:bg-sky-500/15 dark:text-sky-300" : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"}`}
+            >
+              <span aria-hidden="true">10<span className="ml-[0.28em]">000</span></span>
+              <span className="sr-only">Group digits</span>
+            </button>
+          )}
           <CopyMenu result={visibleResult} engine={engine} />
           <ExportButton result={visibleResult} kind="csv" />
           <ExportButton result={visibleResult} kind="json" />
@@ -253,7 +270,7 @@ function ResultsGrid({ result, editing, engine, schema, sql, onFollow, onFiltere
         <div className={`flex min-h-0 flex-1 ${split ? "divide-x divide-slate-200 dark:divide-slate-800" : ""}`}>
           {split && (
             <div className="min-h-0 w-[42%] min-w-[260px] shrink-0 overflow-auto" data-testid="chart-split-grid">
-              <GridView result={result} columns={columns} onFollow={onFollow} indexes={indexes} filterKey={filters} density={density} editable={editMode ? target : null} edits={edits} onEdit={setCell} drafts={drafts} onDraftEdit={setDraftCell} deletions={deletions} onToggleDelete={toggleDeletion} />
+              <GridView result={result} columns={columns} onFollow={onFollow} indexes={indexes} filterKey={filters} density={density} grouped={grouped} editable={editMode ? target : null} edits={edits} onEdit={setCell} drafts={drafts} onDraftEdit={setDraftCell} deletions={deletions} onToggleDelete={toggleDeletion} />
             </div>
           )}
           <div className="min-h-0 min-w-0 flex-1">
@@ -265,7 +282,7 @@ function ResultsGrid({ result, editing, engine, schema, sql, onFollow, onFiltere
       ) : (
         <div className="min-h-0 flex-1 overflow-auto">
           {view === "grid" ? (
-            <GridView result={result} columns={columns} onFollow={onFollow} indexes={indexes} filterKey={filters} density={density} editable={editMode ? target : null} edits={edits} onEdit={setCell} drafts={drafts} onDraftEdit={setDraftCell} deletions={deletions} onToggleDelete={toggleDeletion} />
+            <GridView result={result} columns={columns} onFollow={onFollow} indexes={indexes} filterKey={filters} density={density} grouped={grouped} editable={editMode ? target : null} edits={edits} onEdit={setCell} drafts={drafts} onDraftEdit={setDraftCell} deletions={deletions} onToggleDelete={toggleDeletion} />
           ) : view === "text" ? <TextView result={visibleResult} /> : <JsonView result={visibleResult} />}
         </div>
       )}
@@ -289,22 +306,24 @@ function ResultsGrid({ result, editing, engine, schema, sql, onFollow, onFiltere
   );
 }
 
-function GridView({ result, columns, onFollow, indexes, filterKey, density, editable, edits, onEdit, drafts = [], onDraftEdit, deletions, onToggleDelete }: { result: QueryResult; columns: ResultColumn[]; onFollow?: FollowReference; indexes: number[]; filterKey: ResultFilter[]; density: GridDensity; editable?: EditTarget | null; edits?: CellEdits; onEdit?: (row: number, column: number, value: string | null) => void; drafts?: Map<number, string | null>[]; onDraftEdit?: (draft: number, column: number, value: string | null) => void; deletions?: Set<number>; onToggleDelete?: (row: number) => void }) {
+function GridView({ result, columns, onFollow, indexes, filterKey, density, grouped, editable, edits, onEdit, drafts = [], onDraftEdit, deletions, onToggleDelete }: { result: QueryResult; columns: ResultColumn[]; onFollow?: FollowReference; indexes: number[]; filterKey: ResultFilter[]; density: GridDensity; grouped: boolean; editable?: EditTarget | null; edits?: CellEdits; onEdit?: (row: number, column: number, value: string | null) => void; drafts?: Map<number, string | null>[]; onDraftEdit?: (draft: number, column: number, value: string | null) => void; deletions?: Set<number>; onToggleDelete?: (row: number) => void }) {
   const [editingCell, setEditingCell] = useState<{ row: number; column: number; text: string } | null>(null);
   const Mark = useActiveExtensions().find((item) => item.columnMark)?.columnMark;
-  const [cellView, setCellView] = useState<{ column: string; value: unknown } | null>(null);
-  const [copyState, setCopyState] = useState("");
+  const [cellView, setCellView] = useState<{ column: number; value: unknown } | null>(null);
   const metrics = densities[density];
   const [widths, setWidths] = useState<Record<number, number>>({});
   // A column is as wide as what it holds. Giving every column the same
   // generous width is what made this grid show a third of the columns a
   // database client shows on the same screen.
+  // Keys are names more than amounts, so their digits stay together.
+  const groups = (index: number) => grouped && !columns[index].primaryKey && !columns[index].references;
   const autoWidths = useMemo(
-    () => autoColumnWidths(result.columns, result.rows, columns.map(column => column.type), density, columns.map(column => Number(column.primaryKey) + Number(Boolean(column.references)))),
+    () => autoColumnWidths(result.columns, result.rows, columns.map(column => column.type), density, columns.map(column => Number(column.primaryKey) + Number(Boolean(column.references))),
+      (value, index) => shownText(value, result.columnTypes?.[index]).length + (groups(index) ? (digitGroups(value)?.groups.length ?? 0) * 0.5 : 0)),
     // rowCount as well as the array: the rows array is reused while a result
     // streams in, so without it the columns stay as wide as the first chunk
     // made them.
-    [result.columns, result.rows, result.rowCount, columns, density],
+    [result.columns, result.rows, result.rowCount, result.columnTypes, columns, density, grouped],
   );
   // A cell being edited needs room for its input, however narrow its column.
   const columnWidth = (index: number) => Math.max(widths[index] ?? autoWidths[index] ?? 120, editingCell?.column === index ? 180 : 0);
@@ -350,7 +369,7 @@ function GridView({ result, columns, onFollow, indexes, filterKey, density, edit
   return (
     <>
     <div ref={scrollerRef} className="h-full overflow-auto" onScroll={(e) => setScrollTop((e.currentTarget as HTMLDivElement).scrollTop)}>
-      <table style={{ width: tableWidth }} className={`table-fixed text-left ${metrics.fontClass}`}>
+      <table onCopy={event => copyCells(event, (row, column) => edits?.get(row)?.has(column) ? edits.get(row)!.get(column) : result.rows[row]?.[column])} style={{ width: tableWidth }} className={`table-fixed text-left ${metrics.fontClass}`}>
         <thead className="sticky top-0 z-10 bg-[#f3f4f6] text-slate-500 dark:bg-slate-900 dark:text-slate-400">
           <tr>
             <th aria-label="Row number" style={{ width: gutter }} className={`z-10 border-b ${gutterCell}`} />
@@ -420,15 +439,20 @@ function GridView({ result, columns, onFollow, indexes, filterKey, density, edit
                   const shown = changed ? rowEdits!.get(j) : cell;
                   const inEdit = editingCell?.row === rowIndex && editingCell.column === j;
                   const commit = (value: string | null) => { onEdit?.(rowIndex, j, value); setEditingCell(null); };
+                  const type = result.columnTypes?.[j];
+                  const inspect = () => setCellView({ column: j, value: cell });
+                  const document = !editable && isDocument(cell, type);
+                  const hint = dateHint(shown, type);
                   return (
                     <td
                       key={j}
-                      title={canEdit ? "Double-click to edit" : "Double-click to inspect or copy"}
+                      data-cell={`${rowIndex}:${j}`}
+                      title={[hint, canEdit ? "Double-click to edit" : "Double-click to inspect or copy"].filter(Boolean).join("\n")}
                       onDoubleClick={() => {
                         if (canEdit) { setEditingCell({ row: rowIndex, column: j, text: cellText(shown) }); return; }
-                        setCopyState(""); setCellView({ column: result.columns[j], value: cell });
+                        inspect();
                       }}
-                      className={`overflow-hidden text-ellipsis whitespace-nowrap border-r border-slate-100 ${metrics.cellPadding} text-slate-700 dark:border-slate-800 dark:text-slate-200 ${changed ? "bg-amber-50 dark:bg-amber-500/10" : ""}`}
+                      className={`overflow-hidden text-ellipsis whitespace-nowrap border-r border-slate-100 ${metrics.cellPadding} text-slate-700 dark:border-slate-800 dark:text-slate-200 ${isRightAligned(type, shown) ? "text-right tabular-nums" : ""} ${changed ? "bg-amber-50 dark:bg-amber-500/10" : ""}`}
                     >
                       {inEdit ? (
                         <span className="flex items-center gap-1">
@@ -445,22 +469,22 @@ function GridView({ result, columns, onFollow, indexes, filterKey, density, edit
                       ) : reference ? (
                         <button
                           type="button"
-                          onClick={() => onFollow!(reference, cell, result.columnTypes?.[j])}
+                          onClick={() => onFollow!(reference, cell, type)}
                           className="max-w-full truncate text-left text-sky-700 underline decoration-sky-300 underline-offset-2 hover:decoration-sky-600 dark:text-sky-300 dark:decoration-sky-700"
                           title={`Open the row in ${reference.schema}.${reference.table} where ${reference.column} = ${cellPreview(cell)}`}
                         >
                           {cellPreview(cell)}
                         </button>
-                      ) : isXmlColumn(result.columnTypes?.[j], cell) && shown != null ? (
+                      ) : (document || isXmlColumn(type, cell)) && shown != null ? (
                         <button
                           type="button"
-                          onClick={() => { setCopyState(""); setCellView({ column: result.columns[j], value: cell }); }}
+                          onClick={inspect}
                           className="w-full truncate text-left text-sky-700 underline decoration-sky-300 underline-offset-2 hover:decoration-sky-600 dark:text-sky-300 dark:decoration-sky-700"
-                          title="Open this XML"
+                          title={document ? "Open this document as a tree" : "Open this XML"}
                         >
-                          {cellPreview(shown)}
+                          {document ? documentPreview(shown) : cellPreview(shown)}
                         </button>
-                      ) : renderCell(shown)}
+                      ) : <CellValue value={shown} type={type} grouped={groups(j)} />}
                     </td>
                   );
                 })}
@@ -501,7 +525,7 @@ function GridView({ result, columns, onFollow, indexes, filterKey, density, edit
                           />
                           <button type="button" title="Set NULL" onMouseDown={(event) => { event.preventDefault(); commit(null); }} className="rounded border border-slate-300 px-1 text-[10px] text-slate-500 dark:border-slate-600">NULL</button>
                         </span>
-                      ) : value === null ? <span className="text-slate-400">NULL</span> : value ? value : <span className="text-slate-300 dark:text-slate-600">default</span>}
+                      ) : value === null || value ? <CellValue value={value} /> : <span className="text-slate-300 dark:text-slate-600">default</span>}
                     </td>
                   );
                 })}
@@ -511,14 +535,7 @@ function GridView({ result, columns, onFollow, indexes, filterKey, density, edit
         </tbody>
       </table>
     </div>
-    {cellView && <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-6" role="presentation" onClick={() => setCellView(null)}>
-      <div role="dialog" aria-modal="true" aria-label={`Cell ${cellView.column}`} className="w-full max-w-3xl space-y-3 rounded-lg bg-white p-5 dark:bg-slate-900" onClick={e => e.stopPropagation()}>
-        <div className="flex justify-between"><strong>{cellView.column}</strong><button onClick={() => setCellView(null)}>Close</button></div>
-        <textarea readOnly className="h-80 w-full rounded border bg-transparent p-2 font-mono text-xs" value={cellViewText(cellView.value)} />
-        <button className="rounded border px-3 py-1" onClick={() => { void navigator.clipboard.writeText(cellViewText(cellView.value)).then(() => setCopyState("Copied"), () => setCopyState("Clipboard unavailable; select and copy the text above.")); }}>Copy value</button>
-        <span role="status" className="ml-3 text-xs">{copyState}</span>
-      </div>
-    </div>}
+    {cellView && <CellInspector column={result.columns[cellView.column]} value={cellView.value} type={result.columnTypes?.[cellView.column]} onClose={() => setCellView(null)} />}
     </>
   );
 }
@@ -752,18 +769,34 @@ function downloadResult(result: QueryResult, kind: "csv" | "json") {
   URL.revokeObjectURL(url);
 }
 
-// What an inspected cell reads as: JSON and XML are laid out rather than
-// shown on the single line they were stored as.
-function cellViewText(value: unknown): string {
-  if (value == null) return "NULL";
-  if (typeof value === "object") return JSON.stringify(value, null, 2);
-  const text = String(value);
-  return isXmlColumn(undefined, text) ? formatXml(text) : text;
-}
-
-function renderCell(v: unknown) {
-  if (v === null || v === undefined) return <span className="text-slate-400">NULL</span>;
-  return cellPreview(v);
+/**
+ * Copying whole cells takes the values they hold, not how they are shown. A
+ * selection inside one cell is copied as it is.
+ */
+function copyCells(event: ClipboardEvent<HTMLTableElement>, valueAt: (row: number, column: number) => unknown) {
+  if ((event.target as HTMLElement).closest("input")) return;
+  const selection = window.getSelection();
+  if (!selection?.rangeCount || selection.isCollapsed) return;
+  const range = selection.getRangeAt(0);
+  const lines = new Map<number, string[]>();
+  let whole = true;
+  for (const cell of event.currentTarget.querySelectorAll<HTMLElement>("td[data-cell]")) {
+    if (!range.intersectsNode(cell)) continue;
+    const part = document.createRange();
+    part.selectNodeContents(cell);
+    if (range.compareBoundaryPoints(Range.START_TO_START, part) > 0) part.setStart(range.startContainer, range.startOffset);
+    if (range.compareBoundaryPoints(Range.END_TO_END, part) < 0) part.setEnd(range.endContainer, range.endOffset);
+    const text = part.toString();
+    if (!text) continue;
+    whole = text === cell.textContent;
+    const [row, column] = cell.dataset.cell!.split(":").map(Number);
+    const value = valueAt(row, column);
+    lines.set(row, [...lines.get(row) ?? [], value == null ? "NULL" : cellText(value)]);
+  }
+  const cells = [...lines.values()];
+  if (!cells.length || cells.length === 1 && cells[0].length === 1 && !whole) return;
+  event.clipboardData.setData("text/plain", cells.map(line => line.join("\t")).join("\n"));
+  event.preventDefault();
 }
 
 // The editor re-renders on things the grid does not care about - a cursor

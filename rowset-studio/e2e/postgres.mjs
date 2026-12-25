@@ -1,4 +1,4 @@
-/* global process, setTimeout, console, fetch, document, navigator, getComputedStyle */
+/* global process, setTimeout, console, fetch, document, navigator, getComputedStyle, getSelection, DataTransfer, ClipboardEvent */
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -126,6 +126,45 @@ try {
   await page.locator(".monaco-editor .view-lines").filter({ hasText: "grid_customer" }).waitFor();
   await page.getByText("Grace", { exact: true }).waitFor();
   assert.equal(await rowCount(), 1);
+
+  // Values are shown for reading; what is copied is the value itself.
+  await run(`SELECT NULL::text AS nothing, ''::text AS blank, 1234567.50::numeric AS amount, true AS yes, false AS no, timestamptz '2020-01-02 03:04:05+00' AS moment, '{"user":{"id":12345678901234567890,"tags":["a","b"]}}'::jsonb AS doc;`);
+  const cell = index => page.locator("tbody tr").first().locator("td").nth(index);
+  await page.locator("thead").getByText("nothing", { exact: true }).waitFor();
+  await cell(1).getByText("NULL", { exact: true }).waitFor();
+  assert.equal(await cell(2).innerText(), "empty");
+  assert.equal(await cell(3).evaluate(td => getComputedStyle(td).textAlign), "right");
+  await cell(4).getByRole("img", { name: "true" }).waitFor();
+  await cell(5).getByRole("img", { name: "false" }).waitFor();
+  assert.match(await cell(6).innerText(), /^2020-01-0\d \d\d:\d\d:05[+-]\d\d:\d\d$/);
+  assert.match(await cell(6).getAttribute("title"), /Time zone UTC.*years ago/);
+  await page.getByRole("button", { name: "Group digits" }).click();
+  await cell(3).getByTestId("grouped-number").waitFor();
+  assert.equal(await cell(3).innerText(), "1234567.50", "the gaps are not characters");
+  const copied = (first, last) => page.evaluate(([first, last]) => {
+    const cells = document.querySelectorAll("tbody td[data-cell]");
+    const range = document.createRange();
+    range.setStart(cells[first], 0);
+    range.setEnd(cells[last], cells[last].childNodes.length);
+    getSelection().removeAllRanges();
+    getSelection().addRange(range);
+    const data = new DataTransfer();
+    cells[first].dispatchEvent(new ClipboardEvent("copy", { bubbles: true, cancelable: true, clipboardData: data }));
+    getSelection().removeAllRanges();
+    return data.getData("text/plain");
+  }, [first, last]);
+  assert.equal(await copied(3, 3), "true");
+  assert.equal(await copied(0, 4), "NULL\t\t1234567.50\ttrue\tfalse");
+  if (process.env.VALUES_SHOT) await page.screenshot({ path: process.env.VALUES_SHOT });
+  await cell(7).getByRole("button").click();
+  const cellDialog = page.getByRole("dialog", { name: "Cell doc" });
+  await cellDialog.getByRole("tree").getByText("12345678901234567890", { exact: true }).waitFor();
+  if (process.env.TREE_SHOT) await page.screenshot({ path: process.env.TREE_SHOT });
+  await cellDialog.getByRole("button", { name: "Text", exact: true }).click();
+  assert.match(await cellDialog.getByLabel("Value").inputValue(), /12345678901234567890/);
+  await page.keyboard.press("Escape");
+  await cellDialog.waitFor({ state: "hidden" });
+  await page.getByRole("button", { name: "Group digits" }).click();
 
   await run("SELECT pg_sleep(10);");
   await page.getByRole("button", { name: "Stop", exact: true }).click({ force: true });

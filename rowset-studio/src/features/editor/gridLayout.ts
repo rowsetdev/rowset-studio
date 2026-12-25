@@ -77,15 +77,16 @@ export function measureText(value: unknown): number {
 /**
  * The width each column gets when the user has not resized it, measured from
  * the header (name, type and the number of key marks) and a sample of the rows.
+ * measure gives the length of a value as the grid shows it.
  */
-export function autoColumnWidths(columns: string[], rows: unknown[][], types?: string[], density: GridDensity = "dense", marks: number[] = []): number[] {
+export function autoColumnWidths(columns: string[], rows: unknown[][], types?: string[], density: GridDensity = "dense", marks: number[] = [], measure: (value: unknown, column: number) => number = measureText): number[] {
   const sample = sampledRows(rows);
   const charWidth = densities[density].charWidth;
   const widest = columns.length === 1 ? maxOnlyColumnWidth : maxColumnWidth;
   return columns.map((name, index) => {
     let longest = 0;
     for (const row of sample) {
-      const length = measureText(row?.[index]);
+      const length = measure(row?.[index], index);
       if (length > longest) longest = length;
       // Nothing is gained by measuring further once a column is already at
       // its widest.

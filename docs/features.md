@@ -40,6 +40,8 @@ This inventory covers the local Rowset distribution. It maps public feature clai
 | Table/column/index SQL builders | Studio; reviewed SQL uses ordinary policy-checked execution | `rowset-studio/src/features/editor/SchemaEditor.tsx`, `TableInspector.tsx` |
 | Schema and row-level data comparison | Studio; configurable targets and comparison keys | `rowset-studio/src/features/editor/SchemaComparePage.tsx`, `DataComparePage.tsx` |
 | ER diagrams | Studio table relationships / foreign keys | `rowset-studio/src/features/diagram/ErDiagramPage.tsx` |
+| Result-grid value display | Studio; NULL, numbers, booleans, dates and a JSON tree; copies and exports keep the stored value | `rowset-studio/src/features/editor/cellFormat.ts`, `CellValue.tsx`, `JsonTree.tsx` |
+| Connections in the Explorer | Studio; pick, add, edit and duplicate over the editor | `rowset-studio/src/features/editor/ExplorerConnections.tsx` |
 | Result-grid row editing | Studio on supported single-table result origins; generated SQL review | `rowset-studio/src/features/editor/ResultsGrid.tsx` |
 | CSV imports and data exports | Studio mapping/preview; shell/CLI result export; MongoDB whole-collection JSON/CSV export; formats depend on engine | `rowset-core/internal/api/csvimport.go`, `export.go`, `rowset-core/internal/engine/mongodb_export.go`, `rowset-core/internal/app/cli_shell_tools.go` |
 | DuckDB file datasets | Studio and CLI CSV/JSON/Parquet import, SQL querying, Parquet export | `rowset-core/internal/api/dataset.go`, `rowset-core/internal/engine/duckdb_dataset.go` |

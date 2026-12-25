@@ -18,7 +18,7 @@ function compareParsedDecimal(left: ReturnType<typeof decimal>, right: ReturnTyp
   return (l < r ? -1 : l > r ? 1 : 0) * left.sign;
 }
 
-const numericType = /^(?:u?int\d*|smallint|bigint|tinyint|mediumint|integer|smallserial|serial|bigserial|decimal|numeric|number|float\d*|double(?: precision)?|real|money|smallmoney)(?:\b|\()/i;
+export const numericType = /^(?:u?int\d*|smallint|bigint|tinyint|mediumint|integer|smallserial|serial|bigserial|decimal|numeric|number|float\d*|double(?: precision)?|real|money|smallmoney)(?:\b|\()/i;
 
 // Build sort keys once per row. Sorting 100k rows calls its comparator over a
 // million times; parsing an exact decimal for every comparison stalls the UI.

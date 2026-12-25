@@ -36,7 +36,12 @@ export function useUpdateConnection() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ id, input }: { id: string; input: ConnectionInput }) => updateConnection(id, input),
-    onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
+    onSuccess: (_, { id }) => {
+      // The connection may point at another server now, so what was read from it is stale.
+      void qc.invalidateQueries({ queryKey: ["databases", id] });
+      void qc.invalidateQueries({ queryKey: ["schema", id] });
+      return qc.invalidateQueries({ queryKey: KEY });
+    },
   });
 }
 

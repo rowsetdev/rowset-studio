@@ -481,6 +481,17 @@ transactions on supported engines, document and key editing, notebooks,
 and scheduled queries. For scripting, use `rowset query --format json`
 or `--format csv`.
 
+The result grid shows NULL as a badge and an empty text as *empty*, puts numbers
+on the right, shows booleans as ✓ and ✗, and gives dates one form. Hover a date
+for its time zone and how long ago it was. The **10 000** button sets the digits
+of numbers with five or more digits in groups of three, except in key columns.
+Click a JSON value to open it as a tree. Only the display changes: copying cells,
+the Copy menu and exports use the stored value.
+
+The Explorer starts with a **Connections** section. Click a connection to use it
+in the current tab; **+** and the ⋯ menu add, edit and duplicate connections
+over the editor. **Manage** opens the full Connections page.
+
 The result grid's Copy menu copies the rows shown (with its filters and
 sort) as TSV, which pastes into Excel, Numbers or Google Sheets as cells, as
 a Markdown table, CSV or JSON, and on SQL engines as INSERT statements into

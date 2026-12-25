@@ -5,7 +5,7 @@ and `scripts/package-macos.sh` stamp it into Studio (sidebar), the `rowset`
 executable and the macOS app. Every change set bumps the patch version and adds
 an entry here; after x.y.99 the next version is x.(y+1).0.
 
-## 0.1.21 — unreleased
+## 0.1.21 — 2026-12-26
 
 - Studio: every dropdown is the same in-app list. The grid filter, chart
   settings, query parameters, the schema filter, the Redis key type and "At
@@ -33,6 +33,15 @@ an entry here; after x.y.99 the next version is x.(y+1).0.
   results with large documents scroll smoothly. Inspecting, copying and
   exporting use the whole value. A value Core shortened (over 1 MB) can no
   longer be edited or copied as an INSERT.
+- Results grid: values are easier to read. NULL is a badge and an empty text
+  has its own mark, numbers line up on the right, true and false are ✓ and ✗,
+  and every engine's dates have one form; hovering a date tells its time zone
+  and how long ago it was. **10 000** in the toolbar sets large numbers in
+  groups of three. A JSON value opens as a tree. Copies and exports keep the
+  stored value.
+- Explorer: a **Connections** section at the top. Adding, editing and
+  duplicating a connection opens over the editor instead of leaving it. The
+  Connections page stays for the full list.
 - Fixed: a Cassandra export skipped custom policies, so a table blocked by a
   policy could still be exported as CSV, JSON or CQL. Exports now obey them,
   and appear in the activity log like every other statement.
