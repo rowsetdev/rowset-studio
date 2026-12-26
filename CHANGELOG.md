@@ -5,7 +5,7 @@ and `scripts/package-macos.sh` stamp it into Studio (sidebar), the `rowset`
 executable and the macOS app. Every change set bumps the patch version and adds
 an entry here; after x.y.99 the next version is x.(y+1).0.
 
-## 0.1.22 — unreleased
+## 0.1.22 — 2026-12-26
 
 - Results grid: a column header is one line, with the data type small and muted
   after the name, and the column is wide enough for all of it. In Compact and
