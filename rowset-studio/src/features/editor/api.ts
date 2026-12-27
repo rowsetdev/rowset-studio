@@ -3,7 +3,10 @@ import { readQueryStream, resultAnnotations } from "./queryStream";
 import type { MultiRunEvent } from "./multiRun";
 import type { MongoIndexStat, MongoSchemaAnalysis } from "./mongoSchema";
 
+export interface RedisPosition { resume: string; offset: number; count: number }
+
 export interface QueryResult {
+  nextScan?: { connectionId: string; database: string; source: string; position: RedisPosition };
   columns: string[];
   rows: unknown[][];
   rowCount: number;

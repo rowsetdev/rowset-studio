@@ -24,7 +24,7 @@ const TYPES = ["", "string", "hash", "list", "set", "zset", "stream"];
 
 // A Compass-bar-style row for Redis SCAN: pattern, type filter and a limit,
 // kept in sync with the raw {pattern,type,limit} JSON below it.
-export default function RedisQueryBar({ tabKey, sql, onChange, onRun }: { tabKey: string; sql: string; onChange: (sql: string) => void; onRun: () => void }) {
+export default function RedisQueryBar({ tabKey, sql, onChange, onRun, onNext }: { tabKey: string; sql: string; onChange: (sql: string) => void; onRun: () => void; onNext?: () => void }) {
   const [parts, setParts] = useState<RedisParts>({ pattern: "*", type: "", limit: "100" });
 
   // The text this bar last wrote; any other change (tab switch, typing in
@@ -63,6 +63,7 @@ export default function RedisQueryBar({ tabKey, sql, onChange, onRun }: { tabKey
       <button type="button" onClick={onRun} className="h-8 shrink-0 rounded-md bg-orange-600 px-3 text-[12px] font-medium text-white hover:bg-orange-700">
         Scan
       </button>
+      {onNext && <button type="button" onClick={onNext} className="h-8 shrink-0 rounded-md border border-slate-300 px-3 text-[12px] font-medium hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800">Next page</button>}
     </div>
   );
 }

@@ -334,6 +334,7 @@ function EditorWorkspace({ snapshot, initial }: { snapshot: WorkspaceSnapshot; i
     : activeConnection?.nodePolicy === "secondary_only" ? "secondary"
     : activeTabNodeRole ?? activeConnection?.defaultNodeRole ?? "primary";
   const activeRun = runStates[activeTabId] ?? IDLE_RUN;
+  const scan = activeRun.data?.nextScan;
   const selectionStatements = useMemo(() => (selectedSql.trim() ? splitStatements(selectedSql, activeConnection?.engine).length : 0), [selectedSql, activeConnection?.engine]);
 
   useEffect(() => {
@@ -539,7 +540,7 @@ function EditorWorkspace({ snapshot, initial }: { snapshot: WorkspaceSnapshot; i
     else setActiveMessage("Nothing to save: the editor is empty.", true);
   }
 
-  async function execute(sql: string, script = false, skipBackup = false) {
+  async function execute(sql: string, script = false, skipBackup = false, scanPosition?: import("./api").RedisPosition) {
     const tabId = activeTab?.id;
     const connectionId = activeConnectionId;
     if (!mounted.current || !tabId || !connectionId || !sql.trim() || closingTabs.current.has(tabId) || transactionOperations.current.has(tabId) || controllers.current[tabId] || (!script && scripts.current[tabId])) return false;
@@ -600,7 +601,7 @@ function EditorWorkspace({ snapshot, initial }: { snapshot: WorkspaceSnapshot; i
     // A restore script puts rows back; backing it up again would only add noise.
     const backup = !skipBackup && !activeTab?.restoreOf && rowBackupEnabled();
     const noSqlRun: NoSqlRun = { connectionId, source: sql, database: selectedDb, backup, signal: controller.signal, txnId: transactionIDs[tabId] };
-    return (isMongo ? runMongo(noSqlRun) : isElasticsearch ? runElasticsearch(noSqlRun) : isRedis ? runRedis(noSqlRun) : isCassandra ? runCassandra(noSqlRun) : tx ? txnQuery(tx.connectionId, tx.id, sql, tx.database, controller.signal, progress, backup) : runQuery(connectionId, sql, database, nodeRole, controller.signal, progress, backup))
+    return (isMongo ? runMongo(noSqlRun) : isElasticsearch ? runElasticsearch(noSqlRun) : isRedis ? runRedis(noSqlRun, scanPosition) : isCassandra ? runCassandra(noSqlRun) : tx ? txnQuery(tx.connectionId, tx.id, sql, tx.database, controller.signal, progress, backup) : runQuery(connectionId, sql, database, nodeRole, controller.signal, progress, backup))
       .then((res) => {
         if (runSeq.current[tabId] !== seq) return false;
         // SQL Server runs everything up to GO as one batch, so one run can
@@ -1084,7 +1085,7 @@ function EditorWorkspace({ snapshot, initial }: { snapshot: WorkspaceSnapshot; i
           autoRefreshEligible={autoRefreshEligible}
         />
 
-        {isRedis && <RedisQueryBar tabKey={activeTabId} sql={currentSql} onChange={updateActiveSql} onRun={onRun} />}
+        {isRedis && <RedisQueryBar onNext={scan && scan.connectionId === activeConnectionId && scan.database === selectedDb && scan.source === currentSql ? () => void execute(currentSql, false, false, scan.position) : undefined} tabKey={activeTabId} sql={currentSql} onChange={updateActiveSql} onRun={onRun} />}
         {isElasticsearch && <ElasticsearchQueryBar tabKey={activeTabId} sql={currentSql} onChange={updateActiveSql} onRun={onRun} />}
         {isMongo && <MongoQueryBar tabKey={activeTabId} sql={currentSql} onChange={updateActiveSql} onRun={onRun} />}
         <QueryParameters names={parameterList} values={parameters} onChange={values => setTabParameters(current => ({ ...current, [activeTabId]: values }))} />

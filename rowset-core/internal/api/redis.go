@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -18,8 +19,23 @@ func (s *Server) redisScan(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var input engine.RedisScanInput
+	var input struct {
+		engine.RedisScanInput
+		Resume string `json:"resume,omitempty"`
+	}
 	if !decodeJSON(w, r, &input) {
+		return
+	}
+	if input.Resume != "" {
+		cursor, err := strconv.ParseUint(input.Resume, 10, 64)
+		if err != nil {
+			writeError(w, 400, "BAD_REQUEST", "invalid scan cursor")
+			return
+		}
+		input.Cursor = cursor
+	}
+	if input.Offset < 0 || input.Count < 0 || input.Count > 1000 {
+		writeError(w, 400, "BAD_REQUEST", "invalid scan position")
 		return
 	}
 	if input.Limit == 0 {
@@ -42,7 +58,7 @@ func (s *Server) redisScan(w http.ResponseWriter, r *http.Request) {
 	}
 	defer cancel()
 	started := time.Now()
-	page, err := s.engines.RedisScan(ctx, target, input)
+	page, err := s.engines.RedisScan(ctx, target, input.RedisScanInput)
 	duration, ok := s.recordOutcome(w, r, connection, string(raw), started, int64(len(page.Entries)), err)
 	if !ok {
 		return
@@ -52,7 +68,12 @@ func (s *Server) redisScan(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 500, "INTERNAL", "policies unavailable")
 		return
 	}
-	writeJSON(w, 200, map[string]any{"entries": entries, "cursor": page.Cursor, "truncated": page.Truncated, "durationMs": duration, "limit": input.Limit})
+	response := map[string]any{"entries": entries, "cursor": page.Cursor, "truncated": page.Truncated, "durationMs": duration, "limit": input.Limit}
+	if page.Truncated {
+		// JavaScript numbers cannot represent every uint64 cursor.
+		response["next"] = map[string]any{"resume": strconv.FormatUint(page.Cursor, 10), "offset": page.Offset, "count": page.Count}
+	}
+	writeJSON(w, 200, response)
 }
 
 func (s *Server) redisWrite(w http.ResponseWriter, r *http.Request) {

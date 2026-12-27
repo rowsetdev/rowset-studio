@@ -1,6 +1,6 @@
 import { api } from "../../lib/api";
 import { expandMongoShellAlias, mongoAggregateRequest, mongoCollectionDDLRequest, mongoDeleteRequest, mongoInsertRequest, mongoRequest, mongoUpdateRequest, isMongoAggregateQuery, isMongoCollectionDDL, isMongoDeleteQuery, isMongoInsertQuery, isMongoUpdateQuery } from "./mongoQuery";
-import { mongoDelete, mongoTxnDelete, mongoTxnUpdate, mongoUpdate, type PlanResult, type QueryResult } from "./api";
+import { mongoDelete, mongoTxnDelete, mongoTxnUpdate, mongoUpdate, type RedisPosition, type PlanResult, type QueryResult } from "./api";
 import { elasticsearchReplyRows, parseElasticsearchRequest } from "./elasticsearchRequest";
 import { isRedisCommand, redisCommandArgs, redisKeyListing, redisReplyRows } from "./redisCommand";
 
@@ -104,7 +104,7 @@ export async function runElasticsearch({ connectionId, source, backup, signal }:
   return { columns: ["document"], columnTypes: ["JSON"], rows: documents.map(document => [document]), rowCount: documents.length, durationMs: response.durationMs, truncated: response.truncated, policyNotice: response.truncated ? `Result size: ${response.limit}` : undefined };
 }
 
-export async function runRedis({ connectionId, source, database, backup, signal }: NoSqlRun): Promise<QueryResult> {
+export async function runRedis({ connectionId, source, database, backup, signal }: NoSqlRun, position?: RedisPosition): Promise<QueryResult> {
   const command = isRedisCommand(source) ? redisCommandArgs(source) : null;
   const listing = command ? redisKeyListing(command) : null;
   if (command && listing === null) {
@@ -115,13 +115,13 @@ export async function runRedis({ connectionId, source, database, backup, signal 
     return { columns, rows, rowCount: rows.length, durationMs: response.durationMs, truncated: response.truncated, policyNotice: backupNotice(response) ?? (response.truncated ? "Long lists are cut to the row limit." : undefined) };
   }
   const input = listing !== null ? { pattern: listing, limit: 1000 } : JSON.parse(source) as { pattern?: string; type?: string; limit?: number };
-  const body = JSON.stringify({ database, pattern: input.pattern, type: input.type, limit: input.limit });
-  const response = await api<{ entries: { key: string; type: string; ttl: number; value: unknown }[] | null; cursor: number; truncated?: boolean; durationMs: number; limit: number }>(`/connections/${connectionId}/redis/scan`, { method: "POST", signal, body });
+  const body = JSON.stringify({ database, pattern: input.pattern, type: input.type, limit: input.limit, ...position });
+  const response = await api<{ entries: { key: string; type: string; ttl: number; value: unknown }[] | null; cursor: number; next?: RedisPosition; truncated?: boolean; durationMs: number; limit: number }>(`/connections/${connectionId}/redis/scan`, { method: "POST", signal, body });
   const entries = response.entries ?? [];
   // truncated also covers a last SCAN batch with more keys than the page,
   // where the server's cursor is already back at 0.
   const truncated = response.truncated ?? response.cursor !== 0;
-  return { columns: ["key", "type", "ttl", "value"], rows: entries.map(e => [e.key, e.type, e.ttl, e.value]), rowCount: entries.length, durationMs: response.durationMs, truncated, policyNotice: truncated ? `Scan limit: ${response.limit}; more keys match — narrow the pattern or raise the limit` : undefined };
+  return { columns: ["key", "type", "ttl", "value"], rows: entries.map(e => [e.key, e.type, e.ttl, e.value]), rowCount: entries.length, durationMs: response.durationMs, truncated, nextScan: response.next ? { connectionId, database, source, position: response.next } : undefined, policyNotice: truncated ? "Scan incomplete" : undefined };
 }
 
 export async function runCassandra({ connectionId, source, database, backup, signal }: NoSqlRun): Promise<QueryResult> {

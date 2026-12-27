@@ -5,6 +5,14 @@ and `scripts/package-macos.sh` stamp it into Studio (sidebar), the `rowset`
 executable and the macOS app. Every change set bumps the patch version and adds
 an entry here; after x.y.99 the next version is x.(y+1).0.
 
+## 0.1.24 — 2026-12-27
+
+- Redis and Valkey: Next page continues a key listing even when a SCAN
+  batch exceeds the page limit. Sparse scans pause after 100 batches.
+  Keys may move or repeat if the database changes between pages.
+- Studio: an unsorted, unfiltered grid now builds row indexes only for
+  the visible window and reuses the original result for copy and export.
+
 ## 0.1.23 — 2026-12-27
 
 - Guardrails: custom statement rules and result limits see every operation

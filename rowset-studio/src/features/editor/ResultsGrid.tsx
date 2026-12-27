@@ -66,15 +66,15 @@ function ResultsGrid({ result, editing, engine, schema, sql, onFollow, onFiltere
   const density = useGridSettings(state => state.density);
   const grouped = useGridSettings(state => state.digitGroups);
   const [filterPanelOpen, setFilterPanelOpen] = useState(false);
-  const indexes = useMemo(() => filteredIndexes(result.rows, filters, result.columnTypes), [result.rows, result.rowCount, result.columnTypes, filters]);
-  const visibleResult = useMemo(() => ({ ...result, rows: indexes.map(index => result.rows[index]), rowCount: indexes.length }), [result, indexes]);
+  const indexes = useMemo(() => filters.length ? filteredIndexes(result.rows, filters, result.columnTypes) : null, [result.rows, result.rowCount, result.columnTypes, filters]);
+  const visibleResult = useMemo(() => indexes ? { ...result, rows: indexes.map(index => result.rows[index]), rowCount: indexes.length } : result, [result, indexes]);
   // Reported through a ref so the effect depends on the numbers alone. A
   // caller that passes an inline callback would otherwise re-run this on
   // every one of its renders, and a report that re-rendered the caller would
   // then spin both of them.
   const reportCount = useRef(onFilteredCount);
   reportCount.current = onFilteredCount;
-  useEffect(() => { reportCount.current?.(indexes.length, result.rows.length); }, [indexes.length, result.rows.length]);
+  useEffect(() => { reportCount.current?.(visibleResult.rows.length, result.rows.length); }, [visibleResult.rows.length, result.rows.length]);
   // Document engines return one JSON document per row; that reads better as
   // JSON than as a grid with a single stringified column, so it's the default
   // view for them. Every other engine still opens as Grid.
@@ -283,7 +283,7 @@ function ResultsGrid({ result, editing, engine, schema, sql, onFollow, onFiltere
   );
 }
 
-function GridView({ result, columns, onFollow, indexes, filterKey, density, grouped, editable, edits, onEdit, drafts = [], onDraftEdit, deletions, onToggleDelete }: { result: QueryResult; columns: ResultColumn[]; onFollow?: FollowReference; indexes: number[]; filterKey: ResultFilter[]; density: GridDensity; grouped: boolean; editable?: EditTarget | null; edits?: CellEdits; onEdit?: (row: number, column: number, value: string | null) => void; drafts?: Map<number, string | null>[]; onDraftEdit?: (draft: number, column: number, value: string | null) => void; deletions?: Set<number>; onToggleDelete?: (row: number) => void }) {
+function GridView({ result, columns, onFollow, indexes, filterKey, density, grouped, editable, edits, onEdit, drafts = [], onDraftEdit, deletions, onToggleDelete }: { result: QueryResult; columns: ResultColumn[]; onFollow?: FollowReference; indexes: number[] | null; filterKey: ResultFilter[]; density: GridDensity; grouped: boolean; editable?: EditTarget | null; edits?: CellEdits; onEdit?: (row: number, column: number, value: string | null) => void; drafts?: Map<number, string | null>[]; onDraftEdit?: (draft: number, column: number, value: string | null) => void; deletions?: Set<number>; onToggleDelete?: (row: number) => void }) {
   const [editingCell, setEditingCell] = useState<{ row: number; column: number; text: string } | null>(null);
   const Mark = useActiveExtensions().find((item) => item.columnMark)?.columnMark;
   const [cellView, setCellView] = useState<{ column: number; value: unknown } | null>(null);
@@ -314,7 +314,7 @@ function GridView({ result, columns, onFollow, indexes, filterKey, density, grou
   const order = useMemo(() => {
     if (!sort) return indexes;
     const { col, dir } = sort;
-    return sortRowIndexes(result.rows, indexes, col, result.columnTypes?.[col], dir);
+    return sortRowIndexes(result.rows, indexes ?? Array.from(result.rows.keys()), col, result.columnTypes?.[col], dir);
     // rowCount grows while a result streams in; the array itself is reused.
   }, [result.rows, result.rowCount, result.columnTypes, sort, indexes]);
 
@@ -331,9 +331,9 @@ function GridView({ result, columns, onFollow, indexes, filterKey, density, grou
   }, []);
 
   useEffect(() => { scrollerRef.current?.scrollTo({ top: 0 }); setScrollTop(0); }, [filterKey]);
-  const totalRows = order.length;
+  const totalRows = order?.length ?? result.rows.length;
   const { start, end, paddingTop, paddingBottom } = gridWindow(totalRows, rowHeight, viewportHeight, scrollTop, overscan);
-  const visibleRows = order.slice(start, end);
+  const visibleRows = order ? order.slice(start, end) : Array.from({ length: end - start }, (_, i) => start + i);
 
   // Rows are measured as they arrive (the array is reused while a result
   // streams in), and those on screen again, with their edits.

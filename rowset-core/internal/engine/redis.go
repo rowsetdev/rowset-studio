@@ -192,6 +192,8 @@ type RedisScanInput struct {
 	Pattern  string `json:"pattern"`
 	Type     string `json:"type"`
 	Cursor   uint64 `json:"cursor"`
+	Offset   int    `json:"offset,omitempty"`
+	Count    int    `json:"count,omitempty"`
 	Limit    int    `json:"limit"`
 }
 
@@ -202,14 +204,14 @@ type RedisEntry struct {
 	Value json.RawMessage `json:"value"`
 }
 
-// RedisScanPage is one page of a key scan. Truncated is true when more keys
-// match: the server's cursor is not finished, or the last SCAN batch held
-// more keys than fit on the page (SCAN cannot resume inside a batch, so the
-// cursor alone would then claim the scan was complete).
+// Resume a partial batch at the original cursor with the same COUNT.
+// Offset counts raw keys, before filtering by type or policy. Like SCAN,
+// this is a live view and cannot guarantee a snapshot during mutations.
 type RedisScanPage struct {
-	Entries   []RedisEntry
-	Cursor    uint64
-	Truncated bool
+	Entries       []RedisEntry
+	Cursor        uint64
+	Offset, Count int
+	Truncated     bool
 }
 
 // RedisScan lists keys matching a glob pattern (SCAN, never KEYS, so a large
@@ -233,43 +235,48 @@ func (m *Manager) RedisScan(ctx context.Context, connection Connection, input Re
 		return RedisScanPage{}, err
 	}
 	defer cleanup()
-	page := RedisScanPage{Cursor: input.Cursor}
-	for {
-		// COUNT asks for the room left on the page, so a batch rarely holds
-		// more keys than fit; a page cut inside a batch moves past the
-		// batch's other keys (returning the batch's own cursor could page
-		// over the same batch forever), and Truncated says keys remain.
-		keys, next, err := client.Scan(ctx, page.Cursor, pattern, int64(max(input.Limit-len(page.Entries), 10))).Result()
+	if input.Offset < 0 || input.Count < 0 || input.Count > 1000 {
+		return RedisScanPage{}, errors.New("invalid scan position")
+	}
+	page := RedisScanPage{Cursor: input.Cursor, Offset: input.Offset, Count: input.Count}
+	// Bound the work even when the pattern or type rarely matches.
+	for range 100 {
+		if page.Count == 0 {
+			page.Count = max(input.Limit-len(page.Entries), 100)
+		}
+		keys, next, err := client.Scan(ctx, page.Cursor, pattern, int64(page.Count)).Result()
 		if err != nil {
 			return RedisScanPage{}, err
 		}
-		page.Cursor = next
-		entries, err := redisDescribe(ctx, client, keys, input.Type)
+		offset := min(page.Offset, len(keys))
+		entries, consumed, err := redisDescribe(ctx, client, keys[offset:], input.Type, input.Limit-len(page.Entries))
 		if err != nil {
 			return RedisScanPage{}, err
 		}
-		if room := input.Limit - len(page.Entries); len(entries) > room {
-			page.Entries = append(page.Entries, entries[:room]...)
+		page.Entries = append(page.Entries, entries...)
+		if offset+consumed < len(keys) {
+			page.Offset = offset + consumed
 			page.Truncated = true
 			return page, nil
 		}
-		page.Entries = append(page.Entries, entries...)
-		if page.Cursor == 0 {
+		page.Cursor, page.Offset, page.Count = next, 0, 0
+		if next == 0 {
 			return page, nil
 		}
 		if len(page.Entries) == input.Limit {
-			page.Truncated = true
-			return page, nil
+			break
 		}
 	}
+	page.Truncated = true
+	return page, nil
 }
 
 // redisDescribe reads the type, TTL and a value preview of keys in two
 // pipelines. Keys deleted between SCAN and TYPE, and keys of another type
 // than wanted, are left out.
-func redisDescribe(ctx context.Context, client *goredis.Client, keys []string, wantType string) ([]RedisEntry, error) {
+func redisDescribe(ctx context.Context, client *goredis.Client, keys []string, wantType string, room int) ([]RedisEntry, int, error) {
 	if len(keys) == 0 {
-		return nil, nil
+		return nil, 0, nil
 	}
 	pipe := client.Pipeline()
 	types := make([]*goredis.StatusCmd, len(keys))
@@ -279,9 +286,10 @@ func redisDescribe(ctx context.Context, client *goredis.Client, keys []string, w
 		ttls[i] = pipe.TTL(ctx, key)
 	}
 	if _, err := pipe.Exec(ctx); err != nil && !redisReplyError(err) {
-		return nil, err
+		return nil, 0, err
 	}
-	entries := make([]RedisEntry, 0, len(keys))
+	consumed := len(keys)
+	entries := make([]RedisEntry, 0, min(room, len(keys)))
 	previews := client.Pipeline()
 	var reads []func() (json.RawMessage, error)
 	for i, key := range keys {
@@ -289,14 +297,18 @@ func redisDescribe(ctx context.Context, client *goredis.Client, keys []string, w
 		if err != nil || kind == "none" || wantType != "" && kind != wantType {
 			continue
 		}
+		if len(entries) == room {
+			consumed = i
+			break
+		}
 		entries = append(entries, RedisEntry{Key: key, Type: kind, TTL: redisTTLSeconds(ttls[i].Val())})
 		reads = append(reads, queueRedisPreview(ctx, previews, key, kind))
 	}
 	if len(reads) == 0 {
-		return entries, nil
+		return entries, consumed, nil
 	}
 	if _, err := previews.Exec(ctx); err != nil && !redisReplyError(err) {
-		return nil, err
+		return nil, 0, err
 	}
 	for i, read := range reads {
 		value, err := read()
@@ -305,7 +317,7 @@ func redisDescribe(ctx context.Context, client *goredis.Client, keys []string, w
 		}
 		entries[i].Value = value
 	}
-	return entries, nil
+	return entries, consumed, nil
 }
 
 // redisReplyError reports an error the server answered for one command (a

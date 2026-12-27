@@ -39,7 +39,17 @@ const redis = createServer(socket => {
       switch (args[0].toUpperCase()) {
         case "HELLO": socket.write("%1\r\n+proto\r\n:3\r\n"); break;
         case "CLIENT": socket.write("-ERR unknown command\r\n"); break;
-        case "SCAN": socket.write("*2\r\n$1\r\n0\r\n*2\r\n$6\r\npublic\r\n$6\r\nsecret\r\n"); break;
+        case "TYPE": socket.write("+string\r\n"); break;
+        case "TTL": socket.write(":-1\r\n"); break;
+        case "GETRANGE": socket.write("+preview\r\n"); break;
+        case "SCAN":
+          if (args.includes("page:*")) {
+            socket.write(args[1] === "0"
+              ? "*2\r\n$20\r\n18446744073709551614\r\n*2\r\n+page:a\r\n+page:b\r\n"
+              : "*2\r\n$1\r\n0\r\n*2\r\n+page:c\r\n+page:d\r\n");
+            break;
+          }
+          socket.write("*2\r\n$1\r\n0\r\n*2\r\n$6\r\npublic\r\n$6\r\nsecret\r\n"); break;
         case "HGETALL": socket.write("%3\r\n+a\r\n+one\r\n+b\r\n+two\r\n+c\r\n+three\r\n"); break;
         case "SELECT": socket.write("+OK\r\n"); break;
         default: socket.write("-ERR unexpected fixture command\r\n");
@@ -97,6 +107,38 @@ try {
   const scanned = await command(["SCAN", "0", "COUNT", "10"]);
   assert.deepEqual(scanned.result, ["0", ["public"]], "raw SCAN disclosed a blocked key");
   await request("/policies/limit_rows", { enabled: true, value: "1", connectionId: keyConnection.id }, 200, "PATCH");
+  const page = position => request('/connections/' + keyConnection.id + '/redis/scan', { pattern: "page:*", limit: 10, ...position });
+  let position;
+  for (const key of ["page:a", "page:b", "page:c", "page:d"]) {
+    const result = await page(position);
+    assert.deepEqual(result.entries.map(entry => entry.key), [key]);
+    position = result.next;
+    if (key === "page:b") assert.equal(position.resume, "18446744073709551614");
+  }
+  assert.equal(position, undefined);
+  assert.ok(commands.some(args => args[1] === "18446744073709551614"));
+  if (process.env.ROWSET_E2E_BROWSER === "1") {
+    const { chromium } = await import("playwright-core");
+    const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", headless: true });
+    try {
+      const ticket = await request("/local/open", undefined, 200, "POST", `Bearer ${state.key}`);
+      const tab = await browser.newPage();
+      tab.setDefaultTimeout(8000);
+      await tab.goto(`${base}/connections?desktop=guardrails#local=${ticket.ticket}`);
+      await tab.getByRole("row", { name: /redis fixture/ }).getByRole("button", { name: "Open" }).click();
+      await tab.getByPlaceholder("*", { exact: true }).fill("page:*");
+      await tab.getByRole("button", { name: "Scan", exact: true }).click();
+      const next = tab.getByRole("button", { name: "Next page", exact: true });
+      for (const key of ["page:a", "page:b", "page:c", "page:d"]) {
+        await tab.locator("tbody td").getByText(key, { exact: true }).first().waitFor();
+        if (key !== "page:d") await next.click();
+      }
+      await next.waitFor({ state: "hidden" });
+      console.log("Redis browser pagination passed");
+    } finally {
+      await browser.close();
+    }
+  }
   const cappedScan = await command(["SCAN", "0", "COUNT", "10"]);
   assert.deepEqual(cappedScan.result, ["0", ["public"]], "a one-row cap broke the SCAN cursor envelope");
   assert.equal(cappedScan.truncated, true, "SCAN did not report omitted results");
