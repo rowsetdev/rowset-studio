@@ -25,6 +25,20 @@ func mongoFilterHasPredicate(filter bson.D) bool {
 	return reach == mongoSome || reach == mongoNone
 }
 
+// A match in a facet only limits that branch; it does not scope the read of
+// the collection. Only effective top-level matches count as a predicate.
+func mongoPipelineHasPredicate(pipeline bson.A) bool {
+	for _, raw := range pipeline {
+		stage, _ := raw.(bson.D)
+		for _, entry := range stage {
+			if match, ok := entry.Value.(bson.D); entry.Key == "$match" && ok && mongoFilterHasPredicate(match) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func mongoFilterReach(filter bson.D) mongoReach {
 	parts := make([]mongoReach, 0, len(filter))
 	for _, entry := range filter {

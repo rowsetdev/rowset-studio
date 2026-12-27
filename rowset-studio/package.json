@@ -1,13 +1,14 @@
 {
   "name": "rowset-studio",
   "private": true,
-  "version": "0.1.22",
+  "version": "0.1.23",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
     "test": "node --experimental-strip-types --test src/features/editor/*.test.mjs src/features/plan/*.test.mjs src/features/notifications/*.test.mjs src/features/connections/*.test.mjs src/features/notebooks/*.test.mjs src/features/schedules/*.test.mjs src/app/*.test.mjs src/components/*.test.mjs src/features/chart/*.test.mjs",
     "test:e2e": "node e2e/desktop.mjs",
+    "test:e2e:guardrails": "node e2e/guardrails.mjs",
     "test:e2e:data-compare": "node e2e/data-compare.mjs",
     "test:e2e:script-results": "node e2e/script-results.mjs",
     "test:e2e:plan-sqlserver": "node e2e/plan-sqlserver.mjs",

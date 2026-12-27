@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/rowsetdev/rowset-studio/rowset-core/internal/domain"
@@ -37,7 +39,7 @@ func (s *Server) redisCommand(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "UNSUPPORTED_COMMAND", err.Error())
 		return
 	}
-	database := cmp.Or(input.Database, connection.Database)
+	database := redisDatabase(cmp.Or(input.Database, connection.Database))
 	objects := keys
 	if len(objects) == 0 {
 		objects = []string{"*"}
@@ -68,6 +70,14 @@ func (s *Server) redisCommand(w http.ResponseWriter, r *http.Request) {
 	}
 	kind := map[engine.RedisCommandClass]sqlguard.Kind{engine.RedisWrite: sqlguard.Update, engine.RedisDelete: sqlguard.Delete, engine.RedisFlush: sqlguard.Delete}[class]
 	info := nosqlObjects(kind, database, objects, class != engine.RedisFlush)
+	if strings.EqualFold(input.Args[0], "FLUSHALL") {
+		info.Tables[0].Schema = "*"
+	}
+	if strings.EqualFold(input.Args[0], "COPY") {
+		if destination, _ := engine.RedisCopyDatabase(input.Args); destination != "" {
+			info.Tables[1].Schema = destination
+		}
+	}
 	target, ctx, cancel, run := s.nosqlWriteGuard(w, r, connection, database, info, string(raw))
 	if !run {
 		return
@@ -88,6 +98,25 @@ func (s *Server) finishRedisCommand(w http.ResponseWriter, r *http.Request, ctx 
 	identity := identityFromContext(r.Context())
 	started := time.Now()
 	result, truncated, err := s.engines.RedisCommand(ctx, target, args, limit)
+	if err == nil && strings.EqualFold(args[0], "SCAN") {
+		if page, ok := result.([]any); ok && len(page) == 2 {
+			if keys, ok := page[1].([]any); ok {
+				entries := make([]engine.RedisEntry, 0, len(keys))
+				for _, key := range keys {
+					if name, ok := key.(string); ok {
+						entries = append(entries, engine.RedisEntry{Key: name})
+					}
+				}
+				var allowed []engine.RedisEntry
+				allowed, err = s.redisAllowedEntries(r, connection, target.Database, entries)
+				filtered := make([]any, 0, len(allowed))
+				for _, entry := range allowed {
+					filtered = append(filtered, entry.Key)
+				}
+				page[1] = filtered
+			}
+		}
+	}
 	if err != nil {
 		s.discardRowBackup(identity, backup)
 	}
@@ -96,4 +125,14 @@ func (s *Server) finishRedisCommand(w http.ResponseWriter, r *http.Request, ctx 
 		return
 	}
 	writeJSON(w, 200, backup.addTo(map[string]any{"result": result, "truncated": truncated, "durationMs": duration}))
+}
+
+func redisDatabase(value string) string {
+	if strings.TrimSpace(value) == "" {
+		return "0"
+	}
+	if number, err := strconv.Atoi(strings.TrimSpace(value)); err == nil {
+		return strconv.Itoa(number)
+	}
+	return value
 }

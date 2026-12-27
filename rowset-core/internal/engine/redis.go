@@ -50,8 +50,9 @@ func openRedisClient(ctx context.Context, connection Connection) (*goredis.Clien
 		DialTimeout: redisDialTimeout,
 		// Two attempts, not go-redis's five: a server that never answers
 		// costs 20s, not 50s, before the user sees why.
-		DialerRetries: 2,
-		ReadTimeout:   24 * time.Hour,
+		DialerRetries:         2,
+		ReadTimeout:           24 * time.Hour,
+		ContextTimeoutEnabled: true,
 	}
 	var tunnel *ssh.Client
 	dial := (&net.Dialer{Timeout: redisDialTimeout}).DialContext

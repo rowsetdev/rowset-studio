@@ -60,6 +60,7 @@ func (s *Server) elasticsearchRequest(w http.ResponseWriter, r *http.Request) {
 		statement += "\n" + string(body)
 	}
 	info := nosqlObjects(request.Kind, database, objects, request.HasWhere)
+	info.Kinds = request.Kinds
 	info.IsDrop = request.IsDrop
 	if request.Kind == sqlguard.Select {
 		limit, timeout, allowed := s.nosqlGuard(w, r, connection, info, statement)
@@ -73,7 +74,11 @@ func (s *Server) elasticsearchRequest(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			var cappedQuery bool
-			request.Query, cappedQuery = engine.LimitElasticsearchSearchQuery(request.Query, limit)
+			request.Query, cappedQuery, err = engine.LimitElasticsearchSearchQuery(request.Query, limit)
+			if err != nil {
+				writeError(w, 400, "BAD_REQUEST", err.Error())
+				return
+			}
 			capped = capped || cappedQuery
 		}
 		target, err := s.engineConnection(r, connection, database)

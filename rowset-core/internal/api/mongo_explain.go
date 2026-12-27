@@ -43,9 +43,13 @@ func (s *Server) mongoExplain(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		scoped = mongoFilterHasPredicate(filter)
-	} else if _, err := engine.ValidateMongoPipeline(input.Pipeline); err != nil {
-		writeError(w, 400, "BAD_REQUEST", err.Error())
-		return
+	} else {
+		pipeline, err := engine.ValidateMongoPipeline(input.Pipeline)
+		if err != nil {
+			writeError(w, 400, "BAD_REQUEST", err.Error())
+			return
+		}
+		scoped = mongoPipelineHasPredicate(pipeline)
 	}
 	database := cmp.Or(input.Database, connection.Database)
 	info := nosqlStatement(sqlguard.Select, database, input.Collection, scoped)

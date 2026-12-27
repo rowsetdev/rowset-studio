@@ -5,6 +5,21 @@ and `scripts/package-macos.sh` stamp it into Studio (sidebar), the `rowset`
 executable and the macOS app. Every change set bumps the patch version and adds
 an entry here; after x.y.99 the next version is x.(y+1).0.
 
+## 0.1.23 — 2026-12-27
+
+- Guardrails: custom statement rules and result limits see every operation
+  in a mixed SQL script, and statement rules see every Elasticsearch bulk
+  action, rather than only its highest-risk kind.
+- Redis/Valkey: connection and policy deadlines reach socket reads. COPY
+  checks its destination database, FLUSHALL checks policies for every
+  database, and raw SCAN replies hide keys blocked by custom policies.
+- Redis/Valkey: row caps also limit RESP3 objects and keep SCAN cursors
+  intact. Key filtering loads custom policies once per request.
+- MongoDB: aggregate and aggregate explain obey the unfiltered-read policy;
+  only an effective top-level match counts as a filter.
+- Elasticsearch: search limits also cap the default result size and a
+  search supplied through the source query parameter.
+
 ## 0.1.22 — 2026-12-26
 
 - Results grid: a column header is one line, with the data type small and muted

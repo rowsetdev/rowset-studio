@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"net/url"
 	"strings"
 	"testing"
 
@@ -73,10 +74,33 @@ func TestLimitElasticsearchSearch(t *testing.T) {
 }
 
 func TestLimitElasticsearchSearchQuery(t *testing.T) {
-	if query, lowered := LimitElasticsearchSearchQuery("q=name:lamp&size=900", 100); !lowered || !strings.Contains(query, "size=100") || !strings.Contains(query, "q=name") {
+	if query, lowered, err := LimitElasticsearchSearchQuery("q=name:lamp&size=900", 100); err != nil || !lowered || !strings.Contains(query, "size=100") || !strings.Contains(query, "q=name") {
 		t.Fatalf("query = %q, %v", query, lowered)
 	}
-	if _, lowered := LimitElasticsearchSearchQuery("q=x", 100); lowered {
+	if _, lowered, err := LimitElasticsearchSearchQuery("q=x", 100); err != nil || lowered {
 		t.Fatal("a query without size was changed")
+	}
+}
+
+func TestLimitElasticsearchSearchSourceQuery(t *testing.T) {
+	for _, source := range []string{`{}`, `{"size":50,"query":{"term":{"name":"Ada"}}}`} {
+		query := url.Values{"source": {source}, "source_content_type": {"application/json"}}.Encode()
+		got, lowered, err := LimitElasticsearchSearchQuery(query, 1)
+		values, _ := url.ParseQuery(got)
+		if err != nil || !lowered || !strings.Contains(values.Get("source"), `"size":1`) {
+			t.Fatalf("source escaped cap: %s, %v, %v", got, lowered, err)
+		}
+	}
+}
+
+func TestLimitElasticsearchSearchCapsTheDefaultSize(t *testing.T) {
+	for _, body := range []string{"", `{}`, `{"query":{"match_all":{}}}`} {
+		capped, lowered, err := LimitElasticsearchSearch([]byte(body), 1)
+		if err != nil || !lowered || !strings.Contains(string(capped), `"size":1`) {
+			t.Fatalf("default search escaped cap: %s -> %s, %v, %v", body, capped, lowered, err)
+		}
+	}
+	if body, lowered, err := LimitElasticsearchSearch([]byte(`{"size":0}`), 1); err != nil || lowered || string(body) != `{"size":0}` {
+		t.Fatalf("aggregation-only search was changed: %s, %v, %v", body, lowered, err)
 	}
 }

@@ -164,6 +164,18 @@ func (s *Server) applyCustomPolicies(r *http.Request, identity domain.Identity, 
 	if err != nil {
 		return decision, limit, err
 	}
+	return evaluateCustomPolicies(items, identity, connection, info, decision, limit)
+}
+
+func evaluateCustomPolicies(items []domain.CustomPolicy, identity domain.Identity, connection domain.Connection, info sqlguard.Info, decision policy.Decision, limit int) (policy.Decision, int, error) {
+	hasKind := func(kind string) bool {
+		for _, actual := range append([]sqlguard.Kind{info.Kind}, info.Kinds...) {
+			if strings.EqualFold(string(actual), strings.TrimSpace(kind)) {
+				return true
+			}
+		}
+		return false
+	}
 	for _, item := range items {
 		if !item.Enabled || item.ConnectionID != nil && *item.ConnectionID != connection.ID || item.RoleName != nil && !strings.EqualFold(*item.RoleName, identity.Role) {
 			continue
@@ -171,7 +183,7 @@ func (s *Server) applyCustomPolicies(r *http.Request, identity domain.Identity, 
 		matchTable, matchSchema := false, false
 		for _, table := range info.Tables {
 			matchTable = matchTable || strings.EqualFold(table.Name, strings.TrimSpace(item.Config))
-			matchSchema = matchSchema || strings.EqualFold(table.Schema, strings.TrimSpace(item.Config))
+			matchSchema = matchSchema || table.Schema == "*" || strings.EqualFold(table.Schema, strings.TrimSpace(item.Config))
 		}
 		blocks := func(reason string) policy.Decision {
 			return policy.Decision{Effect: policy.Deny, PolicyID: "custom:" + item.ID, Reason: reason, Risk: policy.High}
@@ -186,17 +198,17 @@ func (s *Server) applyCustomPolicies(r *http.Request, identity domain.Identity, 
 				return blocks("policy '" + item.Name + "' blocks schema " + item.Config), limit, nil
 			}
 		case "deny_statement":
-			if strings.EqualFold(string(info.Kind), strings.TrimSpace(item.Config)) {
+			if hasKind(item.Config) {
 				return blocks("policy '" + item.Name + "' blocks " + item.Config + " statements"), limit, nil
 			}
 		case "limit_rows":
-			if info.Kind == sqlguard.Select {
+			if hasKind(string(sqlguard.Select)) {
 				if value, err := strconv.Atoi(strings.TrimSpace(item.Config)); err == nil && value > 0 && (limit == 0 || value < limit) {
 					limit = value
 				}
 			}
 		case "deny_write_outside_hours":
-			if sqlguard.IsWrite(info.Kind) {
+			if hasKind(string(sqlguard.Insert)) || hasKind(string(sqlguard.Update)) || hasKind(string(sqlguard.Delete)) || hasKind(string(sqlguard.DDL)) {
 				parts := strings.Split(item.Config, "-")
 				if len(parts) == 2 {
 					start, firstErr := time.Parse("15:04", strings.TrimSpace(parts[0]))

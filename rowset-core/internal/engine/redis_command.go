@@ -87,6 +87,11 @@ func ClassifyRedisCommand(args []string) (RedisCommandClass, []string, error) {
 		}
 		return "", nil, fmt.Errorf("%s is not one of the data commands Rowset runs", verb)
 	}
+	if verb == "COPY" {
+		if _, err := RedisCopyDatabase(args); err != nil {
+			return "", nil, err
+		}
+	}
 	var keys []string
 	switch {
 	case class == RedisFlush || verb == "DBSIZE" || verb == "INFO" || verb == "PING" || verb == "TIME" || verb == "ECHO" || verb == "LASTSAVE" || verb == "SCAN":
@@ -118,6 +123,34 @@ func ClassifyRedisCommand(args []string) (RedisCommandClass, []string, error) {
 	return class, keys, nil
 }
 
+// RedisCopyDatabase returns COPY's destination DB, or an empty string when
+// it stays in the selected DB. Parsing options here keeps policy targets
+// consistent with what Redis executes.
+func RedisCopyDatabase(args []string) (string, error) {
+	if len(args) < 3 {
+		return "", errors.New("COPY needs a source and a destination key")
+	}
+	database := ""
+	for i := 3; i < len(args); i++ {
+		switch strings.ToUpper(args[i]) {
+		case "REPLACE":
+		case "DB":
+			i++
+			if i >= len(args) {
+				return "", errors.New("COPY DB needs a database index")
+			}
+			value, err := strconv.Atoi(args[i])
+			if err != nil || value < 0 || value > 15 {
+				return "", errors.New("COPY DB must be between 0 and 15")
+			}
+			database = strconv.Itoa(value)
+		default:
+			return "", fmt.Errorf("unsupported COPY option %q", args[i])
+		}
+	}
+	return database, nil
+}
+
 // RedisCommand runs one classified data command and returns its reply as
 // JSON values: strings, numbers, nil, arrays and objects. Arrays longer
 // than limit are cut to it, and truncated says so.
@@ -142,7 +175,38 @@ func (m *Manager) RedisCommand(ctx context.Context, connection Connection, args 
 		return nil, false, err
 	}
 	truncated := false
-	return redisReplyValue(reply, limit, &truncated), truncated, nil
+	value := redisCommandReplyValue(reply, args, limit, &truncated)
+	return value, truncated, nil
+}
+
+func redisCommandReplyValue(reply any, args []string, limit int, truncated *bool) any {
+	// A scan reply's first element is its cursor, not a result row. Keep the
+	// envelope intact even when the policy allows only one item.
+	verb := strings.ToUpper(args[0])
+	if verb == "SCAN" || verb == "HSCAN" || verb == "SSCAN" || verb == "ZSCAN" {
+		if page, ok := reply.([]any); ok && len(page) == 2 {
+			if items, ok := page[1].([]any); ok {
+				pairs := verb == "ZSCAN" || verb == "HSCAN" && !slices.ContainsFunc(args[2:], func(arg string) bool { return strings.EqualFold(arg, "NOVALUES") })
+				itemLimit := limit
+				if pairs && len(items) > 0 {
+					if _, nested := items[0].([]any); !nested {
+						itemLimit *= 2
+					}
+				}
+				if limit > 0 && len(items) > itemLimit {
+					items, *truncated = items[:itemLimit], true
+				}
+				values := make([]any, len(items))
+				for i, item := range items {
+					// A field/value or member/score pair is one record.
+					values[i] = redisReplyValue(item, 0, truncated)
+				}
+				return []any{page[0], values}
+			}
+			return []any{page[0], redisReplyValue(page[1], limit, truncated)}
+		}
+	}
+	return redisReplyValue(reply, limit, truncated)
 }
 
 func redisReplyValue(reply any, limit int, truncated *bool) any {
@@ -157,11 +221,11 @@ func redisReplyValue(reply any, limit int, truncated *bool) any {
 		}
 		return items
 	case map[any]any:
-		object := make(map[string]any, len(value))
+		object := make(map[string]any)
 		for key, item := range value {
 			object[fmt.Sprint(key)] = redisReplyValue(item, limit, truncated)
 		}
-		return object
+		return limitRedisObject(object, limit, truncated)
 	case float64:
 		// RESP3 doubles: JSON has no infinity, and a whole number would read
 		// back as an integer, so keep the decimal point.
@@ -183,10 +247,21 @@ func redisReplyValue(reply any, limit int, truncated *bool) any {
 		for key, item := range value {
 			object[key] = item
 		}
-		return object
+		return limitRedisObject(object, limit, truncated)
 	case error:
 		return value.Error()
 	default:
 		return value
 	}
+}
+
+func limitRedisObject(object map[string]any, limit int, truncated *bool) map[string]any {
+	if limit > 0 && len(object) > limit {
+		*truncated = true
+		keys := slices.Sorted(maps.Keys(object))
+		for _, key := range keys[limit:] {
+			delete(object, key)
+		}
+	}
+	return object
 }

@@ -8,6 +8,7 @@ import (
 	"math"
 	"net"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -28,6 +29,12 @@ func TestClassifyRedisCommand(t *testing.T) {
 		{"HSET user:1 name ada age 36", RedisWrite, []string{"user:1"}, ""},
 		{"MSET a 1 b 2", RedisWrite, []string{"a", "b"}, ""},
 		{"RENAME a b", RedisWrite, []string{"a", "b"}, ""},
+		{"COPY a b DB 1 REPLACE", RedisWrite, []string{"a", "b"}, ""},
+		{"COPY a b DB", "", nil, "needs a database index"},
+		{"COPY a b DB -1", "", nil, "between 0 and 15"},
+		{"COPY a b DB 16", "", nil, "between 0 and 15"},
+		{"COPY a b DB not-a-db", "", nil, "between 0 and 15"},
+		{"COPY a b BAD 1", "", nil, "unsupported COPY option"},
 		{"DEL a b", RedisDelete, []string{"a", "b"}, ""},
 		{"FLUSHDB", RedisFlush, nil, ""},
 		{"KEYS *", "", nil, "use SCAN"},
@@ -59,6 +66,76 @@ func TestClassifyRedisCommand(t *testing.T) {
 		}
 		if err != nil || class != test.class || !reflect.DeepEqual(keys, test.keys) {
 			t.Errorf("%s: %s %v %v", test.args, class, keys, err)
+		}
+	}
+}
+
+func TestRedisReadHonorsContextDeadline(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	go func() {
+		conn, err := listener.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		// A server that accepts TCP but never answers must not hold a read
+		// for the client's 24-hour socket timeout. Bound a broken test too.
+		timer := time.AfterFunc(time.Second, func() { _ = conn.Close() })
+		defer timer.Stop()
+		_, _ = io.Copy(io.Discard, conn)
+	}()
+	host, portText, _ := net.SplitHostPort(listener.Addr().String())
+	port, _ := strconv.Atoi(portText)
+	client, tunnel, err := openRedisClient(t.Context(), Connection{Host: host, Port: port, TLS: TLSSettings{Mode: TLSDisable}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tunnel != nil {
+		t.Fatal("unexpected SSH tunnel")
+	}
+	t.Cleanup(func() { _ = client.Close() })
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	started := time.Now()
+	err = client.Get(ctx, "key").Err()
+	if err == nil || time.Since(started) > 750*time.Millisecond {
+		t.Fatalf("read ignored its deadline: elapsed=%s error=%v", time.Since(started), err)
+	}
+}
+
+func TestRedisReplyValueCapsObjects(t *testing.T) {
+	for _, reply := range []any{
+		map[any]any{"c": "3", "a": "1", "b": "2"},
+		map[string]string{"c": "3", "a": "1", "b": "2"},
+	} {
+		var truncated bool
+		got := redisReplyValue(reply, 2, &truncated)
+		if !truncated || !reflect.DeepEqual(got, map[string]any{"a": "1", "b": "2"}) {
+			t.Fatalf("object was not capped: %v, %v", got, truncated)
+		}
+	}
+}
+
+func TestRedisScanCapsKeepCursorsAndPairs(t *testing.T) {
+	for _, test := range []struct {
+		args  []string
+		items []any
+		want  []any
+	}{
+		{[]string{"SCAN", "0"}, []any{"a", "b"}, []any{"a"}},
+		{[]string{"SSCAN", "key", "0"}, []any{"a", "b"}, []any{"a"}},
+		{[]string{"HSCAN", "key", "0"}, []any{"a", "1", "b", "2"}, []any{"a", "1"}},
+		{[]string{"HSCAN", "key", "0", "NOVALUES"}, []any{"a", "b"}, []any{"a"}},
+		{[]string{"ZSCAN", "key", "0"}, []any{[]any{"a", "1"}, []any{"b", "2"}}, []any{[]any{"a", "1"}}},
+	} {
+		var truncated bool
+		got := redisCommandReplyValue([]any{"42", test.items}, test.args, 1, &truncated)
+		if !truncated || !reflect.DeepEqual(got, []any{"42", test.want}) {
+			t.Fatalf("%v: reply=%v truncated=%v", test.args, got, truncated)
 		}
 	}
 }

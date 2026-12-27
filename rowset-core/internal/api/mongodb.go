@@ -156,14 +156,13 @@ func (s *Server) mongoAggregate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "BAD_REQUEST", "limit must be between 1 and 10000")
 		return
 	}
-	if _, err := engine.ValidateMongoPipeline(input.Pipeline); err != nil {
+	pipeline, err := engine.ValidateMongoPipeline(input.Pipeline)
+	if err != nil {
 		writeError(w, 400, "BAD_REQUEST", err.Error())
 		return
 	}
 	database := cmp.Or(input.Database, connection.Database)
-	// A pipeline is always treated as scoped (HasWhere: true): its stages
-	// are already explicit about what they operate on, unlike a bare find({}).
-	info := nosqlStatement(sqlguard.Select, database, input.Collection, true)
+	info := nosqlStatement(sqlguard.Select, database, input.Collection, mongoPipelineHasPredicate(pipeline))
 	raw, _ := json.Marshal(input)
 	target, ctx, cancel, run := s.nosqlRead(w, r, connection, database, info, string(raw), &input.Limit, 10*time.Minute)
 	if !run {

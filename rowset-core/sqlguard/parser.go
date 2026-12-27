@@ -79,6 +79,9 @@ type Info struct {
 	// A caller that rewrites or reads back one statement needs to know it was
 	// handed several.
 	IsScript bool
+	// Kinds preserves every classified operation in a script, so a custom
+	// statement rule cannot miss a kind hidden by the script's riskiest one.
+	Kinds []Kind
 	// Unscoped names every kind a script performs without a WHERE. A script
 	// is judged by one kind, so "UPDATE a SET x=1 WHERE id=1; DELETE FROM b"
 	// would otherwise report a WHERE for the update and hide that the delete
@@ -196,6 +199,15 @@ func mergeScript(dialect Dialect, sql string, statements []string) Info {
 			part.Kind, part.Command = Unknown, Unknown
 		}
 		parts = append(parts, part)
+		for _, kind := range append([]Kind{part.Kind}, part.Kinds...) {
+			found := false
+			for _, existing := range merged.Kinds {
+				found = found || existing == kind
+			}
+			if !found {
+				merged.Kinds = append(merged.Kinds, kind)
+			}
+		}
 		if scriptRank[part.Kind] > scriptRank[merged.Kind] {
 			merged.Kind, merged.Command = part.Kind, part.Kind
 		}

@@ -27,6 +27,7 @@ type ElasticsearchRequest struct {
 	// (an index, pattern or alias, "" for the cluster); DocID is set when
 	// the request writes or deletes exactly one document.
 	Kind     sqlguard.Kind
+	Kinds    []sqlguard.Kind
 	Index    string
 	DocID    string
 	HasWhere bool
@@ -61,6 +62,9 @@ func ParseElasticsearchRequest(method, target string, body []byte) (Elasticsearc
 	request, err := classifyElasticsearchRequest(method, target, body)
 	if err == nil {
 		request.Names = elasticsearchNames(request)
+		if strings.HasSuffix(request.Path, "_bulk") && (request.Kind == sqlguard.Update || request.Kind == sqlguard.Delete) {
+			request.Kinds = elasticsearchBulkKinds(body)
+		}
 	}
 	return request, err
 }
@@ -188,8 +192,8 @@ func classifyElasticsearchCluster(request ElasticsearchRequest, segments []strin
 // elasticsearchResponseLimit caps what a request returns into the editor.
 const elasticsearchResponseLimit = 16 << 20
 
-// LimitElasticsearchSearch caps a search body's size at limit; it reports
-// whether it lowered it. A search with no size returns Elasticsearch's 10.
+// LimitElasticsearchSearch caps a search body's size at limit, including
+// Elasticsearch's default of 10 when no size was supplied.
 func LimitElasticsearchSearch(body []byte, limit int) ([]byte, bool, error) {
 	if limit <= 0 {
 		return body, false, nil
@@ -200,8 +204,13 @@ func LimitElasticsearchSearch(body []byte, limit int) ([]byte, bool, error) {
 			return nil, false, fmt.Errorf("the search body is not a JSON object: %w", err)
 		}
 	}
-	var size int
-	if raw, ok := object["size"]; !ok || json.Unmarshal(raw, &size) != nil || size <= limit {
+	size := 10
+	if raw, ok := object["size"]; ok {
+		if err := json.Unmarshal(raw, &size); err != nil || size < 0 {
+			return nil, false, errors.New("search size must be a non-negative integer")
+		}
+	}
+	if size <= limit {
 		return body, false, nil
 	}
 	object["size"] = json.RawMessage(fmt.Sprint(limit))
@@ -210,17 +219,41 @@ func LimitElasticsearchSearch(body []byte, limit int) ([]byte, bool, error) {
 }
 
 // LimitElasticsearchSearchQuery caps a size= query parameter the same way.
-func LimitElasticsearchSearchQuery(query string, limit int) (string, bool) {
+func LimitElasticsearchSearchQuery(query string, limit int) (string, bool, error) {
 	values, err := url.ParseQuery(query)
 	if err != nil || limit <= 0 {
-		return query, false
+		return query, false, err
 	}
-	size, err := strconv.Atoi(values.Get("size"))
-	if err != nil || size <= limit {
-		return query, false
+	lowered := false
+	if values.Has("source") {
+		if len(values["source"]) != 1 {
+			return query, false, errors.New("supply one search source")
+		}
+		body, capped, err := LimitElasticsearchSearch([]byte(values.Get("source")), limit)
+		if err != nil {
+			return query, false, err
+		}
+		if capped {
+			values.Set("source", string(body))
+			lowered = true
+		}
 	}
-	values.Set("size", strconv.Itoa(limit))
-	return values.Encode(), true
+	if values.Has("size") {
+		for _, raw := range values["size"] {
+			size, err := strconv.Atoi(raw)
+			if err != nil || size < 0 {
+				return query, false, errors.New("search size must be a non-negative integer")
+			}
+			if size > limit {
+				values.Set("size", strconv.Itoa(limit))
+				lowered = true
+			}
+		}
+	}
+	if !lowered {
+		return query, false, nil
+	}
+	return values.Encode(), true, nil
 }
 
 // ElasticsearchRequest sends the request and returns the status and the

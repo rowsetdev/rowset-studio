@@ -168,6 +168,14 @@ func elasticsearchTextMatchesAll(text string) bool {
 // elasticsearchBulkKind is what a _bulk body does in policy terms: a delete
 // when any of its actions deletes.
 func elasticsearchBulkKind(body []byte) sqlguard.Kind {
+	if slices.Contains(elasticsearchBulkKinds(body), sqlguard.Delete) {
+		return sqlguard.Delete
+	}
+	return sqlguard.Update
+}
+
+func elasticsearchBulkKinds(body []byte) []sqlguard.Kind {
+	var kinds []sqlguard.Kind
 	source := false
 	for _, line := range bytes.Split(body, []byte("\n")) {
 		if len(bytes.TrimSpace(line)) == 0 {
@@ -181,12 +189,23 @@ func elasticsearchBulkKind(body []byte) sqlguard.Kind {
 		if json.Unmarshal(line, &action) != nil {
 			continue
 		}
-		if _, ok := action["delete"]; ok {
-			return sqlguard.Delete
+		for verb := range action {
+			kind := sqlguard.Update
+			switch verb {
+			case "delete":
+				kind = sqlguard.Delete
+			case "create":
+				kind = sqlguard.Insert
+			}
+			if !slices.Contains(kinds, kind) {
+				kinds = append(kinds, kind)
+			}
+			if verb != "delete" {
+				source = true
+			}
 		}
-		source = true
 	}
-	return sqlguard.Update
+	return kinds
 }
 
 var elasticsearchQueryName = regexp.MustCompile(`[^\s"'` + "`" + `,()|=<>\[\]{}\\;]+`)

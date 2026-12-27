@@ -29,7 +29,7 @@ func (s *Server) redisScan(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "BAD_REQUEST", "limit must be between 1 and 1000")
 		return
 	}
-	database := cmp.Or(input.Database, connection.Database)
+	database := redisDatabase(cmp.Or(input.Database, connection.Database))
 	pattern := input.Pattern
 	if strings.TrimSpace(pattern) == "" {
 		pattern = "*"
@@ -73,7 +73,7 @@ func (s *Server) redisWrite(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "BAD_REQUEST", "key is required")
 		return
 	}
-	database := cmp.Or(input.Database, connection.Database)
+	database := redisDatabase(cmp.Or(input.Database, connection.Database))
 	// SET/HSET always targets exactly one named key, so HasWhere is always
 	// true here: there is no equivalent of an unscoped mass UPDATE.
 	info := nosqlStatement(sqlguard.Update, database, input.Key, true)
@@ -120,7 +120,7 @@ func (s *Server) redisBulkWrite(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "BAD_REQUEST", "at most 10000 writes can run at once")
 		return
 	}
-	database := cmp.Or(input.Database, connection.Database)
+	database := redisDatabase(cmp.Or(input.Database, connection.Database))
 	// Classified the same way one write is: a named key, always scoped.
 	keys := make([]string, len(input.Writes))
 	for index, write := range input.Writes {
@@ -163,7 +163,7 @@ func (s *Server) redisDelete(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "BAD_REQUEST", "key is required")
 		return
 	}
-	database := cmp.Or(input.Database, connection.Database)
+	database := redisDatabase(cmp.Or(input.Database, connection.Database))
 	// DEL always targets exactly one named key.
 	info := nosqlStatement(sqlguard.Delete, database, input.Key, true)
 	raw, _ := json.Marshal(input)
@@ -203,7 +203,7 @@ func (s *Server) redisAllowedEntries(r *http.Request, connection domain.Connecti
 	allowed := make([]engine.RedisEntry, 0, len(entries))
 	for _, entry := range entries {
 		if named[strings.ToLower(entry.Key)] {
-			decision, _, err := s.applyCustomPolicies(r, identity, connection, nosqlStatement(sqlguard.Select, database, entry.Key, true), policy.Decision{Effect: policy.Allow}, 0)
+			decision, _, err := evaluateCustomPolicies(items, identity, connection, nosqlStatement(sqlguard.Select, database, entry.Key, true), policy.Decision{Effect: policy.Allow}, 0)
 			if err != nil {
 				return nil, err
 			}
