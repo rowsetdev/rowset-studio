@@ -1,6 +1,7 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -332,8 +333,8 @@ func loadMigrations() ([]migration, error) {
 		if err != nil {
 			return nil, err
 		}
-		sum := sha256.Sum256(body)
-		result = append(result, migration{version: version, name: entry.Name(), sql: body, checksum: fmt.Sprintf("%x", sum[:])})
+		body = bytes.ReplaceAll(body, []byte("\r\n"), []byte("\n"))
+		result = append(result, migration{version: version, name: entry.Name(), sql: body, checksum: fmt.Sprintf("%x", sha256.Sum256(body))})
 	}
 	sort.Slice(result, func(i, j int) bool { return result[i].version < result[j].version })
 	return result, nil
@@ -349,6 +350,18 @@ var revisedMigrations = map[int64]string{
 	5: "3f619108c75b8e8ee71f355b118e3fd993a671e2a51515d420acc16661d3c740",
 	6: "b1c971667adde457524acb84e8e9bad788fe068ddbc32085cfc732a982706311",
 	7: "4fb7b519e5b0e7f3ee425877039684f8506f387f766f762d0ad0721d1282e510",
+}
+
+func (m migration) acceptsChecksum(stored string) bool {
+	if stored == m.checksum {
+		return true
+	}
+	if previous, ok := revisedMigrations[m.version]; ok && stored == previous {
+		return true
+	}
+	// Older Windows builds embedded the checkout's CRLF bytes verbatim.
+	windows := bytes.ReplaceAll(m.sql, []byte("\n"), []byte("\r\n"))
+	return stored == fmt.Sprintf("%x", sha256.Sum256(windows))
 }
 
 // defaultPolicy is a built-in policy a new workspace starts with.
@@ -398,8 +411,18 @@ func (s *Store) migrate(ctx context.Context) error {
 		}
 		known[version] = checksum
 	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
 	if err := rows.Close(); err != nil {
 		return err
+	}
+
+	// Check the entire history before updating any checksums or schema.
+	for _, m := range migrations {
+		if stored, ok := known[m.version]; ok && !m.acceptsChecksum(stored) {
+			return fmt.Errorf("migration %d checksum mismatch", m.version)
+		}
 	}
 
 	// A database that already holds data is copied before a new version
@@ -419,9 +442,6 @@ func (s *Store) migrate(ctx context.Context) error {
 	for _, migration := range migrations {
 		if checksum, ok := known[migration.version]; ok {
 			if checksum != migration.checksum {
-				if revisedMigrations[migration.version] != checksum {
-					return fmt.Errorf("migration %d checksum mismatch", migration.version)
-				}
 				if _, err := conn.ExecContext(ctx, "UPDATE rowset_go_migrations SET name=?, checksum=? WHERE version=?", migration.name, migration.checksum, migration.version); err != nil {
 					return err
 				}

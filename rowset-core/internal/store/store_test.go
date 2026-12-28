@@ -1,10 +1,13 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"errors"
+	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/rowsetdev/rowset-studio/rowset-core/internal/domain"
@@ -232,6 +235,65 @@ func TestSchemaSnapshotsPersistUntilInvalidated(t *testing.T) {
 	}
 	if _, err := data.SchemaSnapshot(ctx, "schema-connection", "app"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("snapshot survived invalidation: %v", err)
+	}
+}
+
+func TestWindowsMigrationChecksums(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "windows.sqlite3")
+	data, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer data.Close()
+	migrations, err := loadMigrations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range migrations {
+		if bytes.Contains(m.sql, []byte("\r\n")) {
+			t.Fatalf("%s was not normalized", m.name)
+		}
+		windows := bytes.ReplaceAll(m.sql, []byte("\n"), []byte("\r\n"))
+		digest := fmt.Sprintf("%x", sha256.Sum256(windows))
+		if _, err := data.db.ExecContext(ctx, "UPDATE rowset_go_migrations SET checksum=? WHERE version=?", digest, m.version); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := data.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	for _, m := range migrations {
+		var got string
+		if err := reopened.db.QueryRowContext(ctx, "SELECT checksum FROM rowset_go_migrations WHERE version=?", m.version).Scan(&got); err != nil || got != m.checksum {
+			t.Fatalf("%s: checksum %q, err %v", m.name, got, err)
+		}
+	}
+}
+
+func TestRejectUnknownMigrationChecksumsBeforeUpdatingHistory(t *testing.T) {
+	ctx := context.Background()
+	data, err := Open(ctx, filepath.Join(t.TempDir(), "invalid.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer data.Close()
+	for _, invalid := range []string{"", strings.Repeat("a", 64)} {
+		if _, err := data.db.ExecContext(ctx, "UPDATE rowset_go_migrations SET checksum=CASE version WHEN 1 THEN ? ELSE ? END WHERE version IN (1,9)", revisedMigrations[1], invalid); err != nil {
+			t.Fatal(err)
+		}
+		if err := data.migrate(ctx); err == nil || !strings.Contains(err.Error(), "migration 9 checksum mismatch") {
+			t.Fatalf("unexpected migration result: %v", err)
+		}
+		var got string
+		if err := data.db.QueryRowContext(ctx, "SELECT checksum FROM rowset_go_migrations WHERE version=1").Scan(&got); err != nil || got != revisedMigrations[1] {
+			t.Fatalf("history changed before validation: %q %v", got, err)
+		}
 	}
 }
 

@@ -20,7 +20,10 @@ assert.equal(failed.status, 1);
 assert.match(failed.stderr, /ROWSET_ENC_KEY: must be valid base64/);
 assert.doesNotMatch(failed.stderr, /invalid-test-key/);
 
-let child = spawn(binary, ['desktop'], { env, stdio: 'pipe' });
+// Track the server itself. The launcher can still be polling for its
+// first ticket when this test sends the shutdown request.
+const startServer = () => spawn(binary, ['desktop'], { env: { ...env, ROWSET_DETACHED: '1' }, stdio: 'pipe' });
+let child = startServer();
 let occupiedPort;
 let output = '';
 child.stderr.on('data', chunk => { output += chunk; });
@@ -55,7 +58,7 @@ try {
   // Force the next launcher onto a different port without touching user data.
   occupiedPort = createServer(socket => socket.end('HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\n\r\n'));
   await new Promise((resolve, reject) => { occupiedPort.once('error', reject); occupiedPort.listen(state.port, '127.0.0.1', resolve); });
-  child = spawn(binary, ['desktop'], { env, stdio: 'pipe' });
+  child = startServer();
   child.stderr.on('data', chunk => { output += chunk; });
   let restarted;
   for (let attempt = 0; attempt < 100; attempt++) {
