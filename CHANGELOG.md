@@ -5,6 +5,15 @@ and `scripts/package-macos.sh` stamp it into Studio (sidebar), the `rowset`
 executable and the macOS app. Every change set bumps the patch version and adds
 an entry here; after x.y.99 the next version is x.(y+1).0.
 
+## 0.1.25 — 2026-12-28
+
+- Windows: run `rowset open` in the same PowerShell session after installation.
+- Desktop: reopen existing workspaces across Windows and Unix migration line
+  endings. Unexpected migration checksums still block startup.
+- The launcher reports startup errors and allows more time for slow keychains.
+- Includes the Redis and Valkey paging, grid performance and policy changes
+  described in 0.1.24 and 0.1.23 below.
+
 ## 0.1.24 — 2026-12-27
 
 - Redis and Valkey: Next page continues a key listing even when a SCAN

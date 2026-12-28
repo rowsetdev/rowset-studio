@@ -75,6 +75,9 @@ try {
     New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
     Copy-Item -Path (Join-Path $tmp "$name\*") -Destination $InstallDir -Recurse -Force
     Set-UserPath $InstallDir $true
+    # Make the updated executable available to this PowerShell session too.
+    $otherDirs = @($env:Path -split ';' | Where-Object { $_ -and $_ -ne $InstallDir })
+    $env:Path = (@($InstallDir) + $otherDirs) -join ';'
     $helpText = & $Exe --help
     $shellCommand = Join-Path $InstallDir 'rowsetsh.cmd'
     if ($helpText -match '  rowsetsh ') {
@@ -97,7 +100,7 @@ try {
 
     $version = & $Exe --version
     Write-Host "Installed $version to $InstallDir."
-    Write-Host "Open Rowset Studio from the Start menu, or run rowset$openCommand in a new terminal."
+    Write-Host "Open Rowset Studio from the Start menu, or run rowset$openCommand now."
 } finally {
     Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
 }

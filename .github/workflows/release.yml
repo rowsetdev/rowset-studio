@@ -157,7 +157,8 @@ jobs:
           $env:ROWSET_DOWNLOAD_BASE = 'http://127.0.0.1:8765'
           & ./install.ps1
           $exe = Join-Path $env:LOCALAPPDATA 'Programs\Rowset Studio\rowset.exe'
-          & $exe --version
+          if ((Get-Command rowset).Source -ne $exe) { throw 'Current shell did not resolve the installed rowset' }
+          rowset --version
           $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Rowset Studio.lnk'
           if (-not (Test-Path $shortcut)) { throw 'Start menu shortcut missing' }
           $launcher = New-Object -ComObject WScript.Shell
@@ -177,6 +178,8 @@ jobs:
             }
           }
           if (-not $ready) { throw 'Rowset Studio never became ready' }
+          rowset open
+          if ($LASTEXITCODE -ne 0) { throw 'rowset open failed in the installation shell' }
           if (-not (Invoke-RestMethod "http://127.0.0.1:$port/api/meta/instance").duckdb) { throw 'DuckDB unavailable' }
           & (Join-Path (Split-Path $exe) 'rowsetsh.cmd') --help
           if ($LASTEXITCODE -ne 0) { throw 'rowsetsh launcher failed' }
