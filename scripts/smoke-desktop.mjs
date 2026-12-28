@@ -1,5 +1,5 @@
-import { spawn } from 'node:child_process';
-import { mkdtemp, readFile } from 'node:fs/promises';
+import { spawn, spawnSync } from 'node:child_process';
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import assert from 'node:assert/strict';
@@ -9,6 +9,17 @@ import { setTimeout as delay } from 'node:timers/promises';
 const binary = resolve(process.argv[2] || 'dists/local/rowset');
 const directory = await mkdtemp(join(tmpdir(), 'rowset-desktop-smoke-'));
 const env = { ...process.env, ROWSET_DESKTOP_DIR: directory, ROWSET_SECRET_STORE: 'file', ROWSET_DESKTOP_NO_BROWSER: '1' };
+// A detached startup error must reach the command line before the timeout.
+const broken = await mkdtemp(join(tmpdir(), 'rowset-broken-'));
+await writeFile(join(broken, 'rowset-community.env'), 'ROWSET_ENC_KEY=invalid-test-key\n');
+const failed = spawnSync(binary, ['open'], {
+  env: { ...env, ROWSET_DESKTOP_DIR: broken }, encoding: 'utf8', timeout: 10000,
+});
+assert.ifError(failed.error);
+assert.equal(failed.status, 1);
+assert.match(failed.stderr, /ROWSET_ENC_KEY: must be valid base64/);
+assert.doesNotMatch(failed.stderr, /invalid-test-key/);
+
 let child = spawn(binary, ['desktop'], { env, stdio: 'pipe' });
 let occupiedPort;
 let output = '';

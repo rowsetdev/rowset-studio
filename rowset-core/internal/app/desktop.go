@@ -13,6 +13,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -40,10 +41,25 @@ func desktopDataDir() (string, error) {
 	return filepath.Join(root, "Rowset", "Community"), nil
 }
 
+var errDesktopBusy = errors.New("another Rowset instance holds the desktop lock")
+
 func desktop() error {
 	if os.Getenv("ROWSET_DETACHED") != "1" {
 		return launchStudio()
 	}
+	err := serveDesktop()
+	// Only the launcher reads this channel. Keep normal logs and warnings
+	// off it, and let concurrent launchers wait for the lock owner.
+	if os.Getenv("ROWSET_STARTUP_REPORT") == "1" && err != nil {
+		if errors.Is(err, errDesktopBusy) {
+			return nil
+		}
+		fmt.Fprint(os.Stdout, err)
+	}
+	return err
+}
+
+func serveDesktop() error {
 	directory, err := desktopDataDir()
 	if err != nil {
 		return err
@@ -263,24 +279,40 @@ func localService() (string, string, error) {
 		exe = resolved
 	}
 	cmd := exec.Command(exe, "desktop")
-	cmd.Env = append(os.Environ(), "ROWSET_DETACHED=1")
+	cmd.Env = append(os.Environ(), "ROWSET_DETACHED=1", "ROWSET_STARTUP_REPORT=1")
 	cmd.SysProcAttr = detachedAttrs()
-	if devNull, err := os.OpenFile(os.DevNull, os.O_RDWR, 0); err == nil {
-		defer devNull.Close()
-		cmd.Stdin, cmd.Stdout, cmd.Stderr = devNull, devNull, devNull
-	}
+	var report strings.Builder
+	cmd.Stdout = &report
 	if err := cmd.Start(); err != nil {
 		return "", "", fmt.Errorf("could not start Rowset in the background: %w", err)
 	}
-	go func() { _ = cmd.Wait() }()
-	deadline := time.Now().Add(15 * time.Second)
-	for time.Now().Before(deadline) {
-		if base, ticket, err := desktopTicket(directory); err == nil {
+	exited := make(chan error, 1)
+	go func() { exited <- cmd.Wait() }()
+	// Initial setup may write, verify and reload the system keychain entry.
+	const timeout = 3*keychainTimeout + 15*time.Second
+	deadline := time.NewTimer(timeout)
+	defer deadline.Stop()
+	poll := time.NewTicker(100 * time.Millisecond)
+	defer poll.Stop()
+	for {
+		base, ticket, err := desktopTicket(directory)
+		if err == nil {
 			return base, ticket, nil
 		}
-		time.Sleep(100 * time.Millisecond)
+		select {
+		case exitErr := <-exited:
+			if exitErr != nil {
+				if report.Len() > 0 {
+					return "", "", fmt.Errorf("Rowset startup failed: %s", report.String())
+				}
+				return "", "", fmt.Errorf("Rowset exited during startup: %w", exitErr)
+			}
+			// A concurrent launch won the lock. Keep polling its ticket.
+		case <-deadline.C:
+			return "", "", fmt.Errorf("Rowset did not start within %s in %s: %w", timeout, directory, err)
+		case <-poll.C:
+		}
 	}
-	return "", "", fmt.Errorf("Rowset did not start within 15s; check the data directory %s", directory)
 }
 
 func desktopTicket(directory string) (string, string, error) {
